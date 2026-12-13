@@ -12,4 +12,36 @@
 #donehead::after{order:1}
 #clear-completed{order:2;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
 .celebration-message{top:50%;transform:translateY(-50%)}
-</style><main id="root"><div class="tabs"><button id="bubble" class="selected">Bubble</button><button id="listtab">List</button></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="小瓶を閉じる" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button></div><div id="list" hidden><div class="list-settings"><label for="generation-time">自動生成時刻</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Auto</span></div><div id="active" class="section"></div><div class="sep">Bottle <span id="jarcount"></span></div><div id="jar" class="section"></div><div class="sep" id="donehead">Completed <button id="clear-completed" type="button" aria-label="完了タスクを一括削除"></button></div><div id="done"></div></div><div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="reset" aria-label="Reset"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg></button><button id="undo" aria-label="Undo"></button><input id="input" placeholder="Add a task" maxlength="80"><button id="add" class="primary">＋</button></div></div></main><div class="overlay" id="modal" hidden><div class="dialog"><strong>リセットしますか？</strong><p>小瓶の中身は変わりません</p><button id="cancel">キャンセル</button> <button id="confirm" class="primary">リセット</button></div></div><div class="celebration" id="celebration" role="status"></div><script src="./app.js"></script>
+
+.bottle-deck{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:4px;height:80px;pointer-events:none}
+.bottle-deck[aria-hidden=true]{pointer-events:none}
+.bottle-deck[aria-hidden=true] button,.bottle-deck[aria-hidden=true] .bottle-scroll{pointer-events:none}
+.bottle-scroll{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
+.bottle-scroll::-webkit-scrollbar{display:none}
+.bottle-scroll.dragging{scroll-snap-type:none}
+.bottle-track{display:flex;gap:5px;width:max-content;margin-left:auto;padding:4px 2px 3px}
+.bottle-item{position:relative;width:46px;height:73px;padding:0;background:transparent;scroll-snap-align:end;flex:none}
+.bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-item svg{width:42px;height:70px;overflow:visible}
+.bottle-item.drop-target{background:#e8edf3}
+.bottle-item .mini-note{animation:mini-float 3s ease-in-out infinite alternate;animation-delay:var(--delay)}
+@keyframes mini-float{to{transform:translate(3px,-5px)}}
+#add-bottle{pointer-events:auto;width:34px;height:38px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
+#edit-bottle{position:absolute;right:0;top:5px;min-height:44px}
+.bottle-form{width:min(330px,calc(100% - 28px));text-align:left}
+.bottle-form h2{margin:0 0 16px;font-size:18px}
+.bottle-form label[for=bottle-name]{display:block;margin-bottom:5px}
+#bottle-name{width:100%;border:1px solid #dce2ec;border-radius:8px;padding:8px;font-size:16px;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.bottle-form fieldset{border:0;padding:0;margin:14px 0}
+.bottle-colors{display:flex;flex-wrap:wrap;gap:3px}
+.bottle-colors label{width:38px;height:38px;display:grid;place-items:center;cursor:pointer}
+.bottle-colors input{appearance:none;margin:0;width:27px;height:27px;border-radius:50%;background:var(--swatch);cursor:pointer}
+.bottle-colors input:checked{outline:2px solid #34465f;outline-offset:3px}
+.bottle-actions{display:flex;justify-content:flex-end;gap:6px}
+.section-toggle{display:inline-flex;align-items:center;gap:5px;padding:5px 0;background:transparent;min-width:0;min-height:34px;text-align:left;overflow-wrap:anywhere}
+.section-toggle::before{content:'▾';color:var(--section-color,#8796a8)}
+.section-toggle[aria-expanded=false]::before{content:'▸'}
+.list-group{min-width:0}
+.list-group .sep{margin-top:8px}
+.list-group.drop-target>.sep{background:#e8edf3;border-radius:8px}
+@media(prefers-reduced-motion:reduce){.bottle-item .mini-note{animation:none}}
+</style><main id="root"><div class="tabs"><button id="bubble" class="selected">Bubble</button><button id="listtab">List</button></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="小瓶を閉じる" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" hidden>編集</button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><button id="add-bottle" type="button" aria-label="ボトルを追加">＋</button></div></div><div id="list" hidden><div class="list-settings"><label for="generation-time">自動生成時刻</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Auto</span></div><div id="list-groups"></div></div><div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="reset" aria-label="Reset"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg></button><button id="undo" aria-label="Undo"></button><input id="input" placeholder="Add a task" maxlength="80"><button id="add" class="primary">＋</button></div></div></main><div class="overlay" id="modal" hidden><div class="dialog"><strong>リセットしますか？</strong><p>小瓶の中身は変わりません</p><button id="cancel">キャンセル</button> <button id="confirm" class="primary">リセット</button></div></div><div class="overlay" id="bottle-modal" hidden><form class="dialog bottle-form" id="bottle-form" role="dialog" aria-modal="true" aria-labelledby="bottle-title"><h2 id="bottle-title"></h2><label for="bottle-name">名前</label><input id="bottle-name" maxlength="30" required><fieldset><legend>色</legend><div id="bottle-colors" class="bottle-colors"></div></fieldset><div class="bottle-actions"><button id="cancel-bottle" type="button">キャンセル</button><button class="primary" type="submit">保存</button></div></form></div><div class="celebration" id="celebration" role="status"></div><script src="./app.js"></script>

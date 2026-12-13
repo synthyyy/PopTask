@@ -24,6 +24,27 @@ document.addEventListener('touchend', event => {
   lastTouchEnd = { x, y, time: now };
 }, { passive: false });
 const DEFAULT_GENERATION_MINUTE = 0;
+const BOTTLE_COLORS = [
+  ['青灰色', '#8394a5'],
+  ['ピンク', '#c67f91'],
+  ['オレンジ', '#bf875c'],
+  ['緑', '#759a78'],
+  ['水色', '#6499b7'],
+  ['紫', '#8d84ad'],
+];
+const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
+const BOTTLE_HEIGHT = 80;
+
+function migrateSnapshot(snapshot) {
+  const records = Array.isArray(snapshot) ? snapshot : snapshot.records;
+  const bottles = snapshot.bottles ?? [{ ...DEFAULT_BOTTLE }];
+  return {
+    records: records.map(task => task.status === 'jar' && task.bottleId == null
+      ? { ...task, bottleId: bottles[0].id }
+      : task),
+    bottles,
+  };
+}
 
 function dateKey(minute, now = new Date()) {
   const day = new Date(now);
@@ -37,7 +58,14 @@ function dateKey(minute, now = new Date()) {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      return {
+        ...saved,
+        ...migrateSnapshot(saved),
+        history: (saved.history ?? []).map(migrateSnapshot),
+      };
+    }
   } catch (error) {
     console.error('PopTask could not read saved state', error);
   }
@@ -45,32 +73,48 @@ function loadState() {
   return {
     records: names.map((name, id) => ({ name, id, status: 'active', auto: [1, 3, 6].includes(id) })),
     uid: names.length,
+    bottles: [{ ...DEFAULT_BOTTLE }],
     generationMinute: DEFAULT_GENERATION_MINUTE,
     lastDate: dateKey(DEFAULT_GENERATION_MINUTE),
     history: [],
   };
 }
 
-let { records, uid, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, history = [] } = loadState();
+let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, history = [], collapsedGroups = [] } = loadState();
+const collapsed = new Set(collapsedGroups);
+const bottleTrack = $('bottle-track');
+const bottleScroll = $('bottle-scroll');
+let selectedBottle = bottles[0].id;
+let bottleOrigin = null;
+let editingBottle = null;
+let bottleEditorTrigger = null;
+let paintedBottleCount = 0;
+const deckButtons = new Map();
 let inside=false,tab=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, uid, generationMinute, lastDate, history }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, history, collapsedGroups: [...collapsed] }));
   } catch (error) {
     console.error('PopTask could not save state', error);
   }
 }
 
 function save() {
-  history.push(structuredClone(records));
+  history.push(structuredClone({ records, bottles }));
   if (history.length > 100) history.shift();
 }
 
-function change(record, status) {
+function assignLocation(record, status, bottleId) {
+  record.status = status;
+  if (status === 'jar') record.bottleId = bottleId;
+  else delete record.bottleId;
+}
+
+function change(record, status, bottleId = selectedBottle) {
   save();
   const finishing = record.status === 'active' && status === 'done' &&
     !records.some(task => task !== record && task.status === 'active');
-  record.status = status;
+  assignLocation(record, status, bottleId);
   sync();
   if (finishing && !tab) celebrate();
 }
@@ -117,14 +161,107 @@ function remove(record) {
   sync();
 }
 
-const clearCompleted = $('clear-completed');
-clearCompleted.innerHTML = trashIcon;
-clearCompleted.onclick = () => {
-  if (!records.some(task => task.status === 'done')) return;
+function clearCompleted() {
   save();
   records = records.filter(task => task.status !== 'done');
   sync();
+}
+
+function bottleTasks(id) {
+  return records.filter(task => task.status === 'jar' && task.bottleId === id);
+}
+
+const BOTTLE_OUTLINE = 'M30 14C30 23 5 23 5 34V88Q5 96 15 96H85Q95 96 95 88V34C95 23 70 23 70 14Z';
+
+function renderDeck() {
+  const offset = bottleScroll.scrollLeft;
+  bottleTrack.replaceChildren();
+  deckButtons.clear();
+  for (const bottle of bottles) {
+    const tasks = bottleTasks(bottle.id);
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'bottle-item';
+    item.setAttribute('aria-label', bottle.name + '、' + tasks.length + '件');
+    item.style.color = bottle.color;
+    item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.5"/>' +
+      tasks.slice(0, 5).map((_, index) =>
+        '<circle class="mini-note" cx="' + (31 + (index % 3) * 19) + '" cy="' + (79 - index * 7) +
+        '" r="' + (9 - index * .6) + '" fill="' + css(color(index,tasks.length)) +
+        '" fill-opacity=".35" style="--delay:-' + index * .7 + 's"/>').join('') +
+      '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="2.5"/></svg>';
+    const badge = document.createElement('span');
+    badge.className = 'bottle-badge';
+    badge.textContent = tasks.length;
+    badge.style.backgroundColor = bottle.color;
+    item.append(badge);
+    item.onclick = () => {
+      if (performance.now() < deckClickAfter || inside || held) return;
+      open(true, bottle.id);
+    };
+    deckButtons.set(bottle.id, item);
+    bottleTrack.append(item);
+  }
+  bottleScroll.scrollLeft = paintedBottleCount ? offset : bottleScroll.scrollWidth;
+  paintedBottleCount = bottles.length;
+}
+
+const bottleForm = $('bottle-form');
+for (const [label, color] of BOTTLE_COLORS) {
+  const choice = document.createElement('label');
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'bottle-color';
+  radio.value = color;
+  radio.setAttribute('aria-label', label);
+  radio.style.setProperty('--swatch', color);
+  choice.append(radio);
+  $('bottle-colors').append(choice);
+}
+
+function showBottleEditor(bottle, trigger) {
+  editingBottle = bottle?.id ?? null;
+  bottleEditorTrigger = trigger;
+  $('bottle-title').textContent = bottle ? 'ボトルを編集' : 'ボトルを追加';
+  $('bottle-name').value = bottle?.name ?? '';
+  for (const radio of bottleForm.elements['bottle-color']) {
+    radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
+  }
+  $('bottle-modal').hidden = false;
+  $('bottle-name').focus();
+}
+
+function closeBottleEditor() {
+  $('bottle-modal').hidden = true;
+  bottleEditorTrigger?.focus();
+}
+
+$('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
+$('edit-bottle').onclick = event => showBottleEditor(bottles.find(b => b.id === selectedBottle), event.currentTarget);
+$('cancel-bottle').onclick = closeBottleEditor;
+bottleForm.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeBottleEditor();
+});
+bottleForm.onsubmit = event => {
+  event.preventDefault();
+  const name = $('bottle-name').value.trim();
+  if (!name) {
+    $('bottle-name').focus();
+    return;
+  }
+  const color = bottleForm.elements['bottle-color'].value;
+  const bottle = bottles.find(item => item.id === editingBottle);
+  if (!bottle || bottle.name !== name || bottle.color !== color) {
+    save();
+    if (bottle) Object.assign(bottle, { name, color });
+    else bottles.push({ id: nextBottleId++, name, color });
+    sync();
+    if (!bottle) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
+  }
+  closeBottleEditor();
 };
+
 
 const generationTime = $('generation-time');
 
@@ -153,7 +290,7 @@ showGenerationTime();
 
 function checkGeneration() {
   const today = dateKey(generationMinute);
-  if (today <= lastDate || gesture || held || !$('modal').hidden) return false;
+  if (today <= lastDate || gesture || held || !$('modal').hidden || !$('bottle-modal').hidden) return false;
 
   const completed = records.filter(task => task.status === 'done');
   if (completed.length) {
@@ -169,19 +306,334 @@ function checkGeneration() {
   sync();
   return true;
 }
-function sync(){for(let [arr,status] of [[balls,'active'],[notes,'jar']]){for(let i=arr.length-1;i>=0;i--)if(!records.some(r=>r.id===arr[i].id&&r.status===status))arr.splice(i,1);records.filter(r=>r.status===status).forEach(r=>{if(!arr.some(b=>b.id===r.id))arr.push({id:r.id,name:r.name,x:status==='jar'?50+Math.random()*10:w*(.25+Math.random()*.5),y:status==='jar'?60+Math.random()*10:h*(.2+Math.random()*.6),r:0,font:10,col:null,shape:Array(48).fill(1),fresh:true})});arr.sort((a,b)=>records.findIndex(r=>r.id===a.id)-records.findIndex(r=>r.id===b.id));arr.forEach((b,i)=>{b.target=color(i,arr.length);if(!b.col)b.col=b.target.slice()})}if(balls.length||!records.some(task=>task.status==="done"))clearCelebration();render();persist()}
-function render(){let done=records.filter(r=>r.status==='done').length,total=done+balls.length;$('count').textContent=done+'/'+total;$('bar').style.width=100*done/Math.max(1,total)+'%';$('jarcount').textContent=notes.length;$('donehead').hidden=!done;$('undo').disabled=!history.length;$('reset').disabled=!done;for(let status of ['active','jar','done']){let el=$(status);el.replaceChildren();let arr=records.filter(r=>r.status===status);arr.forEach((r,i)=>{let slot=document.createElement('div');slot.className='slot';slot.dataset.id=r.id;let bg=document.createElement('div');bg.className='trash';bg.innerHTML=trashIcon;let row=document.createElement('div');row.className='task';let check=document.createElement('button');check.className='check';check.style.borderColor=css(color(i,arr.length));check.setAttribute('aria-label','完了');if(status==='active')check.onclick=()=>change(r,'done');else{check.disabled=true;if(status==='done')check.textContent='✓'}let name=document.createElement(status==='active'?'button':'span');name.className='name';name.textContent=r.name;if(status==='active')name.onclick=()=>change(r,'done');if(status==='done'){name.style.textDecoration='line-through';name.style.opacity='.55'}let sw=document.createElement('button');sw.className='sw'+(r.auto?' on':'');sw.innerHTML='<i></i>';sw.setAttribute('role','switch');sw.setAttribute('aria-checked',r.auto);sw.setAttribute('aria-label','自動生成');sw.onclick=()=>{save();r.auto=!r.auto;sync()};let handle=document.createElement('button');handle.className='handle';handle.innerHTML=status==='done'?undoIcon:gripIcon;handle.setAttribute('aria-label',status==='done'?'未完了に戻す':'並べ替え');if(status==='done')handle.onclick=()=>change(r,'active');else handle.onpointerdown=e=>begin(e,row,slot,r,true);row.append(check,name,sw,handle);slot.append(bg,row);el.append(slot);row.onpointerdown=e=>{if(e.target.closest('.name'))begin(e,row,slot,r,false)}})}}
-function begin(e,row,slot,r,reorder){if(gesture||!e.isPrimary||e.button!==0)return;if(reorder)e.preventDefault();e.stopPropagation();gesture={id:e.pointerId,x:e.clientX,y:e.clientY,row,slot,r,reorder};row.style.transition='none';if(reorder){root.setPointerCapture(e.pointerId);slot.style.zIndex=5;slot.style.boxShadow='0 5px 16px #34465f33'}}root.addEventListener('pointermove',e=>{let g=gesture;if(!g||g.id!==e.pointerId)return;let dx=e.clientX-g.x,dy=e.clientY-g.y;
-if (!g.reorder && !g.horizontal) {
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
-  if (-dx <= Math.abs(dy)) {
-    finish(e, true);
+function sync() {
+  const active = records.filter(task => task.status === 'active');
+  const stored = bottleTasks(selectedBottle);
+  for (const [bubbles, tasks, note] of [[balls, active, false], [notes, stored, true]]) {
+    const previous = new Map(bubbles.map(bubble => [bubble.id, bubble]));
+    bubbles.splice(0, bubbles.length, ...tasks.map((task, index) => {
+      const bubble = previous.get(task.id) ?? {
+        id: task.id, name: task.name,
+        x: note ? 50 + Math.random() * 10 : w * (.25 + Math.random() * .5),
+        y: note ? 60 + Math.random() * 10 : h * (.2 + Math.random() * .6),
+        r: 0, font: 10, col: null, shape: Array(48).fill(1), fresh: true,
+      };
+      bubble.target = color(index, tasks.length);
+      bubble.col ??= bubble.target.slice();
+      return bubble;
+    }));
+  }
+  if (balls.length || !records.some(task => task.status === 'done')) clearCelebration();
+  renderDeck();
+  render();
+  persist();
+}
+
+function render() {
+  const done = records.filter(task => task.status === 'done');
+  const total = done.length + balls.length;
+  $('count').textContent = done.length + '/' + total;
+  $('bar').style.width = (100 * done.length / Math.max(1, total)) + '%';
+  $('undo').disabled = !history.length;
+  $('reset').disabled = !done.length;
+  renderList();
+}
+
+function renderList() {
+  const groups = $('list-groups');
+  groups.replaceChildren();
+  renderGroup('Active', 'active', records.filter(task => task.status === 'active'));
+  for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
+  const done = records.filter(task => task.status === 'done');
+  if (done.length) renderGroup('Completed', 'done', done);
+}
+
+function renderGroup(title, status, tasks, bottle) {
+  const key = bottle ? 'jar-' + bottle.id : status;
+  const group = document.createElement('section');
+  group.className = 'list-group';
+  group.dataset.status = status;
+  if (bottle) group.dataset.bottleId = bottle.id;
+  const titleBar = document.createElement('div');
+  titleBar.className = 'sep';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'section-toggle';
+  toggle.textContent = title + (bottle ? ' ' + tasks.length : '');
+  if (bottle) toggle.style.setProperty('--section-color', bottle.color);
+  const rows = document.createElement('div');
+  rows.className = 'section';
+  rows.id = key;
+  function setExpanded() {
+    const expanded = !collapsed.has(key);
+    toggle.setAttribute('aria-expanded', expanded);
+    rows.hidden = !expanded;
+  }
+  toggle.setAttribute('aria-controls', key);
+  toggle.onclick = () => {
+    if (collapsed.has(key)) collapsed.delete(key);
+    else collapsed.add(key);
+    setExpanded();
+    persist();
+  };
+  setExpanded();
+  titleBar.append(toggle);
+  if (status === 'done') {
+    const trash = document.createElement('button');
+    trash.type = 'button';
+    trash.id = 'clear-completed';
+    trash.setAttribute('aria-label', '完了タスクを一括削除');
+    trash.innerHTML = trashIcon;
+    trash.onclick = clearCompleted;
+    titleBar.append(trash);
+  }
+  for (const [index, task] of tasks.entries()) {
+    rows.append(makeTaskRow(task, index, tasks.length));
+  }
+  group.append(titleBar, rows);
+  $('list-groups').append(group);
+}
+
+function makeTaskRow(task, index, count) {
+  const { status } = task;
+  const slot = document.createElement('div');
+  slot.className = 'slot';
+  slot.dataset.id = task.id;
+  const background = document.createElement('div');
+  background.className = 'trash';
+  background.innerHTML = trashIcon;
+  const row = document.createElement('div');
+  row.className = 'task';
+  const check = document.createElement('button');
+  check.className = 'check';
+  check.style.borderColor = css(color(index, count));
+  check.setAttribute('aria-label', '完了');
+  const name = document.createElement(status === 'active' ? 'button' : 'span');
+  name.className = 'name';
+  name.textContent = task.name;
+  if (status === 'active') {
+    name.onclick = check.onclick = () => change(task, 'done');
+  } else {
+    check.disabled = true;
+    if (status === 'done') {
+      check.textContent = '✓';
+      name.style.textDecoration = 'line-through';
+      name.style.opacity = '.55';
+    }
+  }
+  const toggle = document.createElement('button');
+  toggle.className = 'sw' + (task.auto ? ' on' : '');
+  toggle.innerHTML = '<i></i>';
+  toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-checked', task.auto);
+  toggle.setAttribute('aria-label', '自動生成');
+  toggle.onclick = () => { save(); task.auto = !task.auto; sync(); };
+  const handle = document.createElement('button');
+  handle.className = 'handle';
+  handle.innerHTML = status === 'done' ? undoIcon : gripIcon;
+  handle.setAttribute('aria-label', status === 'done' ? '未完了に戻す' : '並べ替え');
+  if (status === 'done') handle.onclick = () => change(task, 'active');
+  else handle.onpointerdown = event => begin(event, row, slot, task, true);
+  row.onpointerdown = event => {
+    if (event.target.closest('.name')) begin(event, row, slot, task, false);
+  };
+  row.append(check, name, toggle, handle);
+  slot.append(background, row);
+  return slot;
+}
+
+
+function begin(event, row, slot, task, reorder) {
+  if (gesture || !event.isPrimary || event.button !== 0) return;
+  if (reorder) event.preventDefault();
+  event.stopPropagation();
+  gesture = {
+    id: event.pointerId, x: event.clientX, y: event.clientY,
+    row, slot, task, reorder, pointerY: event.clientY, scrollStart: window.scrollY,
+  };
+  row.style.transition = 'none';
+  if (reorder) {
+    root.setPointerCapture(event.pointerId);
+    slot.style.zIndex = 5;
+    slot.style.boxShadow = '0 5px 16px #34465f33';
+  }
+}
+
+function listTarget(y) {
+  const groups = [...document.querySelectorAll('.list-group')];
+  const destination = groups.find(group => {
+    const bounds = group.getBoundingClientRect();
+    return y >= bounds.top - 8 && y <= bounds.bottom;
+  });
+  return destination?.dataset.status === 'done' ? null : destination;
+}
+
+function updateListDrag() {
+  if (!gesture?.reorder) return;
+  const g = gesture;
+  const offset = g.pointerY - g.y + window.scrollY - g.scrollStart;
+  g.slot.style.transform = 'translateY(' + offset + 'px)';
+  const target = listTarget(g.pointerY);
+  if (target !== g.target) {
+    g.target?.classList.remove('drop-target');
+    target?.classList.add('drop-target');
+    g.target = target;
+  }
+}
+
+function scrollListDuringDrag(dt) {
+  if (!gesture?.reorder) return;
+  const y = gesture.pointerY;
+  const bottom = document.querySelector('.footer').getBoundingClientRect().top;
+  const edge = 60;
+  const speed = y < edge ? -clamp((edge - y) / edge, 0, 1)
+    : y > bottom - edge ? clamp((y - bottom + edge) / edge, 0, 1) : 0;
+  if (speed) {
+    window.scrollBy(0, speed * 12 * dt);
+    updateListDrag();
+  }
+}
+
+root.addEventListener('pointermove', event => {
+  const g = gesture;
+  if (!g || g.id !== event.pointerId) return;
+  const dx = event.clientX - g.x;
+  const dy = event.clientY - g.y;
+  if (g.reorder) {
+    g.pointerY = event.clientY;
+    updateListDrag();
     return;
   }
-  g.horizontal = true;
-  root.setPointerCapture(e.pointerId);
-}if(g.reorder)g.slot.style.transform=`translateY(${dy}px)`;else g.row.style.transform=`translateX(${Math.min(0,dx)}px)`},{passive:false});function finish(e,cancel){let g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;let dx=e.clientX-g.x,dy=e.clientY-g.y;if(g.reorder){if(!cancel&&Math.abs(dy)>5){let status=e.clientY>$('jar').getBoundingClientRect().top-12?'jar':'active',others=[...$(status).children].filter(a=>a!==g.slot),before=others.find(a=>{let z=a.getBoundingClientRect();return e.clientY<z.top+z.height/2});save();records=records.filter(a=>a.id!==g.r.id);g.r.status=status;let idx=before?records.findIndex(a=>a.id===Number(before.dataset.id)):-1;if(idx<0){let end=records.reduce((v,a,i)=>a.status===status?i:v,-1);idx=end<0?records.length:end+1}records.splice(idx,0,g.r)}sync()}else if(!cancel&&g.horizontal&&dx<=-60&&-dx>Math.abs(dy)){remove(g.r)}else{g.row.style.transition='transform .18s';g.row.style.transform='translateX(0)'}}root.addEventListener('pointerup',e=>finish(e,false));root.addEventListener('pointercancel',e=>finish(e,true));root.addEventListener('lostpointercapture',e=>{if(e.target===root)finish(e,true)});
-function open(v){inside=v;held=null;$('back').hidden=!v;$('input').placeholder=v?'Add a reminder':'Add a task'}function switchTab(v){if(gesture)return;tab=v;if(v)clearCelebration();open(false);$('stage').hidden=v;$('list').hidden=!v;$('bubble').classList.toggle('selected',!v);$('listtab').classList.toggle('selected',v);resize()}$('bubble').onclick=()=>switchTab(false);$('listtab').onclick=()=>switchTab(true);$('back').onclick=()=>open(false);$('undo').innerHTML=undoIcon;$('undo').onclick=()=>{if(!history.length)return;let s=history.pop();records=s;held=null;pops=[];bits=[];waves=[];sync()};$('reset').onclick=()=>{$('modal').hidden=false;held=null};$('cancel').onclick=()=>{$('modal').hidden=true};$('confirm').onclick=()=>{save();records.forEach(r=>{if(r.status==='done')r.status='active'});$('modal').hidden=true;sync()};function add(){let name=$('input').value.trim();if(!name)return;save();records.unshift({name,id:uid++,status:inside?'jar':'active',auto:false});$('input').value='';sync()}$('add').onclick=add;$('input').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};window.addEventListener('pageshow', checkGeneration);
+  if (!g.horizontal) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+    if (-dx <= Math.abs(dy)) {
+      finish(event, true);
+      return;
+    }
+    g.horizontal = true;
+    root.setPointerCapture(event.pointerId);
+  }
+  g.row.style.transform = 'translateX(' + Math.min(0, dx) + 'px)';
+});
+
+function finish(event, cancel) {
+  const g = gesture;
+  if (!g || g.id !== event.pointerId) return;
+  gesture = null;
+  const dx = event.clientX - g.x;
+  const dy = event.clientY - g.y;
+  if (g.reorder) {
+    g.target?.classList.remove('drop-target');
+    const position = event.clientY - g.y + window.scrollY - g.scrollStart;
+    const destination = !cancel && Math.abs(position) > 5 && listTarget(event.clientY);
+    if (destination) {
+      const { status, bottleId: id } = destination.dataset;
+      const bottleId = id === undefined ? undefined : Number(id);
+      const members = records.filter(task => task !== g.task &&
+        task.status === status && (status !== 'jar' || task.bottleId === bottleId));
+      const before = [...destination.querySelectorAll('.slot')].find(slot => {
+        if (slot === g.slot || slot.parentElement.hidden) return false;
+        const box = slot.getBoundingClientRect();
+        return event.clientY < box.top + box.height / 2;
+      });
+      save();
+      records = records.filter(task => task !== g.task);
+      assignLocation(g.task, status, bottleId);
+      const index = before ? records.findIndex(task => task.id === Number(before.dataset.id))
+        : members.length ? records.indexOf(members.at(-1)) + 1 : records.length;
+      records.splice(index, 0, g.task);
+    }
+    sync();
+  } else if (!cancel && g.horizontal && dx <= -60 && -dx > Math.abs(dy)) {
+    remove(g.task);
+  } else {
+    g.row.style.transition = 'transform .18s';
+    g.row.style.transform = 'translateX(0)';
+  }
+}
+
+root.addEventListener('pointerup', event => finish(event, false));
+root.addEventListener('pointercancel', event => finish(event, true));
+root.addEventListener('lostpointercapture', event => {
+  if (event.target === root) finish(event, true);
+});
+
+
+function open(value, id = selectedBottle) {
+  if (value) {
+    const origin = deckButtons.get(id)?.querySelector('svg').getBoundingClientRect();
+    const canvas = cv.getBoundingClientRect();
+    if (!origin) return;
+    selectedBottle = id;
+    bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top };
+    notes.length = 0;
+    sync();
+  }
+  inside = value;
+  held = null;
+  $('back').hidden = !value;
+  $('edit-bottle').hidden = !value;
+  $('bottle-deck').setAttribute('aria-hidden', value);
+  $('bottle-deck').inert = value;
+  $('input').placeholder = value ? 'Add a reminder' : 'Add a task';
+}
+
+function switchTab(value) {
+  if (gesture) return;
+  tab = value;
+  if (value) clearCelebration();
+  open(false);
+  $('stage').hidden = value;
+  $('list').hidden = !value;
+  $('bubble').classList.toggle('selected', !value);
+  $('listtab').classList.toggle('selected', value);
+  resize();
+}
+
+$('bubble').onclick = () => switchTab(false);
+$('listtab').onclick = () => switchTab(true);
+$('back').onclick = () => open(false);
+$('undo').innerHTML = undoIcon;
+$('undo').onclick = () => {
+  if (!history.length) return;
+  ({ records, bottles } = history.pop());
+  if (!bottles.some(bottle => bottle.id === selectedBottle)) {
+    selectedBottle = bottles[0].id;
+    open(false);
+  }
+  held = null;
+  pops = [];
+  bits = [];
+  waves = [];
+  bottleFlights = [];
+  sync();
+};
+$('reset').onclick = () => { $('modal').hidden = false; held = null; };
+$('cancel').onclick = () => { $('modal').hidden = true; };
+$('confirm').onclick = () => {
+  save();
+  records.forEach(task => {
+    if (task.status === 'done') assignLocation(task, 'active');
+  });
+  $('modal').hidden = true;
+  sync();
+};
+function add() {
+  const name = $('input').value.trim();
+  if (!name) return;
+  save();
+  const task = { name, id: uid++, auto: false };
+  assignLocation(task, inside ? 'jar' : 'active', selectedBottle);
+  records.unshift(task);
+  $('input').value = '';
+  sync();
+}
+$('add').onclick = add;
+$('input').onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing) add();
+};
+
+window.addEventListener('pageshow', checkGeneration);
 window.addEventListener('focus', checkGeneration);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) checkGeneration();
@@ -189,8 +641,18 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (!document.hidden) checkGeneration();
 }, 1000);
-function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;h=z.height;let d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;c.setTransform(d,0,0,d,0,0)}new ResizeObserver(resize).observe(cv);function geo(){return{x:(w-45)*(1-zoom)+6*zoom,y:(h-73)*(1-zoom)+6*zoom,sx:(42*(1-zoom)+(w-12)*zoom)/100,sy:(70*(1-zoom)+(h-12)*zoom)/100}}function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}function draw(b,note=false,alpha=1,text=true){let p=screen(b,note);if(p.r<.3)return;c.save();path(p.x,p.y,p.r,b.shape);c.fillStyle=css(b.col);c.globalAlpha=.3*alpha;c.fill();c.strokeStyle=css(b.col);c.globalAlpha=.29*alpha;c.lineWidth=.8;c.stroke();if(text){c.globalAlpha=alpha;c.fillStyle='#34465f';c.textAlign='center';c.textBaseline='middle';c.font=`500 ${b.font}px system-ui`;let lines=b.name.match(/.{1,6}/gu)||[''];lines=lines.slice(0,3);lines.forEach((s,i)=>c.fillText(s,p.x,p.y+(i-(lines.length-1)/2)*b.font*1.25,Math.max(1,p.r*1.65)))}c.restore()}
-function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note){if(!arr.length)return;let g=geo(),scale=Math.min(g.sx,g.sy),rx=note?scale/g.sx:1,ry=note?scale/g.sy:1,weights=arr.map((_,i)=>1-.48*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):Math.min(w*.33,h*.29,Math.sqrt(Math.max(1,w*h-6500)*.46/(Math.PI*sum)));arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}b.x+=((note?50:w/2)-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;b.y+=((note?65:h*.44)-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-d-2);if(b.x+r>w-57&&b.y+d>h-85)b.y=h-85-d-2}})}}
+function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;h=z.height;let d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;c.setTransform(d,0,0,d,0,0)}new ResizeObserver(resize).observe(cv);function geo() {
+  const origin = bottleOrigin ?? { x: w - 85, y: h - 73 };
+  return {
+    x: origin.x * (1 - zoom) + 6 * zoom,
+    y: origin.y * (1 - zoom) + 6 * zoom,
+    sx: (42 * (1 - zoom) + (w - 12) * zoom) / 100,
+    sy: (70 * (1 - zoom) + (h - 12) * zoom) / 100,
+  };
+}
+
+function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}function draw(b,note=false,alpha=1,text=true){let p=screen(b,note);if(p.r<.3)return;c.save();path(p.x,p.y,p.r,b.shape);c.fillStyle=css(b.col);c.globalAlpha=.3*alpha;c.fill();c.strokeStyle=css(b.col);c.globalAlpha=.29*alpha;c.lineWidth=.8;c.stroke();if(text){c.globalAlpha=alpha;c.fillStyle='#34465f';c.textAlign='center';c.textBaseline='middle';c.font=`500 ${b.font}px system-ui`;let lines=b.name.match(/.{1,6}/gu)||[''];lines=lines.slice(0,3);lines.forEach((s,i)=>c.fillText(s,p.x,p.y+(i-(lines.length-1)/2)*b.font*1.25,Math.max(1,p.r*1.65)))}c.restore()}
+function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note){if(!arr.length)return;let g=geo(),scale=Math.min(g.sx,g.sy),rx=note?scale/g.sx:1,ry=note?scale/g.sy:1,weights=arr.map((_,i)=>1-.48*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):Math.min(w*.33,(h-BOTTLE_HEIGHT)*.29,Math.sqrt(Math.max(1,w*(h-BOTTLE_HEIGHT)-6500)*.46/(Math.PI*sum)));arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}b.x+=((note?50:w/2)-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;b.y+=((note?65:(h-BOTTLE_HEIGHT)*.49)-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-BOTTLE_HEIGHT-d-2)}})}}
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {
   return { x: g.x + 23 * g.sx, y: g.y + 5 * g.sy, width: 54 * g.sx, height: 11 * g.sy };
 }
@@ -206,7 +668,7 @@ function crossesCap(from, to) {
   return x >= cap.x && x <= cap.x + cap.width;
 }
 
-function drawBottleCap(g) {
+function drawBottleCap(g, bottle) {
   const cap = bottleCap(g);
   const age = bottleFlights.at(-1)?.age;
   const lift = age === undefined ? 0 : Math.sin(Math.PI * Math.min(age / 460, 1));
@@ -218,13 +680,165 @@ function drawBottleCap(g) {
   c.fillStyle = '#f7f8fb';
   c.fill();
   c.stroke();
+  if (zoom > .75) {
+    c.globalAlpha = (zoom - .75) * 4;
+    c.fillStyle = '#34465f';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '600 ' + Math.min(19, cap.height * .34) + 'px system-ui';
+    c.fillText(bottle.name, 0, 0, Math.max(1, cap.width - 14));
+  }
   c.restore();
 }
 
-function bottle(){let g=geo();c.save();bottlePath(g);c.fillStyle='#e6f0f522';c.fill();c.save();c.clip();notes.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,true,1,zoom>.8)});c.restore();bottlePath(g);c.strokeStyle='#8394a5';c.lineWidth=1.5;c.stroke();drawBottleCap(g);if(zoom<.7){c.globalAlpha=1-zoom/.7;c.beginPath();c.arc(g.x+88*g.sx,g.y+7*g.sy,8,0,T);c.fillStyle='#8495a7';c.fill();c.fillStyle='white';c.font='600 9px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(notes.length,g.x+88*g.sx,g.y+7*g.sy)}c.restore()}
-function pos(e){let z=cv.getBoundingClientRect();return{x:e.clientX-z.left,y:e.clientY-z.top}}function jarHit(p){return p.x>w-54&&p.y>h-80}function pop(b){let r=records.find(r=>r.id===b.id);if(!r)return;pops.push({...b,...screen(b,inside),shape:b.shape.slice(),age:0});held=null;if(inside)remove(r);else change(r,'done')}cv.onpointerdown=e=>{if(held||Math.abs(zoom-Number(inside))>.08)return;let p=pos(e);if(!inside&&jarHit(p)){open(true);return}let b=[...(inside?notes:balls)].reverse().find(b=>{let s=screen(b,inside),dx=p.x-s.x,dy=p.y-s.y,k=((Math.atan2(dy,dx)/T*48)%48+48)%48;return Math.hypot(dx,dy)<s.r*b.shape[Math.floor(k)]});if(!b){waves.push({...p,r:3,age:0});return}held={b,start:performance.now(),sx:p.x,sy:p.y,...p,drag:false,id:e.pointerId};cv.setPointerCapture(e.pointerId)};cv.onpointermove=e=>{if(!held||held.id!==e.pointerId)return;let p=pos(e);if(inside&&crossesCap(held,p))held.reachedCap=true;held.x=p.x;held.y=p.y;if(Math.hypot(p.x-held.sx,p.y-held.sy)>4)held.drag=true};cv.onpointerup=e=>{if(!held||held.id!==e.pointerId)return;let a=held,p=pos(e),dx=p.x-a.sx,dy=p.y-a.sy;held=null;let r=records.find(r=>r.id===a.b.id);if(!r)return;let cap=inside?bottleCap(geo()):null;
-if(inside&&dy<=-35&&p.y<=cap.y+cap.height&&p.x>=cap.x&&p.x<=cap.x+cap.width
-  &&(a.reachedCap||crossesCap(a,p)))returnFromBottle(r,a.b,p,cap);else if(a.drag||Math.hypot(dx,dy)>4){if(!inside&&jarHit(p))change(r,'jar')}else if(performance.now()-a.start>=100)pop(a.b);else waves.push({...p,r:3,age:0})};cv.onpointercancel=cv.onlostpointercapture=()=>held=null;cv.oncontextmenu=e=>e.preventDefault();
+function bottle() {
+  const selected = bottles.find(item => item.id === selectedBottle);
+  if (!selected || zoom === 0) return;
+  const g = geo();
+  c.save();
+  bottlePath(g);
+  c.fillStyle = selected.color + '20';
+  c.fill();
+  c.save();
+  c.clip();
+  notes.forEach(bubble => {
+    if (!(held?.b === bubble && held.drag)) draw(bubble, true, 1, zoom > .8);
+  });
+  c.restore();
+  bottlePath(g);
+  c.strokeStyle = selected.color;
+  c.lineWidth = 1.5;
+  c.stroke();
+  drawBottleCap(g, selected);
+  c.restore();
+}
+
+function pos(event) {
+  const rect = cv.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function bottleAt(x, y) {
+  const bounds = bottleScroll.getBoundingClientRect();
+  if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  for (const [id, button] of deckButtons) {
+    const rect = button.getBoundingClientRect();
+    if (x >= rect.left && x <= rect.right) return id;
+  }
+  return null;
+}
+
+let deckClickAfter = 0;
+let deckGesture = null;
+bottleScroll.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  deckGesture = { id: event.pointerId, x: event.clientX, offset: bottleScroll.scrollLeft };
+});
+bottleScroll.addEventListener('pointermove', event => {
+  const g = deckGesture;
+  if (!g || g.id !== event.pointerId || !(event.buttons & 1)) return;
+  const distance = event.clientX - g.x;
+  if (!g.drag && Math.abs(distance) < 5) return;
+  if (!g.drag) {
+    g.drag = true;
+    bottleScroll.setPointerCapture(event.pointerId);
+    bottleScroll.classList.add('dragging');
+  }
+  bottleScroll.scrollLeft = g.offset - distance;
+});
+function endDeckGesture(event) {
+  if (deckGesture?.id !== event.pointerId) return;
+  if (deckGesture.drag) {
+    deckClickAfter = performance.now() + 250;
+    bottleScroll.classList.remove('dragging');
+  }
+  deckGesture = null;
+}
+bottleScroll.addEventListener('pointerup', endDeckGesture);
+bottleScroll.addEventListener('pointercancel', endDeckGesture);
+bottleScroll.addEventListener('lostpointercapture', endDeckGesture);
+
+let highlightedBottle = null;
+function highlightBottle(id) {
+  if (highlightedBottle === id) return;
+  deckButtons.get(highlightedBottle)?.classList.remove('drop-target');
+  deckButtons.get(id)?.classList.add('drop-target');
+  highlightedBottle = id;
+}
+
+function scrollDeckDuringDrag(dt) {
+  if (inside || !held?.drag) return;
+  const bounds = bottleScroll.getBoundingClientRect();
+  const { clientX, clientY } = held;
+  if (clientY < bounds.top - 18 || clientY > bounds.bottom ||
+      clientX < bounds.left - 12 || clientX > bounds.right + 12) {
+    highlightBottle(null);
+    return;
+  }
+  const edge = 32;
+  const speed = clientX < bounds.left + edge ? -clamp((bounds.left + edge - clientX) / edge, 0, 1)
+    : clientX > bounds.right - edge ? clamp((clientX - bounds.right + edge) / edge, 0, 1) : 0;
+  if (speed) bottleScroll.scrollLeft += speed * 8 * dt;
+  highlightBottle(bottleAt(clientX, clientY));
+}
+
+function endCanvasDrag() {
+  held = null;
+  highlightBottle(null);
+  bottleScroll.classList.remove('dragging');
+}
+
+
+function pop(b){let r=records.find(r=>r.id===b.id);if(!r)return;pops.push({...b,...screen(b,inside),shape:b.shape.slice(),age:0});held=null;if(inside)remove(r);else change(r,'done')}cv.onpointerdown = event => {
+  if (held || Math.abs(zoom - Number(inside)) > .08) return;
+  const point = pos(event);
+  const bubble = [...(inside ? notes : balls)].reverse().find(item => {
+    const visible = screen(item, inside);
+    const dx = point.x - visible.x, dy = point.y - visible.y;
+    const angle = ((Math.atan2(dy, dx) / T * 48) % 48 + 48) % 48;
+    return Math.hypot(dx, dy) < visible.r * item.shape[Math.floor(angle)];
+  });
+  if (!bubble) {
+    waves.push({ ...point, r: 3, age: 0 });
+    return;
+  }
+  held = { b: bubble, start: performance.now(), sx: point.x, sy: point.y, ...point, drag: false, id: event.pointerId };
+  cv.setPointerCapture(event.pointerId);
+};
+cv.onpointermove = event => {
+  if (held?.id !== event.pointerId) return;
+  const point = pos(event);
+  if (inside && crossesCap(held, point)) held.reachedCap = true;
+  Object.assign(held, point, { clientX: event.clientX, clientY: event.clientY });
+  if (Math.hypot(point.x - held.sx, point.y - held.sy) > 4) {
+    held.drag = true;
+    if (!inside) bottleScroll.classList.add('dragging');
+  }
+};
+cv.onpointerup = event => {
+  if (held?.id !== event.pointerId) return;
+  const drag = held, point = pos(event);
+  const dx = point.x - drag.sx, dy = point.y - drag.sy;
+  const record = records.find(task => task.id === drag.b.id);
+  const destination = !inside && bottleAt(event.clientX, event.clientY);
+  endCanvasDrag();
+  if (!record) return;
+  const cap = inside ? bottleCap(geo()) : null;
+  if (inside && dy <= -35 && point.y <= cap.y + cap.height && point.x >= cap.x &&
+      point.x <= cap.x + cap.width && (drag.reachedCap || crossesCap(drag, point))) {
+    returnFromBottle(record, drag.b, point, cap);
+  } else if (drag.drag || Math.hypot(dx, dy) > 4) {
+    if (!inside && destination !== null) change(record, 'jar', destination);
+  } else if (performance.now() - drag.start >= 100) {
+    pop(drag.b);
+  } else {
+    waves.push({ ...point, r: 3, age: 0 });
+  }
+};
+cv.onpointercancel = cv.onlostpointercapture = endCanvasDrag;
+cv.oncontextmenu = event => event.preventDefault();
+
+
 let bottleFlights = [];
 
 function returnFromBottle(record, bubble, point, cap) {
@@ -258,7 +872,7 @@ function drawBottleFlights(ms) {
   });
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(tab||!$('modal').hidden)return;zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);layout(balls,t,dt,false);layout(notes,t,dt,true);c.clearRect(0,0,w,h);if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<130){draw({...b,r:b.r*(1+.17*(1-Math.pow(1-b.age/130,2)))});return true}let r=b.r*1.17;waves.push({x:b.x,y:b.y,r,shape:b.shape,age:0});for(let i=0;i<18;i++){let a=(i+Math.random()*.7)*T/18,s=1+Math.random()*2.4,d=r*b.shape[Math.floor(a/T*48)%48];bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1.6+Math.random()*2.2,color:css(b.col)})}return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab||!$('modal').hidden||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);layout(balls,t,dt,false);layout(notes,t,dt,true);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<130){draw({...b,r:b.r*(1+.17*(1-Math.pow(1-b.age/130,2)))});return true}let r=b.r*1.17;waves.push({x:b.x,y:b.y,r,shape:b.shape,age:0});for(let i=0;i<18;i++){let a=(i+Math.random()*.7)*T/18,s=1+Math.random()*2.4,d=r*b.shape[Math.floor(a/T*48)%48];bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1.6+Math.random()*2.2,color:css(b.col)})}return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 if (!checkGeneration()) sync();
 requestAnimationFrame(frame);
 

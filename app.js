@@ -1,5 +1,28 @@
 'use strict';const $=id=>document.getElementById(id),root=$('root'),cv=document.querySelector('canvas'),c=cv.getContext('2d'),T=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));const undoIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 3 11l6 6M3 11h11c8 0 8 9 1 9"/></svg>',gripIcon='<svg width="22" height="24" viewBox="0 0 22 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6H18M4 12H18M4 18H18"/></svg>',trashIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
 const palette=[[239,103,115],[246,157,103],[239,195,112],[182,202,135],[119,195,180],[116,174,214],[151,166,209],[177,188,205]];function color(i,n){let x=i/Math.max(1,n-1)*7,j=Math.min(6,Math.floor(x)),f=x-j;return palette[j].map((v,k)=>v+(palette[j+1][k]-v)*f)}const css=a=>'rgb('+a.map(Math.round).join(',')+')';const STORAGE_KEY = 'poptask.state.v1';
+
+for (const type of ['selectstart', 'contextmenu']) {
+  document.addEventListener(type, event => {
+    if (!event.target.closest('input')) event.preventDefault();
+  });
+}
+for (const type of ['gesturestart', 'gesturechange']) {
+  document.addEventListener(type, event => event.preventDefault(), { passive: false });
+}
+
+let lastTouchEnd;
+document.addEventListener('touchend', event => {
+  if (event.touches.length || event.changedTouches.length !== 1) return;
+  const { clientX: x, clientY: y } = event.changedTouches[0];
+  const now = event.timeStamp;
+  if (lastTouchEnd && now - lastTouchEnd.time < 320 &&
+      Math.hypot(x - lastTouchEnd.x, y - lastTouchEnd.y) < 28) {
+    event.preventDefault();
+    lastTouchEnd = undefined;
+    return;
+  }
+  lastTouchEnd = { x, y, time: now };
+}, { passive: false });
 const DEFAULT_GENERATION_MINUTE = 0;
 
 function dateKey(minute, now = new Date()) {
@@ -147,7 +170,7 @@ function checkGeneration() {
   return true;
 }
 function sync(){for(let [arr,status] of [[balls,'active'],[notes,'jar']]){for(let i=arr.length-1;i>=0;i--)if(!records.some(r=>r.id===arr[i].id&&r.status===status))arr.splice(i,1);records.filter(r=>r.status===status).forEach(r=>{if(!arr.some(b=>b.id===r.id))arr.push({id:r.id,name:r.name,x:status==='jar'?50+Math.random()*10:w*(.25+Math.random()*.5),y:status==='jar'?60+Math.random()*10:h*(.2+Math.random()*.6),r:0,font:10,col:null,shape:Array(48).fill(1),fresh:true})});arr.sort((a,b)=>records.findIndex(r=>r.id===a.id)-records.findIndex(r=>r.id===b.id));arr.forEach((b,i)=>{b.target=color(i,arr.length);if(!b.col)b.col=b.target.slice()})}if(balls.length||!records.some(task=>task.status==="done"))clearCelebration();render();persist()}
-function render(){let done=records.filter(r=>r.status==='done').length,total=done+balls.length;$('count').textContent=done+'/'+total;$('bar').style.width=100*done/Math.max(1,total)+'%';$('jarcount').textContent=notes.length;$('donehead').hidden=!done;$('undo').disabled=!history.length;$('reset').disabled=!done;for(let status of ['active','jar','done']){let el=$(status);el.replaceChildren();let arr=records.filter(r=>r.status===status);arr.forEach((r,i)=>{let slot=document.createElement('div');slot.className='slot';slot.dataset.id=r.id;let bg=document.createElement('div');bg.className='trash';bg.innerHTML=trashIcon;let row=document.createElement('div');row.className='task';let check=document.createElement('button');check.className='check';check.style.borderColor=css(color(i,arr.length));check.setAttribute('aria-label','完了');if(status==='active')check.onclick=()=>change(r,'done');else{check.disabled=true;if(status==='done')check.textContent='✓'}let name=document.createElement('span');name.className='name';name.textContent=r.name;if(status==='done'){name.style.textDecoration='line-through';name.style.opacity='.55'}let sw=document.createElement('button');sw.className='sw'+(r.auto?' on':'');sw.innerHTML='<i></i>';sw.setAttribute('role','switch');sw.setAttribute('aria-checked',r.auto);sw.setAttribute('aria-label','自動生成');sw.onclick=()=>{save();r.auto=!r.auto;sync()};let handle=document.createElement('button');handle.className='handle';handle.innerHTML=status==='done'?undoIcon:gripIcon;handle.setAttribute('aria-label',status==='done'?'未完了に戻す':'並べ替え');if(status==='done')handle.onclick=()=>change(r,'active');else handle.onpointerdown=e=>begin(e,row,slot,r,true);row.append(check,name,sw,handle);slot.append(bg,row);el.append(slot);row.onpointerdown=e=>{if(e.clientX<sw.getBoundingClientRect().left)begin(e,row,slot,r,false)}})}}
+function render(){let done=records.filter(r=>r.status==='done').length,total=done+balls.length;$('count').textContent=done+'/'+total;$('bar').style.width=100*done/Math.max(1,total)+'%';$('jarcount').textContent=notes.length;$('donehead').hidden=!done;$('undo').disabled=!history.length;$('reset').disabled=!done;for(let status of ['active','jar','done']){let el=$(status);el.replaceChildren();let arr=records.filter(r=>r.status===status);arr.forEach((r,i)=>{let slot=document.createElement('div');slot.className='slot';slot.dataset.id=r.id;let bg=document.createElement('div');bg.className='trash';bg.innerHTML=trashIcon;let row=document.createElement('div');row.className='task';let check=document.createElement('button');check.className='check';check.style.borderColor=css(color(i,arr.length));check.setAttribute('aria-label','完了');if(status==='active')check.onclick=()=>change(r,'done');else{check.disabled=true;if(status==='done')check.textContent='✓'}let name=document.createElement(status==='active'?'button':'span');name.className='name';name.textContent=r.name;if(status==='active')name.onclick=()=>change(r,'done');if(status==='done'){name.style.textDecoration='line-through';name.style.opacity='.55'}let sw=document.createElement('button');sw.className='sw'+(r.auto?' on':'');sw.innerHTML='<i></i>';sw.setAttribute('role','switch');sw.setAttribute('aria-checked',r.auto);sw.setAttribute('aria-label','自動生成');sw.onclick=()=>{save();r.auto=!r.auto;sync()};let handle=document.createElement('button');handle.className='handle';handle.innerHTML=status==='done'?undoIcon:gripIcon;handle.setAttribute('aria-label',status==='done'?'未完了に戻す':'並べ替え');if(status==='done')handle.onclick=()=>change(r,'active');else handle.onpointerdown=e=>begin(e,row,slot,r,true);row.append(check,name,sw,handle);slot.append(bg,row);el.append(slot);row.onpointerdown=e=>{if(e.target.closest('.name'))begin(e,row,slot,r,false)}})}}
 function begin(e,row,slot,r,reorder){if(gesture||!e.isPrimary||e.button!==0)return;if(reorder)e.preventDefault();e.stopPropagation();gesture={id:e.pointerId,x:e.clientX,y:e.clientY,row,slot,r,reorder};row.style.transition='none';if(reorder){root.setPointerCapture(e.pointerId);slot.style.zIndex=5;slot.style.boxShadow='0 5px 16px #34465f33'}}root.addEventListener('pointermove',e=>{let g=gesture;if(!g||g.id!==e.pointerId)return;let dx=e.clientX-g.x,dy=e.clientY-g.y;
 if (!g.reorder && !g.horizontal) {
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;

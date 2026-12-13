@@ -904,7 +904,9 @@ function open(value, id = selectedBottle) {
   $('edit-bottle').hidden = !value;
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
-  $('input').placeholder = value ? 'Add a reminder' : 'タスクを追加';
+  const input = $('input');
+  input.placeholder = value ? 'Add a reminder' : 'タスクを追加';
+  input.setAttribute('aria-label', input.placeholder);
 }
 
 function switchTab(value) {
@@ -947,9 +949,9 @@ function add() {
   $('input').value = '';
   sync();
 }
-$('add').onclick = add;
-$('input').onkeydown = event => {
-  if (event.key === 'Enter' && !event.isComposing) add();
+$('task-entry').onsubmit = event => {
+  event.preventDefault();
+  add();
 };
 
 window.addEventListener('pageshow', checkGeneration);

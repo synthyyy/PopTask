@@ -49,7 +49,7 @@ function change(record, status) {
     !records.some(task => task !== record && task.status === 'active');
   record.status = status;
   sync();
-  if (finishing) celebrate();
+  if (finishing && !tab) celebrate();
 }
 
 let celebrationTimeout;
@@ -94,7 +94,9 @@ function remove(record) {
   sync();
 }
 
-$('clear-completed').onclick = () => {
+const clearCompleted = $('clear-completed');
+clearCompleted.innerHTML = trashIcon;
+clearCompleted.onclick = () => {
   if (!records.some(task => task.status === 'done')) return;
   save();
   records = records.filter(task => task.status !== 'done');
@@ -155,7 +157,7 @@ if (!g.reorder && !g.horizontal) {
   }
   g.horizontal = true;
 }if(g.reorder)g.slot.style.transform=`translateY(${dy}px)`;else g.row.style.transform=`translateX(${Math.min(0,dx)}px)`},{passive:false});function finish(e,cancel){let g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;let dx=e.clientX-g.x,dy=e.clientY-g.y;if(g.reorder){if(!cancel&&Math.abs(dy)>5){let status=e.clientY>$('jar').getBoundingClientRect().top-12?'jar':'active',others=[...$(status).children].filter(a=>a!==g.slot),before=others.find(a=>{let z=a.getBoundingClientRect();return e.clientY<z.top+z.height/2});save();records=records.filter(a=>a.id!==g.r.id);g.r.status=status;let idx=before?records.findIndex(a=>a.id===Number(before.dataset.id)):-1;if(idx<0){let end=records.reduce((v,a,i)=>a.status===status?i:v,-1);idx=end<0?records.length:end+1}records.splice(idx,0,g.r)}sync()}else if(!cancel&&g.horizontal&&dx<=-60&&-dx>Math.abs(dy)){remove(g.r)}else{g.row.style.transition='transform .18s';g.row.style.transform='translateX(0)'}}root.addEventListener('pointerup',e=>finish(e,false));root.addEventListener('pointercancel',e=>finish(e,true));root.addEventListener('lostpointercapture',e=>finish(e,true));
-function open(v){inside=v;held=null;$('back').hidden=!v;$('input').placeholder=v?'Add a reminder':'Add a task'}function switchTab(v){if(gesture)return;tab=v;open(false);$('stage').hidden=v;$('list').hidden=!v;$('bubble').classList.toggle('selected',!v);$('listtab').classList.toggle('selected',v);resize()}$('bubble').onclick=()=>switchTab(false);$('listtab').onclick=()=>switchTab(true);$('back').onclick=()=>open(false);$('undo').innerHTML=undoIcon;$('undo').onclick=()=>{if(!history.length)return;let s=history.pop();records=s;held=null;pops=[];bits=[];waves=[];sync()};$('reset').onclick=()=>{$('modal').hidden=false;held=null};$('cancel').onclick=()=>{$('modal').hidden=true};$('confirm').onclick=()=>{save();records.forEach(r=>{if(r.status==='done')r.status='active'});$('modal').hidden=true;sync()};function add(){let name=$('input').value.trim();if(!name)return;save();records.unshift({name,id:uid++,status:inside?'jar':'active',auto:false});$('input').value='';sync()}$('add').onclick=add;$('input').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};window.addEventListener('pageshow', checkGeneration);
+function open(v){inside=v;held=null;$('back').hidden=!v;$('input').placeholder=v?'Add a reminder':'Add a task'}function switchTab(v){if(gesture)return;tab=v;if(v)clearCelebration();open(false);$('stage').hidden=v;$('list').hidden=!v;$('bubble').classList.toggle('selected',!v);$('listtab').classList.toggle('selected',v);resize()}$('bubble').onclick=()=>switchTab(false);$('listtab').onclick=()=>switchTab(true);$('back').onclick=()=>open(false);$('undo').innerHTML=undoIcon;$('undo').onclick=()=>{if(!history.length)return;let s=history.pop();records=s;held=null;pops=[];bits=[];waves=[];sync()};$('reset').onclick=()=>{$('modal').hidden=false;held=null};$('cancel').onclick=()=>{$('modal').hidden=true};$('confirm').onclick=()=>{save();records.forEach(r=>{if(r.status==='done')r.status='active'});$('modal').hidden=true;sync()};function add(){let name=$('input').value.trim();if(!name)return;save();records.unshift({name,id:uid++,status:inside?'jar':'active',auto:false});$('input').value='';sync()}$('add').onclick=add;$('input').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};window.addEventListener('pageshow', checkGeneration);
 window.addEventListener('focus', checkGeneration);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) checkGeneration();

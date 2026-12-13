@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '6';
+const cacheName = prefix + '7';
 const shell = ['index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);
@@ -10,7 +10,7 @@ const resources = new Set(shell);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => {
     return cache.addAll(shell.map(url => new Request(url, { cache: 'reload' })));
-  }));
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {

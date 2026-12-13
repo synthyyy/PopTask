@@ -65,9 +65,17 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
+      // Older versions could mark the day before its newly configured cutoff arrived.
+      const now = new Date();
+      const cutoffDay = dateKey(saved.generationMinute ?? DEFAULT_GENERATION_MINUTE, now);
+      const lastDate = !saved.generationScheduleVersion &&
+        saved.lastDate === dateKey(0, now) && saved.lastDate > cutoffDay
+        ? cutoffDay
+        : saved.lastDate;
       return {
         ...saved,
         ...migrateSnapshot(saved),
+        lastDate,
         history: (saved.history ?? []).map(migrateSnapshot),
       };
     }
@@ -102,7 +110,7 @@ let activeSceneTime = 0;
 let inside=false,tab=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed] }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed] }));
   } catch (error) {
     console.error('PopTask could not save state', error);
   }
@@ -509,9 +517,8 @@ generationTime.addEventListener('change', () => {
   if (nextMinute === generationMinute) return;
 
   generationMinute = nextMinute;
-  // Apply the new schedule from its next future cutoff without repeating a processed day.
-  const elapsedDay = dateKey(generationMinute);
-  if (elapsedDay > lastDate) lastDate = elapsedDay;
+  // Rebase the cutoff for the new schedule, even when its next occurrence is today.
+  lastDate = dateKey(generationMinute);
   persist();
 });
 showGenerationTime();

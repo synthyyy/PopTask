@@ -218,6 +218,31 @@ function renderDeck() {
 }
 
 const bottleForm = $('bottle-form');
+const bottleNameInput = $('bottle-name');
+const bottlePreview = $('bottle-preview');
+const bottleDeleteChoices = $('bottle-delete-actions');
+const bottleEditorFields = $('bottle-editor-fields');
+const bottleDeleteButton = $('delete-bottle');
+bottlePreview.insertAdjacentHTML('afterbegin',
+  '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.5"/>' +
+  '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="2.5"/></svg>');
+bottleDeleteButton.insertAdjacentHTML('afterbegin', trashIcon);
+
+function updateBottlePreview() {
+  bottlePreview.style.color = bottleForm.elements['bottle-color'].value || DEFAULT_BOTTLE.color;
+  $('bottle-preview-name').textContent = bottleNameInput.value.trim() || DEFAULT_BOTTLE.name;
+}
+
+bottleNameInput.addEventListener('input', updateBottlePreview);
+$('bottle-colors').addEventListener('change', updateBottlePreview);
+
+function showBottleDeleteChoices(show) {
+  bottleDeleteChoices.hidden = !show;
+  bottleEditorFields.hidden = show;
+  $('bottle-title').textContent = show ? 'ボトルを削除'
+    : editingBottle === null ? 'ボトルを追加' : 'ボトルを編集';
+}
 for (const [label, color] of BOTTLE_COLORS) {
   const choice = document.createElement('label');
   const radio = document.createElement('input');
@@ -226,21 +251,25 @@ for (const [label, color] of BOTTLE_COLORS) {
   radio.value = color;
   radio.setAttribute('aria-label', label);
   radio.style.setProperty('--swatch', color);
-  choice.append(radio);
+  const check = document.createElement('span');
+  check.className = 'swatch-check';
+  check.setAttribute('aria-hidden', 'true');
+  choice.append(radio, check);
   $('bottle-colors').append(choice);
 }
 
 function showBottleEditor(bottle, trigger) {
   editingBottle = bottle?.id ?? null;
-  $('bottle-delete-actions').hidden = !bottle;
+  bottleDeleteButton.hidden = !bottle;
+  showBottleDeleteChoices(false);
   bottleEditorTrigger = trigger;
-  $('bottle-title').textContent = bottle ? 'ボトルを編集' : 'ボトルを追加';
   $('bottle-name').value = bottle?.name ?? '';
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
+  updateBottlePreview();
   $('bottle-modal').hidden = false;
-  $('bottle-name').focus();
+  bottleNameInput.focus();
 }
 
 function closeBottleEditor() {
@@ -256,11 +285,14 @@ $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
 $('edit-bottle').onclick = event => showBottleEditor(bottles.find(b => b.id === selectedBottle), event.currentTarget);
 $('cancel-bottle').onclick = closeBottleEditor;
 bottleForm.addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeBottleEditor();
+  if (event.key !== 'Escape') return;
+  if (!bottleDeleteChoices.hidden) cancelBottleDelete();
+  else closeBottleEditor();
 });
 bottleForm.onsubmit = event => {
   event.preventDefault();
-  const name = $('bottle-name').value.trim() || DEFAULT_BOTTLE.name;
+  if (!bottleDeleteChoices.hidden) return;
+  const name = bottleNameInput.value.trim() || DEFAULT_BOTTLE.name;
   const color = bottleForm.elements['bottle-color'].value;
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle || bottle.name !== name || bottle.color !== color) {
@@ -283,10 +315,6 @@ function deleteEditedBottle(deleteContents) {
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle) return;
   const tasks = bottleTasks(bottle.id);
-  const warning = deleteContents ? '中のタスクもすべて削除します。' : '中のタスクはリストに戻ります';
-  const message = '「' + bottle.name + '」を削除しますか？' + (tasks.length ? '\n' + warning : '');
-  if (!window.confirm(message)) return;
-
   save();
   bottles = bottles.filter(item => item !== bottle);
   if (tasks.length) {
@@ -305,7 +333,17 @@ function deleteEditedBottle(deleteContents) {
   closeBottleEditor();
 }
 
-$('delete-bottle').onclick = () => deleteEditedBottle(false);
+bottleDeleteButton.onclick = () => {
+  if (editingBottle === null) return;
+  showBottleDeleteChoices(true);
+  $('cancel-bottle-delete').focus();
+};
+function cancelBottleDelete() {
+  showBottleDeleteChoices(false);
+  bottleDeleteButton.focus();
+}
+$('cancel-bottle-delete').onclick = cancelBottleDelete;
+$('delete-bottle-return').onclick = () => deleteEditedBottle(false);
 $('delete-bottle-contents').onclick = () => deleteEditedBottle(true);
 
 
@@ -484,8 +522,21 @@ function renderGroup(title, status, tasks, bottle) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'section-toggle';
-  toggle.textContent = title + (bottle ? ' ' + tasks.length : '');
-  if (bottle) toggle.style.setProperty('--section-color', bottle.color);
+  if (bottle) {
+    const label = document.createElement('span');
+    label.className = 'bottle-list-name';
+    label.textContent = title;
+    const count = document.createElement('span');
+    count.className = 'bottle-list-count';
+    count.textContent = tasks.length;
+    const chevron = document.createElement('span');
+    chevron.className = 'bottle-list-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    toggle.setAttribute('aria-label', title + '、' + tasks.length + '件');
+    toggle.append(label, count, chevron);
+  } else {
+    toggle.textContent = title;
+  }
   const rows = document.createElement('div');
   rows.className = 'section';
   rows.id = key;

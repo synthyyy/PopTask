@@ -35,7 +35,8 @@ const BOTTLE_COLORS = [
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
 const COMPLETE_HOLD_MS = 90;
-const ACTIVE_BUBBLE_SCALE = 1.07;
+const ACTIVE_BUBBLE_SCALE = 1.14;
+const ACTIVE_MIN_PRIORITY_SCALE = .47;
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
 const LIST_LONG_PRESS_MS = 480;
 
@@ -966,8 +967,17 @@ function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;
 }
 
 function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}function draw(b,note=false,alpha=1,text=true){let p=screen(b,note);if(p.r<.3)return;c.save();path(p.x,p.y,p.r,b.shape);c.fillStyle=css(b.col);c.globalAlpha=.3*alpha;c.fill();c.strokeStyle=css(b.col);c.globalAlpha=.29*alpha;c.lineWidth=.8;c.stroke();if(text){c.globalAlpha=alpha;c.fillStyle='#34465f';c.textAlign='center';c.textBaseline='middle';c.font=`500 ${b.font}px system-ui`;let lines=b.name.match(/.{1,6}/gu)||[''];lines=lines.slice(0,3);lines.forEach((s,i)=>c.fillText(s,p.x,p.y+(i-(lines.length-1)/2)*b.font*1.25,Math.max(1,p.r*1.65)))}c.restore()}
-function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note,bottleId){if(!arr.length)return;let g=geo(),sx=Math.max(1,w-12),sy=Math.max(1,h-12),scale=Math.min(sx,sy),rx=note?scale/sx:1,ry=note?scale/sy:1,weights=arr.map((_,i)=>1-.48*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):ACTIVE_BUBBLE_SCALE*Math.min(w*.33,(h-BOTTLE_HEIGHT)*.29,Math.sqrt(Math.max(1,w*(h-BOTTLE_HEIGHT)-6500)*.46/(Math.PI*sum)));arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}if(note){driftBottleBubble(b,t,dt,rx,ry,bottleId)}else{
-b.x+=(w/2-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;
+function activeBubbleBase(count, weightSquares) {
+  const height = h - BOTTLE_HEIGHT;
+  const scale = height < w * .6 ? 1.11 : count <= 2 ? 1.18 : ACTIVE_BUBBLE_SCALE;
+  const radius = Math.min(w * .33, height * .29,
+    Math.sqrt(Math.max(1, w * height - 6500) * .46 / (Math.PI * weightSquares)));
+  return scale * radius;
+}
+
+function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note,bottleId){if(!arr.length)return;let g=geo(),sx=Math.max(1,w-12),sy=Math.max(1,h-12),scale=Math.min(sx,sy),rx=note?scale/sx:1,ry=note?scale/sy:1,weights=arr.map((_,i)=>1-(note?.48:1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):activeBubbleBase(arr.length,sum);arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}if(note){driftBottleBubble(b,t,dt,rx,ry,bottleId)}else{
+const anchorX = h-BOTTLE_HEIGHT < w*.6 ? w*(i+.5)/arr.length : w/2;
+b.x+=(anchorX-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;
 b.y+=((h-BOTTLE_HEIGHT)*.49-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt;
 }});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-BOTTLE_HEIGHT-d-2)}})}}
 function driftBottleBubble(bubble, time, dt, rx, ry, bottleId) {

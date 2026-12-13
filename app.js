@@ -34,6 +34,7 @@ const BOTTLE_COLORS = [
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 94;
+const LIST_LONG_PRESS_MS = 480;
 
 function migrateSnapshot(snapshot) {
   const records = Array.isArray(snapshot) ? snapshot : snapshot.records;
@@ -246,7 +247,7 @@ function closeBottleEditor() {
   $('bottle-modal').hidden = true;
   if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus();
   else if (tab) {
-    const button = $('list-groups').querySelector('[data-bottle-id="' + editingBottle + '"] .bottle-group-edit');
+    const button = $('list-groups').querySelector('[data-bottle-id="' + editingBottle + '"] .section-toggle');
     (button ?? $('listtab')).focus();
   }
 }
@@ -435,6 +436,43 @@ function renderList() {
   if (done.length) renderGroup('Completed', 'done', done);
 }
 
+function bindBottleLongPress(button, bottle) {
+  let press;
+  let suppressClick = false;
+  function cancelPress() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+  button.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    cancelPress();
+    suppressClick = false;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    press.timer = setTimeout(() => {
+      cancelPress();
+      suppressClick = true;
+      showBottleEditor(bottle, button);
+    }, LIST_LONG_PRESS_MS);
+  });
+  button.addEventListener('pointermove', event => {
+    if (press?.id === event.pointerId &&
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 8) {
+      cancelPress();
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    button.addEventListener(type, event => {
+      if (press?.id === event.pointerId) cancelPress();
+    });
+  }
+  button.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.stopImmediatePropagation();
+  }, true);
+  button.setAttribute('aria-description', '長押しで編集');
+}
+
 function renderGroup(title, status, tasks, bottle) {
   const key = bottle ? 'jar-' + bottle.id : status;
   const group = document.createElement('section');
@@ -465,15 +503,7 @@ function renderGroup(title, status, tasks, bottle) {
   };
   setExpanded();
   titleBar.append(toggle);
-  if (bottle) {
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'bottle-group-edit';
-    edit.textContent = '編集';
-    edit.setAttribute('aria-label', bottle.name + 'を編集');
-    edit.onclick = () => showBottleEditor(bottle, edit);
-    titleBar.append(edit);
-  }
+  if (bottle) bindBottleLongPress(toggle, bottle);
   if (status === 'done') {
     const trash = document.createElement('button');
     trash.type = 'button';
@@ -566,7 +596,7 @@ function begin(event, row, slot, task, reorder) {
       gesture = null;
       suppressTaskTap = task.id;
       showTaskEditor(task, row.querySelector('.name'));
-    }, 480);
+    }, LIST_LONG_PRESS_MS);
   }
   if (reorder) {
     root.setPointerCapture(event.pointerId);

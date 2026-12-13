@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '13';
+const cacheName = prefix + '14';
 const shell = ['index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);

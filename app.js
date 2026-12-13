@@ -80,11 +80,12 @@ function loadState() {
   };
 }
 
-let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, history = [], collapsedGroups = [] } = loadState();
+let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 const collapsed = new Set(collapsedGroups);
+if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
 const bottleTrack = $('bottle-track');
 const bottleScroll = $('bottle-scroll');
-let selectedBottle = bottles[0].id;
+let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let editingBottle = null;
 let bottleEditorTrigger = null;
@@ -93,7 +94,7 @@ const deckButtons = new Map();
 let inside=false,tab=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, history, collapsedGroups: [...collapsed] }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed] }));
   } catch (error) {
     console.error('PopTask could not save state', error);
   }
@@ -186,10 +187,18 @@ function renderDeck() {
     item.style.color = bottle.color;
     item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
       '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.5"/>' +
-      tasks.slice(0, 5).map((_, index) =>
-        '<circle class="mini-note" cx="' + (31 + (index % 3) * 19) + '" cy="' + (79 - index * 7) +
-        '" r="' + (9 - index * .6) + '" fill="' + css(color(index,tasks.length)) +
-        '" fill-opacity=".35" style="--delay:-' + index * .7 + 's"/>').join('') +
+      tasks.slice(0, 5).map((task, index) => {
+        const seed = task.id * 13 + bottle.id * 19;
+        const cx = 27 + index % 3 * 21 + seed % 7;
+        const cy = 79 - index * 7;
+        const radius = 10 - index * .8;
+        return '<ellipse class="mini-note" cx="' + cx + '" cy="' + cy +
+          '" rx="' + radius + '" ry="' + radius * .6 + '" fill="' + css(color(index, tasks.length)) +
+          '" fill-opacity=".35" style="--duration:' + (2.6 + seed % 13 * .23) + 's;--delay:-' +
+          (seed % 17 * .19) + 's;--mini-start-x:' + (seed % 9 - 4) + 'px;--mini-end-x:' +
+          (5 - seed % 11) + 'px;--mini-start-y:' + (seed % 7 - 2) + 'px;--mini-end-y:-' +
+          (2 + seed % 6) + 'px"/>';
+      }).join('') +
       '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="2.5"/></svg>';
     const badge = document.createElement('span');
     badge.className = 'bottle-badge';
@@ -222,6 +231,7 @@ for (const [label, color] of BOTTLE_COLORS) {
 
 function showBottleEditor(bottle, trigger) {
   editingBottle = bottle?.id ?? null;
+  $('delete-bottle').hidden = !bottle;
   bottleEditorTrigger = trigger;
   $('bottle-title').textContent = bottle ? 'ボトルを編集' : 'ボトルを追加';
   $('bottle-name').value = bottle?.name ?? '';
@@ -234,7 +244,11 @@ function showBottleEditor(bottle, trigger) {
 
 function closeBottleEditor() {
   $('bottle-modal').hidden = true;
-  bottleEditorTrigger?.focus();
+  if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus();
+  else if (tab) {
+    const button = $('list-groups').querySelector('[data-bottle-id="' + editingBottle + '"] .bottle-group-edit');
+    (button ?? $('listtab')).focus();
+  }
 }
 
 $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
@@ -255,11 +269,81 @@ bottleForm.onsubmit = event => {
   if (!bottle || bottle.name !== name || bottle.color !== color) {
     save();
     if (bottle) Object.assign(bottle, { name, color });
-    else bottles.push({ id: nextBottleId++, name, color });
+    else {
+      const id = nextBottleId++;
+      bottles.push({ id, name, color });
+      collapsed.add('jar-' + id);
+    }
     sync();
     if (!bottle) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
   }
   closeBottleEditor();
+};
+
+
+$('delete-bottle').onclick = () => {
+  const bottle = bottles.find(item => item.id === editingBottle);
+  if (!bottle) return;
+  const tasks = bottleTasks(bottle.id);
+  const message = tasks.length
+    ? '「' + bottle.name + '」を削除しますか？中のタスクはActiveに戻ります。'
+    : '「' + bottle.name + '」を削除しますか？';
+  if (!window.confirm(message)) return;
+
+  save();
+  bottles = bottles.filter(item => item !== bottle);
+  if (tasks.length) {
+    const ids = new Set(tasks.map(task => task.id));
+    records = records.filter(task => !ids.has(task.id));
+    tasks.forEach(task => assignLocation(task, 'active'));
+    records.push(...tasks);
+  }
+  if (selectedBottle === bottle.id) {
+    selectedBottle = bottles[0]?.id ?? null;
+    open(false);
+  }
+  sync();
+  closeBottleEditor();
+};
+
+let editingTask = null;
+let suppressTaskTap = null;
+const taskEdit = $('task-edit-modal');
+const taskName = $('task-edit-name');
+
+function showTaskEditor(task, source) {
+  editingTask = { task, source };
+  taskName.value = task.name;
+  taskEdit.hidden = false;
+  taskName.focus();
+}
+
+function closeTaskEditor() {
+  taskEdit.hidden = true;
+  const editing = editingTask;
+  editingTask = null;
+  if (editing?.source.isConnected) editing.source.focus();
+  else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus();
+}
+
+$('cancel-task-edit').onclick = closeTaskEditor;
+$('task-edit-form').addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeTaskEditor();
+});
+$('task-edit-form').onsubmit = event => {
+  event.preventDefault();
+  if (!editingTask) return;
+  const name = taskName.value.trim();
+  if (!name) {
+    taskName.focus();
+    return;
+  }
+  if (editingTask.task.name !== name) {
+    save();
+    editingTask.task.name = name;
+    sync();
+  }
+  closeTaskEditor();
 };
 
 
@@ -290,7 +374,7 @@ showGenerationTime();
 
 function checkGeneration() {
   const today = dateKey(generationMinute);
-  if (today <= lastDate || gesture || held || !$('modal').hidden || !$('bottle-modal').hidden) return false;
+  if (today <= lastDate || gesture || held || !$('modal').hidden || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
 
   const completed = records.filter(task => task.status === 'done');
   if (completed.length) {
@@ -318,6 +402,7 @@ function sync() {
         y: note ? 60 + Math.random() * 10 : h * (.2 + Math.random() * .6),
         r: 0, font: 10, col: null, shape: Array(48).fill(1), fresh: true,
       };
+      bubble.name = task.name;
       bubble.target = color(index, tasks.length);
       bubble.col ??= bubble.target.slice();
       return bubble;
@@ -378,6 +463,15 @@ function renderGroup(title, status, tasks, bottle) {
   };
   setExpanded();
   titleBar.append(toggle);
+  if (bottle) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'bottle-group-edit';
+    edit.textContent = '編集';
+    edit.setAttribute('aria-label', bottle.name + 'を編集');
+    edit.onclick = () => showBottleEditor(bottle, edit);
+    titleBar.append(edit);
+  }
   if (status === 'done') {
     const trash = document.createElement('button');
     trash.type = 'button';
@@ -412,7 +506,10 @@ function makeTaskRow(task, index, count) {
   name.className = 'name';
   name.textContent = task.name;
   if (status === 'active') {
-    name.onclick = check.onclick = () => change(task, 'done');
+    check.onclick = () => change(task, 'done');
+    name.onclick = () => {
+      if (suppressTaskTap !== task.id && taskEdit.hidden) change(task, 'done');
+    };
   } else {
     check.disabled = true;
     if (status === 'done') {
@@ -452,6 +549,16 @@ function begin(event, row, slot, task, reorder) {
     row, slot, task, reorder, pointerY: event.clientY, scrollStart: window.scrollY,
   };
   row.style.transition = 'none';
+  if (!reorder) {
+    suppressTaskTap = null;
+    const g = gesture;
+    g.longPress = setTimeout(() => {
+      if (gesture !== g) return;
+      gesture = null;
+      suppressTaskTap = task.id;
+      showTaskEditor(task, row.querySelector('.name'));
+    }, 480);
+  }
   if (reorder) {
     root.setPointerCapture(event.pointerId);
     slot.style.zIndex = 5;
@@ -506,6 +613,7 @@ root.addEventListener('pointermove', event => {
   }
   if (!g.horizontal) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+    clearTimeout(g.longPress);
     if (-dx <= Math.abs(dy)) {
       finish(event, true);
       return;
@@ -520,6 +628,7 @@ function finish(event, cancel) {
   const g = gesture;
   if (!g || g.id !== event.pointerId) return;
   gesture = null;
+  clearTimeout(g.longPress);
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {
@@ -598,7 +707,7 @@ $('undo').onclick = () => {
   if (!history.length) return;
   ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
-    selectedBottle = bottles[0].id;
+    selectedBottle = bottles[0]?.id ?? null;
     open(false);
   }
   held = null;
@@ -652,7 +761,20 @@ function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;
 }
 
 function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}function draw(b,note=false,alpha=1,text=true){let p=screen(b,note);if(p.r<.3)return;c.save();path(p.x,p.y,p.r,b.shape);c.fillStyle=css(b.col);c.globalAlpha=.3*alpha;c.fill();c.strokeStyle=css(b.col);c.globalAlpha=.29*alpha;c.lineWidth=.8;c.stroke();if(text){c.globalAlpha=alpha;c.fillStyle='#34465f';c.textAlign='center';c.textBaseline='middle';c.font=`500 ${b.font}px system-ui`;let lines=b.name.match(/.{1,6}/gu)||[''];lines=lines.slice(0,3);lines.forEach((s,i)=>c.fillText(s,p.x,p.y+(i-(lines.length-1)/2)*b.font*1.25,Math.max(1,p.r*1.65)))}c.restore()}
-function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note){if(!arr.length)return;let g=geo(),scale=Math.min(g.sx,g.sy),rx=note?scale/g.sx:1,ry=note?scale/g.sy:1,weights=arr.map((_,i)=>1-.48*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):Math.min(w*.33,(h-BOTTLE_HEIGHT)*.29,Math.sqrt(Math.max(1,w*(h-BOTTLE_HEIGHT)-6500)*.46/(Math.PI*sum)));arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}b.x+=((note?50:w/2)-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;b.y+=((note?65:(h-BOTTLE_HEIGHT)*.49)-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-BOTTLE_HEIGHT-d-2)}})}}
+function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note){if(!arr.length)return;let g=geo(),scale=Math.min(g.sx,g.sy),rx=note?scale/g.sx:1,ry=note?scale/g.sy:1,weights=arr.map((_,i)=>1-.48*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):Math.min(w*.33,(h-BOTTLE_HEIGHT)*.29,Math.sqrt(Math.max(1,w*(h-BOTTLE_HEIGHT)-6500)*.46/(Math.PI*sum)));arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}if(note){driftBottleBubble(b,t,dt,rx,ry)}else{
+b.x+=(w/2-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;
+b.y+=((h-BOTTLE_HEIGHT)*.49-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt;
+}});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-BOTTLE_HEIGHT-d-2)}})}}
+function driftBottleBubble(bubble, time, dt, rx, ry) {
+  const seed = bubble.id * 19 + selectedBottle * 17;
+  const phase = time * (.00045 + (seed % 17) * .000035) + seed * 1.37;
+  const x = 50 + Math.sin(phase) * (9 + seed % 11);
+  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 13;
+  bubble.x += (x - bubble.x) * .009 * rx * dt;
+  bubble.y += (y - bubble.y) * .009 * ry * dt;
+}
+
+
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {
   return { x: g.x + 23 * g.sx, y: g.y + 5 * g.sy, width: 54 * g.sx, height: 11 * g.sy };
 }
@@ -828,7 +950,10 @@ cv.onpointerup = event => {
       point.x <= cap.x + cap.width && (drag.reachedCap || crossesCap(drag, point))) {
     returnFromBottle(record, drag.b, point, cap);
   } else if (drag.drag || Math.hypot(dx, dy) > 4) {
-    if (!inside && destination !== null) change(record, 'jar', destination);
+    if (!inside && destination !== null) {
+      change(record, 'jar', destination);
+      animateBottleDeposit(record, drag.b, point, destination);
+    }
   } else if (performance.now() - drag.start >= 100) {
     pop(drag.b);
   } else {
@@ -837,6 +962,40 @@ cv.onpointerup = event => {
 };
 cv.onpointercancel = cv.onlostpointercapture = endCanvasDrag;
 cv.oncontextmenu = event => event.preventDefault();
+
+
+function animateBottleDeposit(record, bubble, point, destination) {
+  const thumbnail = deckButtons.get(destination);
+  if (!thumbnail || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const stage = $('stage');
+  const canvas = cv.getBoundingClientRect();
+  const bottle = thumbnail.getBoundingClientRect();
+  const x = bottle.left - canvas.left + bottle.width / 2 - point.x;
+  const y = bottle.top - canvas.top + 10 - point.y;
+  const size = clamp(bubble.r * 2, 24, 96);
+  const incoming = document.createElement('div');
+  incoming.className = 'bottle-incoming';
+  incoming.setAttribute('aria-hidden', 'true');
+  incoming.textContent = record.name;
+  Object.assign(incoming.style, {
+    left: (point.x - size / 2) + 'px', top: (point.y - size / 2) + 'px',
+    width: size + 'px', height: size + 'px', fontSize: bubble.font + 'px',
+    borderColor: css(bubble.col), backgroundColor: 'rgba(' + bubble.col.join(',') + ',.65)',
+  });
+  stage.append(incoming);
+  incoming.animate([
+    { transform: 'none', opacity: 1 },
+    { transform: 'translate(' + x + 'px,' + (y - 26) + 'px) scale(.66)', opacity: 1, offset: .32 },
+    { transform: 'translate(' + x + 'px,' + (y + 21) + 'px) scale(.24)', opacity: .85, offset: .76 },
+    { transform: 'translate(' + x + 'px,' + (y + 34) + 'px) scale(.13)', opacity: 0 },
+  ], { duration: 570, easing: 'ease-in-out' }).finished.then(() => incoming.remove(), () => incoming.remove());
+  thumbnail.animate([
+    { transform: 'none' },
+    { transform: 'translateY(3px) scale(1.06,.94)', offset: .48 },
+    { transform: 'translateY(-2px) scale(.98,1.03)', offset: .72 },
+    { transform: 'none' },
+  ], { duration: 360, delay: 330, easing: 'ease-out' });
+}
 
 
 let bottleFlights = [];

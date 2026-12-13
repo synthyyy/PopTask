@@ -699,7 +699,7 @@ function makeTaskRow(task, index, count) {
   background.className = 'trash';
   background.innerHTML = trashIcon;
   const row = document.createElement('div');
-  row.className = 'task';
+  row.className = status === 'done' ? 'task' : 'task pending';
   const check = document.createElement('button');
   check.className = 'check';
   check.style.borderColor = css(color(index, count));
@@ -823,15 +823,14 @@ root.addEventListener('pointermove', event => {
   if (!g.horizontal) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
     clearTimeout(g.longPress);
-    if (Math.abs(dx) <= Math.abs(dy)) {
+    if (-dx <= Math.abs(dy)) {
       finish(event, true);
       return;
     }
-    g.horizontal = Math.sign(dx);
-    g.slot.classList.toggle('swipe-right', dx > 0);
+    g.horizontal = true;
     root.setPointerCapture(event.pointerId);
   }
-  g.row.style.transform = 'translateX(' + g.horizontal * Math.max(0, g.horizontal * dx) + 'px)';
+  g.row.style.transform = 'translateX(' + Math.min(0, dx) + 'px)';
 });
 
 function finish(event, cancel) {
@@ -867,7 +866,7 @@ function finish(event, cancel) {
       records.splice(index, 0, g.task);
     }
     sync();
-  } else if (!cancel && g.horizontal * dx >= 60 && Math.abs(dx) > Math.abs(dy)) {
+  } else if (!cancel && g.horizontal && dx <= -60 && -dx > Math.abs(dy)) {
     remove(g.task);
   } else {
     g.row.style.transition = 'transform .18s';
@@ -900,7 +899,7 @@ function open(value, id = selectedBottle) {
   $('edit-bottle').hidden = !value;
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
-  $('input').placeholder = value ? 'Add a reminder' : 'Add a task';
+  $('input').placeholder = value ? 'Add a reminder' : 'タスクを追加';
 }
 
 function switchTab(value) {

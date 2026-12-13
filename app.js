@@ -213,16 +213,20 @@ function hideBottleTooltip() {
   bottleTooltip.hidden = true;
 }
 
-function showBottleTooltip(item, name) {
+function showBottleTooltip(item, name, gap = 8) {
   hideBottleTooltip();
   bottleTooltip.textContent = name;
   bottleTooltip.hidden = false;
+  positionBottleTooltip(item, gap);
+}
+
+function positionBottleTooltip(item, gap) {
   const stage = $('stage').getBoundingClientRect();
   const bottle = item.getBoundingClientRect();
   const width = bottleTooltip.offsetWidth;
   bottleTooltip.style.left = clamp(bottle.left - stage.left + (bottle.width - width) / 2,
     6, stage.width - width - 6) + 'px';
-  bottleTooltip.style.top = Math.max(0, bottle.top - stage.top - bottleTooltip.offsetHeight - 8) + 'px';
+  bottleTooltip.style.top = Math.max(0, bottle.top - stage.top - bottleTooltip.offsetHeight - gap) + 'px';
 }
 
 function bindBottleTooltip(item, bottleId) {
@@ -700,7 +704,7 @@ function makeTaskRow(task, index, count) {
   background.className = 'trash';
   background.innerHTML = trashIcon;
   const row = document.createElement('div');
-  row.className = status === 'done' ? 'task' : 'task pending';
+  row.className = status === 'done' ? 'task completed' : 'task pending';
   const check = document.createElement('button');
   check.className = 'check';
   check.style.borderColor = css(color(index, count));
@@ -1072,7 +1076,11 @@ function bottleAt(x, y) {
   return closest;
 }
 
-bottleScroll.addEventListener('scroll', hideBottleTooltip);
+bottleScroll.addEventListener('scroll', () => {
+  const target = held?.drag && deckButtons.get(highlightedBottle);
+  if (target) positionBottleTooltip(target, 17);
+  else hideBottleTooltip();
+});
 let deckClickAfter = 0;
 let deckGesture = null;
 bottleScroll.addEventListener('pointerdown', event => {
@@ -1107,8 +1115,14 @@ let highlightedBottle = null;
 function highlightBottle(id) {
   if (highlightedBottle === id) return;
   deckButtons.get(highlightedBottle)?.classList.remove('drop-target');
-  deckButtons.get(id)?.classList.add('drop-target');
   highlightedBottle = id;
+  const target = deckButtons.get(id);
+  if (!target) {
+    hideBottleTooltip();
+    return;
+  }
+  target.classList.add('drop-target');
+  showBottleTooltip(target, bottles.find(bottle => bottle.id === id).name, 17);
 }
 
 function scrollDeckDuringDrag(dt) {
@@ -1147,6 +1161,7 @@ function pop(b){let r=records.find(r=>r.id===b.id);if(!r)return;pops.push({...b,
     waves.push({ ...point, r: 3, age: 0 });
     return;
   }
+  hideBottleTooltip();
   held = { b: bubble, start: performance.now(), sx: point.x, sy: point.y, ...point, drag: false, id: event.pointerId };
   cv.setPointerCapture(event.pointerId);
 };

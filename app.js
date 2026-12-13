@@ -45,8 +45,43 @@ function save() {
 
 function change(record, status) {
   save();
+  const finishing = record.status === 'active' && status === 'done' &&
+    !records.some(task => task !== record && task.status === 'active');
   record.status = status;
   sync();
+  if (finishing) celebrate();
+}
+
+let celebrationTimeout;
+function clearCelebration() {
+  clearTimeout(celebrationTimeout);
+  $('celebration').replaceChildren();
+}
+
+function celebrate() {
+  clearCelebration();
+  const overlay = $('celebration');
+  const message = document.createElement('div');
+  message.className = 'celebration-message';
+  message.textContent = 'Congratulations!';
+  overlay.append(message);
+
+  for (let index = 0; index < 24; index++) {
+    const bubble = document.createElement('i');
+    bubble.className = 'celebration-bubble';
+    bubble.setAttribute('aria-hidden', 'true');
+    const size = 12 + Math.random() * 40;
+    const rgb = palette[index % palette.length].join(',');
+    bubble.style.width = size + 'px';
+    bubble.style.height = size + 'px';
+    bubble.style.left = (3 + Math.random() * 94) + '%';
+    bubble.style.animationDelay = (Math.random() * .55) + 's';
+    bubble.style.backgroundColor = 'rgba(' + rgb + ',.3)';
+    bubble.style.borderColor = 'rgba(' + rgb + ',.52)';
+    bubble.style.setProperty('--drift', (Math.random() * 76 - 38) + 'px');
+    overlay.append(bubble);
+  }
+  celebrationTimeout = setTimeout(clearCelebration, 2800);
 }
 
 function remove(record) {
@@ -73,7 +108,7 @@ function checkGeneration() {
   sync();
   return true;
 }
-function sync(){for(let [arr,status] of [[balls,'active'],[notes,'jar']]){for(let i=arr.length-1;i>=0;i--)if(!records.some(r=>r.id===arr[i].id&&r.status===status))arr.splice(i,1);records.filter(r=>r.status===status).forEach(r=>{if(!arr.some(b=>b.id===r.id))arr.push({id:r.id,name:r.name,x:status==='jar'?50+Math.random()*10:w*(.25+Math.random()*.5),y:status==='jar'?60+Math.random()*10:h*(.2+Math.random()*.6),r:0,font:10,col:null,shape:Array(48).fill(1),fresh:true})});arr.sort((a,b)=>records.findIndex(r=>r.id===a.id)-records.findIndex(r=>r.id===b.id));arr.forEach((b,i)=>{b.target=color(i,arr.length);if(!b.col)b.col=b.target.slice()})}render();persist()}
+function sync(){for(let [arr,status] of [[balls,'active'],[notes,'jar']]){for(let i=arr.length-1;i>=0;i--)if(!records.some(r=>r.id===arr[i].id&&r.status===status))arr.splice(i,1);records.filter(r=>r.status===status).forEach(r=>{if(!arr.some(b=>b.id===r.id))arr.push({id:r.id,name:r.name,x:status==='jar'?50+Math.random()*10:w*(.25+Math.random()*.5),y:status==='jar'?60+Math.random()*10:h*(.2+Math.random()*.6),r:0,font:10,col:null,shape:Array(48).fill(1),fresh:true})});arr.sort((a,b)=>records.findIndex(r=>r.id===a.id)-records.findIndex(r=>r.id===b.id));arr.forEach((b,i)=>{b.target=color(i,arr.length);if(!b.col)b.col=b.target.slice()})}if(balls.length||!records.some(task=>task.status==="done"))clearCelebration();render();persist()}
 function render(){let done=records.filter(r=>r.status==='done').length,total=done+balls.length;$('count').textContent=done+'/'+total;$('bar').style.width=100*done/Math.max(1,total)+'%';$('jarcount').textContent=notes.length;$('donehead').hidden=!done;$('undo').disabled=!history.length;$('reset').disabled=!done;for(let status of ['active','jar','done']){let el=$(status);el.replaceChildren();let arr=records.filter(r=>r.status===status);arr.forEach((r,i)=>{let slot=document.createElement('div');slot.className='slot';slot.dataset.id=r.id;let bg=document.createElement('div');bg.className='trash';bg.innerHTML=trashIcon;let row=document.createElement('div');row.className='task';let check=document.createElement('button');check.className='check';check.style.borderColor=css(color(i,arr.length));check.setAttribute('aria-label','完了');if(status==='active')check.onclick=()=>change(r,'done');else{check.disabled=true;if(status==='done')check.textContent='✓'}let name=document.createElement('span');name.className='name';name.textContent=r.name;if(status==='done'){name.style.textDecoration='line-through';name.style.opacity='.55'}let sw=document.createElement('button');sw.className='sw'+(r.auto?' on':'');sw.innerHTML='<i></i>';sw.setAttribute('role','switch');sw.setAttribute('aria-checked',r.auto);sw.setAttribute('aria-label','自動生成');sw.onclick=()=>{save();r.auto=!r.auto;sync()};let handle=document.createElement('button');handle.className='handle';handle.innerHTML=status==='done'?undoIcon:gripIcon;handle.setAttribute('aria-label',status==='done'?'未完了に戻す':'並べ替え');if(status==='done')handle.onclick=()=>change(r,'active');else handle.onpointerdown=e=>begin(e,row,slot,r,true);row.append(check,name,sw,handle);slot.append(bg,row);el.append(slot);row.onpointerdown=e=>{if(!e.target.closest('button'))begin(e,row,slot,r,false)}})}}
 function begin(e,row,slot,r,reorder){if(gesture||!e.isPrimary||e.button!==0)return;if(reorder)e.preventDefault();e.stopPropagation();gesture={id:e.pointerId,x:e.clientX,y:e.clientY,row,slot,r,reorder};row.style.transition='none';try{root.setPointerCapture(e.pointerId)}catch{}if(reorder){slot.style.zIndex=5;slot.style.boxShadow='0 5px 16px #34465f33'}}root.addEventListener('pointermove',e=>{let g=gesture;if(!g||g.id!==e.pointerId)return;let dx=e.clientX-g.x,dy=e.clientY-g.y;
 if (!g.reorder && !g.horizontal) {

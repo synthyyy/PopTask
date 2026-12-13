@@ -33,7 +33,7 @@ const BOTTLE_COLORS = [
   ['紫', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const BOTTLE_HEIGHT = 94;
+const BOTTLE_HEIGHT = 102;
 const LIST_LONG_PRESS_MS = 480;
 
 function migrateSnapshot(snapshot) {
@@ -86,6 +86,8 @@ const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
 const bottleTrack = $('bottle-track');
 const bottleScroll = $('bottle-scroll');
+const bottleTooltip = $('bottle-tooltip');
+let bottleTooltipTimeout;
 let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let editingBottle = null;
@@ -175,7 +177,62 @@ function bottleTasks(id) {
 
 const BOTTLE_OUTLINE = 'M30 14C30 23 5 23 5 34V88Q5 96 15 96H85Q95 96 95 88V34C95 23 70 23 70 14Z';
 
+function hideBottleTooltip() {
+  clearTimeout(bottleTooltipTimeout);
+  bottleTooltip.hidden = true;
+}
+
+function showBottleTooltip(item, name) {
+  hideBottleTooltip();
+  bottleTooltip.textContent = name;
+  bottleTooltip.hidden = false;
+  const stage = $('stage').getBoundingClientRect();
+  const bottle = item.getBoundingClientRect();
+  const width = bottleTooltip.offsetWidth;
+  bottleTooltip.style.left = clamp(bottle.left - stage.left + (bottle.width - width) / 2,
+    6, stage.width - width - 6) + 'px';
+  bottleTooltip.style.top = Math.max(0, bottle.top - stage.top - bottleTooltip.offsetHeight - 8) + 'px';
+}
+
+function bindBottleTooltip(item, bottle) {
+  let press;
+  let suppressClick = false;
+  function endPress(event) {
+    if (press?.id !== event.pointerId) return;
+    clearTimeout(press.timer);
+    press = null;
+    if (suppressClick) bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
+  }
+  item.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || inside || held) return;
+    hideBottleTooltip();
+    suppressClick = false;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    press.timer = setTimeout(() => {
+      if (!item.isConnected || inside || tab || held) return;
+      suppressClick = true;
+      showBottleTooltip(item, bottle.name);
+    }, LIST_LONG_PRESS_MS);
+  });
+  item.addEventListener('pointermove', event => {
+    if (press?.id === event.pointerId &&
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 8) {
+      endPress(event);
+      hideBottleTooltip();
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    item.addEventListener(type, endPress);
+  }
+  item.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.stopImmediatePropagation();
+  }, true);
+}
+
 function renderDeck() {
+  hideBottleTooltip();
   const offset = bottleScroll.scrollLeft;
   bottleTrack.replaceChildren();
   deckButtons.clear();
@@ -210,6 +267,7 @@ function renderDeck() {
       if (performance.now() < deckClickAfter || inside || held) return;
       open(true, bottle.id);
     };
+    bindBottleTooltip(item, bottle);
     deckButtons.set(bottle.id, item);
     bottleTrack.append(item);
   }
@@ -760,6 +818,7 @@ root.addEventListener('lostpointercapture', event => {
 
 
 function open(value, id = selectedBottle) {
+  hideBottleTooltip();
   if (value) {
     const origin = deckButtons.get(id)?.querySelector('svg').getBoundingClientRect();
     const canvas = cv.getBoundingClientRect();
@@ -941,6 +1000,7 @@ function bottleAt(x, y) {
   return null;
 }
 
+bottleScroll.addEventListener('scroll', hideBottleTooltip);
 let deckClickAfter = 0;
 let deckGesture = null;
 bottleScroll.addEventListener('pointerdown', event => {

@@ -90,6 +90,31 @@ function remove(record) {
   sync();
 }
 
+const generationTime = $('generation-time');
+
+function showGenerationTime() {
+  const hour = String(Math.floor(generationMinute / 60)).padStart(2, '0');
+  const minute = String(generationMinute % 60).padStart(2, '0');
+  generationTime.value = hour + ':' + minute;
+}
+
+generationTime.addEventListener('change', () => {
+  if (!generationTime.value || !generationTime.validity.valid) {
+    showGenerationTime();
+    return;
+  }
+  const [hour, minute] = generationTime.value.split(':').map(Number);
+  const nextMinute = hour * 60 + minute;
+  if (nextMinute === generationMinute) return;
+
+  generationMinute = nextMinute;
+  // Apply the new schedule from its next future cutoff without repeating a processed day.
+  const elapsedDay = dateKey(generationMinute);
+  if (elapsedDay > lastDate) lastDate = elapsedDay;
+  persist();
+});
+showGenerationTime();
+
 function checkGeneration() {
   const today = dateKey(generationMinute);
   if (today <= lastDate || gesture || held || !$('modal').hidden) return false;

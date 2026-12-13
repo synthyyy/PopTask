@@ -33,7 +33,7 @@ const BOTTLE_COLORS = [
   ['紫', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const BOTTLE_HEIGHT = 80;
+const BOTTLE_HEIGHT = 94;
 
 function migrateSnapshot(snapshot) {
   const records = Array.isArray(snapshot) ? snapshot : snapshot.records;
@@ -231,7 +231,7 @@ for (const [label, color] of BOTTLE_COLORS) {
 
 function showBottleEditor(bottle, trigger) {
   editingBottle = bottle?.id ?? null;
-  $('delete-bottle').hidden = !bottle;
+  $('bottle-delete-actions').hidden = !bottle;
   bottleEditorTrigger = trigger;
   $('bottle-title').textContent = bottle ? 'ボトルを編集' : 'ボトルを追加';
   $('bottle-name').value = bottle?.name ?? '';
@@ -259,11 +259,7 @@ bottleForm.addEventListener('keydown', event => {
 });
 bottleForm.onsubmit = event => {
   event.preventDefault();
-  const name = $('bottle-name').value.trim();
-  if (!name) {
-    $('bottle-name').focus();
-    return;
-  }
+  const name = $('bottle-name').value.trim() || DEFAULT_BOTTLE.name;
   const color = bottleForm.elements['bottle-color'].value;
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle || bottle.name !== name || bottle.color !== color) {
@@ -281,13 +277,13 @@ bottleForm.onsubmit = event => {
 };
 
 
-$('delete-bottle').onclick = () => {
+
+function deleteEditedBottle(deleteContents) {
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle) return;
   const tasks = bottleTasks(bottle.id);
-  const message = tasks.length
-    ? '「' + bottle.name + '」を削除しますか？中のタスクはActiveに戻ります。'
-    : '「' + bottle.name + '」を削除しますか？';
+  const warning = deleteContents ? '中のタスクもすべて削除します。' : '中のタスクはリストに戻ります';
+  const message = '「' + bottle.name + '」を削除しますか？' + (tasks.length ? '\n' + warning : '');
   if (!window.confirm(message)) return;
 
   save();
@@ -295,8 +291,10 @@ $('delete-bottle').onclick = () => {
   if (tasks.length) {
     const ids = new Set(tasks.map(task => task.id));
     records = records.filter(task => !ids.has(task.id));
-    tasks.forEach(task => assignLocation(task, 'active'));
-    records.push(...tasks);
+    if (!deleteContents) {
+      tasks.forEach(task => assignLocation(task, 'active'));
+      records.push(...tasks);
+    }
   }
   if (selectedBottle === bottle.id) {
     selectedBottle = bottles[0]?.id ?? null;
@@ -304,7 +302,11 @@ $('delete-bottle').onclick = () => {
   }
   sync();
   closeBottleEditor();
-};
+}
+
+$('delete-bottle').onclick = () => deleteEditedBottle(false);
+$('delete-bottle-contents').onclick = () => deleteEditedBottle(true);
+
 
 let editingTask = null;
 let suppressTaskTap = null;
@@ -427,7 +429,7 @@ function render() {
 function renderList() {
   const groups = $('list-groups');
   groups.replaceChildren();
-  renderGroup('Active', 'active', records.filter(task => task.status === 'active'));
+  renderGroup('', 'active', records.filter(task => task.status === 'active'));
   for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup('Completed', 'done', done);
@@ -450,7 +452,7 @@ function renderGroup(title, status, tasks, bottle) {
   rows.className = 'section';
   rows.id = key;
   function setExpanded() {
-    const expanded = !collapsed.has(key);
+    const expanded = status === 'active' || !collapsed.has(key);
     toggle.setAttribute('aria-expanded', expanded);
     rows.hidden = !expanded;
   }
@@ -484,7 +486,8 @@ function renderGroup(title, status, tasks, bottle) {
   for (const [index, task] of tasks.entries()) {
     rows.append(makeTaskRow(task, index, tasks.length));
   }
-  group.append(titleBar, rows);
+  if (status !== 'active') group.append(titleBar);
+  group.append(rows);
   $('list-groups').append(group);
 }
 
@@ -502,7 +505,7 @@ function makeTaskRow(task, index, count) {
   check.className = 'check';
   check.style.borderColor = css(color(index, count));
   check.setAttribute('aria-label', '完了');
-  const name = document.createElement(status === 'active' ? 'button' : 'span');
+  const name = document.createElement(status === 'jar' ? 'span' : 'button');
   name.className = 'name';
   name.textContent = task.name;
   if (status === 'active') {
@@ -516,6 +519,13 @@ function makeTaskRow(task, index, count) {
       check.textContent = '✓';
       name.style.textDecoration = 'line-through';
       name.style.opacity = '.55';
+      const restore = () => {
+        if (suppressTaskTap !== task.id && taskEdit.hidden) change(task, 'active');
+      };
+      name.onclick = event => { event.stopPropagation(); restore(); };
+      row.onclick = event => {
+        if (!event.target.closest('.sw, .handle')) restore();
+      };
     }
   }
   const toggle = document.createElement('button');
@@ -527,10 +537,9 @@ function makeTaskRow(task, index, count) {
   toggle.onclick = () => { save(); task.auto = !task.auto; sync(); };
   const handle = document.createElement('button');
   handle.className = 'handle';
-  handle.innerHTML = status === 'done' ? undoIcon : gripIcon;
-  handle.setAttribute('aria-label', status === 'done' ? '未完了に戻す' : '並べ替え');
-  if (status === 'done') handle.onclick = () => change(task, 'active');
-  else handle.onpointerdown = event => begin(event, row, slot, task, true);
+  handle.innerHTML = gripIcon;
+  handle.setAttribute('aria-label', '並べ替え');
+  handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
     if (event.target.closest('.name')) begin(event, row, slot, task, false);
   };
@@ -566,13 +575,14 @@ function begin(event, row, slot, task, reorder) {
   }
 }
 
-function listTarget(y) {
+function listTarget(y, sourceStatus) {
   const groups = [...document.querySelectorAll('.list-group')];
   const destination = groups.find(group => {
     const bounds = group.getBoundingClientRect();
     return y >= bounds.top - 8 && y <= bounds.bottom;
   });
-  return destination?.dataset.status === 'done' ? null : destination;
+  if (destination?.dataset.status === 'done' && sourceStatus !== 'done') return null;
+  return destination;
 }
 
 function updateListDrag() {
@@ -580,7 +590,7 @@ function updateListDrag() {
   const g = gesture;
   const offset = g.pointerY - g.y + window.scrollY - g.scrollStart;
   g.slot.style.transform = 'translateY(' + offset + 'px)';
-  const target = listTarget(g.pointerY);
+  const target = listTarget(g.pointerY, g.task.status);
   if (target !== g.target) {
     g.target?.classList.remove('drop-target');
     target?.classList.add('drop-target');
@@ -634,7 +644,7 @@ function finish(event, cancel) {
   if (g.reorder) {
     g.target?.classList.remove('drop-target');
     const position = event.clientY - g.y + window.scrollY - g.scrollStart;
-    const destination = !cancel && Math.abs(position) > 5 && listTarget(event.clientY);
+    const destination = !cancel && Math.abs(position) > 5 && listTarget(event.clientY, g.task.status);
     if (destination) {
       const { status, bottleId: id } = destination.dataset;
       const bottleId = id === undefined ? undefined : Number(id);
@@ -674,7 +684,7 @@ function open(value, id = selectedBottle) {
     const canvas = cv.getBoundingClientRect();
     if (!origin) return;
     selectedBottle = id;
-    bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top };
+    bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top, width: origin.width, height: origin.height };
     notes.length = 0;
     sync();
   }
@@ -751,12 +761,12 @@ setInterval(() => {
   if (!document.hidden) checkGeneration();
 }, 1000);
 function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;h=z.height;let d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;c.setTransform(d,0,0,d,0,0)}new ResizeObserver(resize).observe(cv);function geo() {
-  const origin = bottleOrigin ?? { x: w - 85, y: h - 73 };
+  const origin = bottleOrigin ?? { x: w - 94, y: h - 85, width: 50, height: 82 };
   return {
     x: origin.x * (1 - zoom) + 6 * zoom,
     y: origin.y * (1 - zoom) + 6 * zoom,
-    sx: (42 * (1 - zoom) + (w - 12) * zoom) / 100,
-    sy: (70 * (1 - zoom) + (h - 12) * zoom) / 100,
+    sx: (origin.width * (1 - zoom) + (w - 12) * zoom) / 100,
+    sy: (origin.height * (1 - zoom) + (h - 12) * zoom) / 100,
   };
 }
 

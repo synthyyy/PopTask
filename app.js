@@ -2012,7 +2012,7 @@ function emitPopWaves(b, radius) {
 function drawWave(wave, ms) {
   wave.age += ms;
   if (wave.age < 0) return true;
-  const p = wave.age / (wave.reach ? 1800 : 1500);
+  const p = wave.age / (wave.reach ? 2100 : 1500);
   if (p >= 1) return false;
   const distance = wave.reach ?? (wave.shape ? 65 : 100);
   path(wave.x, wave.y, wave.r + p * distance, wave.shape);

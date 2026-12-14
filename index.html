@@ -184,12 +184,13 @@ input{font-family:inherit;font-weight:500}
 .day-detail .progress{margin:10px 0 20px}
 #calendar-fill{height:100%;background:#779bc4}
 #calendar h3{margin:18px 0 9px;font-size:15px}
-#calendar-completed{background:white;border-radius:14px;padding:0 14px}
+#calendar-completed{background:white;border-radius:14px;overflow:hidden}
 #restore-task-edit{background:transparent;padding-inline:10px}
 #calendar-completed .editor-slot{overflow:hidden}
 #calendar-completed button{position:relative;width:100%;text-align:left;border-radius:0;background:white}
-#calendar-completed :is(button,p){margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 0;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
-#calendar-completed .editor-slot+.editor-slot{border-top:1px solid #e1e6ec}
+#calendar-completed :is(button,p){margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 14px;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
+#calendar-completed .editor-slot+.editor-slot::before{content:"";display:block;height:1px;margin:0 14px;background:#e1e6ec}
+#calendar-completed .editor-slot+.editor-slot .trash{top:1px}
 #calendar-completed button svg{flex:none;width:21px;height:21px;stroke:#879caf;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #calendar-completed .empty{color:#71849a;justify-content:center;font-size:14px}
 </style><main id="root"><nav class="tabs" aria-label="Views">

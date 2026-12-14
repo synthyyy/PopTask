@@ -35,7 +35,7 @@ const BOTTLE_COLORS = [
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
 const COMPLETE_HOLD_MS = 70;
-const DELETE_SWIPE_PX = 120;
+const BOTTLE_DELETE_SWIPE_PX = 120;
 const ACTIVE_BUBBLE_SCALE = 1.14;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
@@ -867,7 +867,8 @@ function finish(event, cancel) {
       records.splice(index, 0, g.task);
     }
     sync();
-  } else if (!cancel && g.horizontal && dx <= -DELETE_SWIPE_PX && -dx > Math.abs(dy)) {
+  } else if (!cancel && g.horizontal && -dx > Math.abs(dy) &&
+      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
       g.row.style.transform = '';
       showBottleEditor(g.bottle, g.row, true);

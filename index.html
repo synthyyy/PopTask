@@ -28,7 +28,10 @@
 .bottle-scroll{transition:transform .32s ease-in-out,visibility 0s;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll[inert]{transform:translateX(100%);visibility:hidden;transition-delay:0s,.32s;pointer-events:none}
 #toggle-bottles{position:absolute;right:0;bottom:42px;width:52px;height:44px;padding:0;display:flex;align-items:center;justify-content:space-between;color:#617994;pointer-events:auto;background:transparent;border:0}
-#toggle-bottles>svg{width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;transition:transform .2s}
+/* Match the center of the 58:91 bottle above the track's 3px bottom padding. */
+#toggle-bottles{--arrow-offset:calc(42px + 22px - 3px - (var(--bottle-item-width) - 4px) * 91 / 116)}
+#toggle-bottles::before{content:"";position:absolute;left:0;top:var(--arrow-offset);width:18px;height:44px}
+#toggle-bottles>svg{position:relative;top:var(--arrow-offset);width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;transition:transform .2s}
 #toggle-bottles[aria-expanded=false]>svg{transform:rotate(180deg)}
 @media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#toggle-bottles>svg{transition:none}}
 .bottle-scroll::-webkit-scrollbar{display:none}

@@ -941,6 +941,57 @@ function reconcileBubbles(previous, tasks, note) {
   });
 }
 
+// Use the outer Bubble scene even when a bottle, List or Calendar is open.
+let badgeBusy = false;
+let badgePending = false;
+async function syncBadge() {
+  if (typeof navigator.setAppBadge !== 'function') return;
+  badgePending = true;
+  if (badgeBusy) return;
+  badgeBusy = true;
+  try {
+    while (badgePending) {
+      badgePending = false;
+      try {
+        if (!balls.length && typeof navigator.clearAppBadge === 'function') {
+          await navigator.clearAppBadge();
+        } else {
+          await navigator.setAppBadge(balls.length);
+        }
+      } catch {
+        // Badging can be restricted by the OS. Retry on the next sync.
+      }
+    }
+  } finally {
+    badgeBusy = false;
+  }
+}
+
+function offerBadgePermission() {
+  // Home Screen web apps on iOS require notification permission to show badges.
+  if (!navigator.standalone || typeof navigator.setAppBadge !== 'function' ||
+      !window.Notification || Notification.permission !== 'default' ||
+      typeof Notification.requestPermission !== 'function') return;
+  const key = STORAGE_KEY + ':badge-declined';
+  try { if (localStorage.getItem(key)) return; } catch {}
+  const dialog = $('badge-permission');
+  if (!dialog.showModal || dialog.open || document.hidden) return;
+  $('badge-decline').onclick = () => {
+    try { localStorage.setItem(key, '1'); } catch {}
+    dialog.close();
+  };
+  $('badge-enable').onclick = async () => {
+    try {
+      if (await Notification.requestPermission() === 'granted') syncBadge();
+    } catch {
+      // Permission may be unavailable even on a supported device.
+    } finally {
+      dialog.close();
+    }
+  };
+  dialog.showModal();
+}
+
 function sync(write = true) {
   const active = [];
   const stored = new Map(bottles.map(bottle => [bottle.id, []]));
@@ -949,6 +1000,7 @@ function sync(write = true) {
     else if (task.status === 'jar') stored.get(task.bottleId)?.push(task);
   }
   balls = reconcileBubbles(balls, active, false);
+  syncBadge();
   for (const id of bottleScenes.keys()) {
     if (!stored.has(id)) bottleScenes.delete(id);
   }
@@ -1721,11 +1773,13 @@ function bottleEntry(bottle) {
   return form;
 }
 
-window.addEventListener('pageshow', checkGeneration);
-window.addEventListener('focus', checkGeneration);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) checkGeneration();
-});
+async function resumeTasks() {
+  if (document.hidden) return;
+  if (!await checkGeneration()) syncBadge();
+}
+window.addEventListener('pageshow', resumeTasks);
+window.addEventListener('focus', resumeTasks);
+document.addEventListener('visibilitychange', resumeTasks);
 setInterval(() => {
   if (!document.hidden) checkGeneration();
 }, 1000);
@@ -2423,6 +2477,7 @@ function updateBottleScenes(ms, dt) {
 function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkGeneration();
+offerBadgePermission();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
@@ -2437,7 +2492,7 @@ if ('serviceWorker' in navigator) {
     if (!pendingReload || document.hidden) return;
     // Wait for drafts, dialogs and storage transactions before replacing this page.
     const busy = root.inert || resetInFlight || selecting || gesture || held || taskDrag ||
-      document.querySelector('.overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
+      document.querySelector('dialog[open], .overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
       $('input').value || [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
     if (busy) {
       reloadTimer = setTimeout(applyUpdate, 1000);

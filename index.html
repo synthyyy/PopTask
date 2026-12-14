@@ -143,18 +143,79 @@ main:not(.selecting) .select-bar{height:26px}
 #bulk-options button{overflow-wrap:anywhere;text-align:left}
 #bulk-options .danger{color:#a15a60;background:#f4e9eb}
 #bulk-options p{margin:4px 0;font-size:16px;text-align:left;color:#667389}
-</style><main id="root"><div class="tabs"><button id="bubble" class="selected">Bubble</button><button id="listtab">List</button></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="Close bottle" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" hidden>Edit</button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
+
+.tabs button{display:grid;place-items:center;color:#8194aa;height:calc(1.35em + 20px);min-width:0;padding:0}
+.tabs .selected{color:#34465f}
+.tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+#calendar{min-width:0;padding-bottom:env(safe-area-inset-bottom)}
+#calendar h2,#calendar h3{margin:0;font-weight:600;font-size:17px}
+.month-nav,.day-detail header{display:flex;align-items:center;justify-content:space-between}
+.month-nav{margin:12px 0 6px}
+.month-nav button{display:grid;place-items:center;background:none;width:44px;height:44px}
+.month-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.weekdays,#calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.weekdays{font-size:12px;color:#71849a;margin-bottom:5px}
+#calendar-days button{padding:0;background:none;display:grid;place-items:center;min-height:44px;font-size:15px;font-variant-numeric:tabular-nums}
+#calendar-days span{display:grid;place-items:center;position:relative;width:clamp(32px,9.6vw,40px);aspect-ratio:1;border-radius:50%;background:rgba(119,155,196,var(--intensity,0))}
+#calendar-days [aria-pressed=true] span{box-shadow:inset 0 0 0 1.4px #34465f}
+#calendar-days [aria-current=date] span::after{content:'';position:absolute;bottom:10%;width:4px;height:4px;border-radius:50%;background:#34465f}
+#calendar-days .future{color:#a8b5c5}
+#calendar-days .future.recorded{color:#526984}
+.calendar-key{display:flex;align-items:center;justify-content:center;gap:7px;font-size:12px;color:#71849a;margin:13px 0 21px}
+.calendar-key i{width:13px;height:13px;border-radius:50%;background:#779bc4}
+.calendar-key i:nth-child(1){opacity:.09}
+.calendar-key i:nth-child(2){opacity:.2975}
+.calendar-key i:nth-child(3){opacity:.505}
+.calendar-key i:nth-child(4){opacity:.7125}
+.calendar-key i:nth-child(5){opacity:.92}
+.day-detail{border-top:1px solid #e1e6ec;padding:18px 0}
+.day-detail strong{font-size:18px;font-weight:600}
+.day-detail .progress{margin:10px 0 20px}
+#calendar-fill{height:100%;background:#779bc4}
+#calendar h3{margin:18px 0 9px;font-size:15px}
+#calendar-completed{background:white;border-radius:14px;padding:0 14px}
+#calendar-completed p{margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 0;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
+#calendar-completed p+p{border-top:1px solid #e1e6ec}
+#calendar-completed svg{flex:none;width:21px;height:21px;stroke:#879caf;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#calendar-completed .empty{color:#71849a;justify-content:center;font-size:14px}
+</style><main id="root"><nav class="tabs" aria-label="Views">
+  <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">
+    <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="18" cy="29" r="14"/><circle cx="38" cy="12" r="8"/></svg>
+  </button>
+  <button id="listtab" aria-label="List" aria-pressed="false" aria-controls="list">
+    <svg viewBox="0 0 52 52" aria-hidden="true"><path d="M18 12H46M18 26H46M18 40H46"/><path stroke-width="5" d="M7 12h.1M7 26h.1M7 40h.1"/></svg>
+  </button>
+  <button id="calendartab" aria-label="Calendar" aria-pressed="false" aria-controls="calendar">
+    <svg viewBox="0 0 52 52" aria-hidden="true"><rect x="6" y="9" width="40" height="37" rx="6"/><path d="M16 5v8M36 5v8M6 19h40"/><text id="calendar-icon-day" x="26" y="39" text-anchor="middle" fill="currentColor" stroke="none" font-size="18" font-weight="600"></text></svg>
+  </button>
+</nav><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="Close bottle" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" hidden>Edit</button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
   <button id="select-tasks">Select</button>
   <button id="select-all" hidden>Select All</button>
   <span id="selected-count" aria-live="polite" hidden></span>
   <button id="exit-selection" hidden>Done</button>
-</div><div class="list-settings"><label for="generation-time">Repeat Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div><div id="list-groups">
+</div><div class="list-settings"><label for="generation-time">Reset Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div><div id="list-groups">
   <div id="bottles-heading" class="sep">
     <h2>Bottles</h2>
     <button id="list-add-bottle" type="button" aria-label="New Bottle">＋</button>
   </div>
-</div></div><div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="undo" aria-label="Undo"></button><form id="task-entry" class="task-entry"><input id="input" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button type="submit" aria-label="Add task"></button></form></div>
+</div></div><section id="calendar" aria-label="Calendar" hidden>
+  <div class="month-nav">
+    <button id="prev-month" aria-label="Previous month"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+    <h2 id="calendar-month" aria-live="polite"></h2>
+    <button id="next-month" aria-label="Next month"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+  </div>
+  <div class="weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+  <div id="calendar-days" aria-labelledby="calendar-month" role="group"></div>
+  <div class="calendar-key" aria-label="Completion rate">0%<i></i><i></i><i></i><i></i><i></i>100%</div>
+  <section class="day-detail" aria-labelledby="calendar-date">
+    <header><h2 id="calendar-date"></h2><strong id="calendar-percent"></strong></header>
+    <div class="progress" id="calendar-progress"><div class="track"><div id="calendar-fill"></div></div><span id="calendar-count"></span></div>
+    <h3>Completed</h3>
+    <div id="calendar-completed" aria-live="polite"></div>
+  </section>
+</section>
+<div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="undo" aria-label="Undo"></button><form id="task-entry" class="task-entry"><input id="input" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button type="submit" aria-label="Add task"></button></form></div>
 <div id="bulk-actions" role="group" aria-label="Selected tasks" hidden>
   <button id="bulk-complete" disabled>Complete</button>
   <button id="bulk-move" disabled>Move</button>
@@ -201,4 +262,4 @@ main:not(.selecting) .select-bar{height:26px}
     <button class="primary" type="submit">Save</button>
   </div>
 </form></div>
-<div class="celebration" id="celebration" role="status"></div><script src="./celebrations.js"></script><script src="./app.js"></script>
+<div class="celebration" id="celebration" role="status"></div><script src="./celebrations.js"></script><script src="./calendar-history.js"></script><script src="./calendar.js"></script><script src="./app.js"></script>

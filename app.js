@@ -60,6 +60,7 @@ function migrateSnapshot(snapshot) {
       ? { ...task, bottleId: bottles[0].id }
       : task),
     bottles,
+    retained: snapshot.retained ?? [],
   };
 }
 
@@ -105,7 +106,8 @@ function loadState() {
   };
 }
 
-let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, firstReset = false, scheduleRevision = 0, retained = [], history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+lastDate ??= dateKey(generationMinute);
 const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
 const bottleTrack = $('bottle-track');
@@ -119,21 +121,30 @@ let bottleEditorTrigger = null;
 const deckButtons = new Map();
 const bottleScenes = new Map();
 let activeSceneTime = 0;
-let inside=false,tab=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
-function persist() {
+let tab = 'bubble';
+let inside=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
+function persist(overrides = {}) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed] }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1,
+      history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
+      firstReset, scheduleRevision, retained, ...overrides,
+    }));
+    return true;
   } catch (error) {
     console.error('PopTask could not save state', error);
+    return false;
   }
 }
 
 function save() {
-  history.push(structuredClone({ records, bottles }));
+  history.push(structuredClone({ records, bottles, retained }));
   if (history.length > 100) history.shift();
 }
 
 function assignLocation(record, status, bottleId) {
+  if (status === 'done' && record.status !== 'done') record.completedAt = Date.now();
+  if (status !== 'done') delete record.completedAt;
   if (status === 'done' && record.status === 'jar') {
     record.completedBottleId = record.bottleId;
   } else if (status !== 'done') {
@@ -154,10 +165,16 @@ function restoreCompleted(task) {
   change(task, status, bottleId);
 }
 
+function retainCompleted() {
+  const items = calendarHistory.entries(records.filter(task => task.status === 'done'), retained);
+  retained = [...items.values()];
+}
+
 function resetCompleted() {
   const completed = records.filter(task => task.status === 'done');
   if (!completed.length) return;
   save();
+  retainCompleted();
   for (const task of completed) {
     const { status, bottleId } = completedDestination(task);
     assignLocation(task, status, bottleId);
@@ -167,6 +184,9 @@ function resetCompleted() {
 
 function change(record, status, bottleId = selectedBottle) {
   save();
+  if (record.status === 'done' && status !== 'done') {
+    retained = retained.filter(item => item.id !== record.id);
+  }
   assignLocation(record, status, bottleId);
   sync();
 }
@@ -179,6 +199,7 @@ function remove(record) {
 
 function clearCompleted() {
   save();
+  retainCompleted();
   records = records.filter(task => task.status !== 'done');
   sync();
 }
@@ -226,13 +247,13 @@ function bindBottleTooltip(item, bottleId) {
     suppressClick = false;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     press.timer = setTimeout(() => {
-      if (!item.isConnected || inside || tab || held) return;
+      if (!item.isConnected || inside || tab !== 'bubble' || held) return;
       suppressClick = true;
       const label = bottles.find(entry => entry.id === bottleId)?.name;
       if (label) showBottleTooltip(item, label);
     }, 300);
     press.sortTimer = setTimeout(() => {
-      if (!item.isConnected || inside || tab || held || gesture || deckGesture?.drag) return;
+      if (!item.isConnected || inside || tab !== 'bubble' || held || gesture || deckGesture?.drag) return;
       suppressClick = true;
       startBottleSort(event, bottleId, true);
       press = null;
@@ -407,7 +428,7 @@ function showBottleEditor(bottle, trigger, deleting = false) {
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
-  $('bottle-tasks').hidden = !bottle || tab;
+  $('bottle-tasks').hidden = !bottle || tab !== 'bubble';
   if (!$('bottle-tasks').hidden) renderBottleTasks(0);
   openEditor($('bottle-modal'), bottle ? $('cancel-bottle') : bottleNameInput);
 }
@@ -518,7 +539,7 @@ function closeBottleEditor() {
   endBottleTaskDrag(false);
   hideEditor($('bottle-modal'));
   if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus({ preventScroll: true });
-  else if (tab) {
+  else if (tab === 'list') {
     const button = $('list-groups').querySelector('[data-bottle-id="' + editingBottle + '"] .section-toggle');
     (button ?? $('listtab')).focus({ preventScroll: true });
   }
@@ -679,27 +700,69 @@ generationTime.addEventListener('change', () => {
   generationMinute = nextMinute;
   // Rebase the cutoff for the new schedule, even when its next occurrence is today.
   lastDate = dateKey(generationMinute);
+  firstReset = true;
+  scheduleRevision++;
   persist();
+  calendar.refresh();
 });
 showGenerationTime();
 
-function checkGeneration() {
-  const today = dateKey(generationMinute);
-  if (today <= lastDate || selecting || gesture || held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
+function currentCycle() {
+  return calendarHistory.cycle(lastDate, generationMinute, firstReset, scheduleRevision);
+}
 
-  const completed = records.filter(task => task.status === 'done');
-  if (completed.length) {
-    save();
-    const recurring = completed.filter(task => task.auto);
-    records = records.filter(task => task.status !== 'done');
-    for (const task of recurring) {
-      assignLocation(task, 'active');
-      records.push(task);
+const calendar = createCalendar(() => ({
+  day: currentCycle().day,
+  items: calendarHistory.entries(records, retained),
+}));
+
+let resetInFlight = false;
+let retryAfter = 0;
+async function checkGeneration() {
+  calendar.clock();
+  const today = dateKey(generationMinute);
+  if (resetInFlight || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
+      held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
+
+  const cycle = currentCycle();
+  const items = calendarHistory.entries(records, retained);
+  const wasInert = root.inert;
+  resetInFlight = true;
+  root.inert = true;
+  try {
+    // Keep the original task state durable until the history transaction commits.
+    // Both steps can be retried using the same cycle ID after a reload.
+    await calendarHistory.commit(cycle, items);
+    const completed = records.filter(task => task.status === 'done');
+    const next = records.filter(task => task.status !== 'done');
+    let nextId = uid;
+    for (const task of completed) {
+      if (!task.auto) continue;
+      const copy = {...task, id:nextId++};
+      assignLocation(copy, 'active');
+      next.push(copy);
     }
+
+    // Keep task Undo available without resurrecting a previous cycle's archive.
+    const nextHistory = history.map(({records,bottles}) => ({records,bottles}));
+    if (completed.length) nextHistory.push(structuredClone({records,bottles}));
+    const updated = {
+      records:next, uid:nextId, history:nextHistory.slice(-100), retained:[],
+      lastDate:today, firstReset:false,
+    };
+    if (!persist(updated)) throw new Error('Reset state could not be saved');
+    ({records, uid, history, retained, lastDate, firstReset} = updated);
+    retryAfter = 0;
+    sync(false);
+    return true;
+  } catch (error) {
+    retryAfter = Date.now() + 30000;
+    console.error('Reset postponed. Completed tasks were kept.', error);
+    return false;
+  } finally {
+    root.inert = wasInert;
+    resetInFlight = false;
   }
-  lastDate = today;
-  sync();
-  return true;
 }
 function reconcileBubbles(previous, tasks, note) {
   const byId = new Map(previous.map(bubble => [bubble.id, bubble]));
@@ -717,7 +780,7 @@ function reconcileBubbles(previous, tasks, note) {
   });
 }
 
-function sync() {
+function sync(write = true) {
   const active = [];
   const stored = new Map(bottles.map(bottle => [bottle.id, []]));
   for (const task of records) {
@@ -737,7 +800,8 @@ function sync() {
   if (balls.length || !records.some(task => task.status === 'done')) stopCelebration();
   renderDeck();
   render();
-  persist();
+  if (write) persist();
+  calendar.refresh();
 }
 
 function render() {
@@ -1237,6 +1301,9 @@ function moveListTask(task, { group, before }) {
   const old = members.indexOf(task);
   if (old >= 0 && members[old + 1] === next) return;
   save();
+  if (task.status === 'done' && status !== 'done') {
+    retained = retained.filter(item => item.id !== task.id);
+  }
   records.splice(records.indexOf(task), 1);
   assignLocation(task, status, bottleId);
   const last = members.filter(item => item !== task).at(-1);
@@ -1365,19 +1432,28 @@ function open(value, id = selectedBottle) {
 
 function switchTab(value) {
   if (gesture) return;
-  if (selecting && !value) toggleSelection(false);
+  if (selecting && value !== 'list') toggleSelection(false);
   if (value !== tab) stopCelebration();
   tab = value;
   open(false);
-  $('stage').hidden = value;
-  $('list').hidden = !value;
-  $('bubble').classList.toggle('selected', !value);
-  $('listtab').classList.toggle('selected', value);
+  $('stage').hidden = value !== 'bubble';
+  $('list').hidden = value !== 'list';
+  $('calendar').hidden = value !== 'calendar';
+  footer.hidden = value === 'calendar';
+  for (const [id, mode] of [['bubble','bubble'],['listtab','list'],['calendartab','calendar']]) {
+    $(id).classList.toggle('selected', value === mode);
+    $(id).setAttribute('aria-pressed', value === mode);
+  }
+  if (value === 'calendar') {
+    calendar.clock();
+    calendar.show();
+  }
   resize();
 }
 
-$('bubble').onclick = () => switchTab(false);
-$('listtab').onclick = () => switchTab(true);
+$('bubble').onclick = () => switchTab('bubble');
+$('listtab').onclick = () => switchTab('list');
+$('calendartab').onclick = () => switchTab('calendar');
 $('back').onclick = () => open(false);
 const undoButton = $('undo');
 undoButton.innerHTML = undoIcon;
@@ -1408,7 +1484,7 @@ bindTouchTap(undoButton);
 bindTouchTap($('select-tasks'));
 undoButton.onclick = () => {
   if (selecting || gesture || !history.length) return;
-  ({ records, bottles } = history.pop());
+  ({ records, bottles, retained = [] } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
     open(false);
@@ -1988,7 +2064,7 @@ function pop(b) {
   const burst = { ...b, ...screen(b,inside), shape:b.shape.slice(), age:0 };
   pops.push(burst);
   held = null;
-  burst.finishing = !tab && !inside && record.status === 'active' && balls.length === 1;
+  burst.finishing = tab === 'bubble' && !inside && record.status === 'active' && balls.length === 1;
   change(record, 'done');
 }
 
@@ -2155,8 +2231,9 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
-if (!checkGeneration()) sync();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+sync();
+checkGeneration();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {

@@ -1144,10 +1144,10 @@ function renderGroup(title, status, tasks, bottle) {
   if (bottle) group.dataset.bottleId = bottle.id;
   const titleBar = document.createElement('div');
   titleBar.className = 'sep';
-  const toggle = document.createElement(selecting ? 'div' : 'button');
-  if (!selecting) toggle.type = 'button';
-  toggle.className = 'section-toggle';
+  const toggle = document.createElement(bottle ? (selecting ? 'div' : 'button') : 'h2');
   if (bottle) {
+    if (!selecting) toggle.type = 'button';
+    toggle.className = 'section-toggle';
     const label = document.createElement('span');
     label.className = 'bottle-list-name';
     label.textContent = title;
@@ -1169,14 +1169,14 @@ function renderGroup(title, status, tasks, bottle) {
   rows.className = 'section';
   rows.id = key;
   function setExpanded() {
-    const expanded = status === 'active' || !collapsed.has(key);
+    const expanded = !collapsed.has(key);
     toggle.setAttribute('aria-expanded', expanded);
     rows.hidden = !expanded;
   }
-  if (!selecting) {
+  if (bottle && !selecting) {
     toggle.setAttribute('aria-controls', key);
     toggle.onclick = () => {
-      if (bottle && !$('bottle-modal').hidden) return;
+      if (!$('bottle-modal').hidden) return;
       if (collapsed.has(key)) collapsed.delete(key);
       else collapsed.add(key);
       setExpanded();
@@ -1215,7 +1215,7 @@ function renderGroup(title, status, tasks, bottle) {
     reset.setAttribute('aria-label', 'Restore all completed tasks');
     reset.innerHTML = resetIcon;
     reset.onclick = resetCompleted;
-    titleBar.append(trash, reset);
+    titleBar.append(reset, trash);
   }
   for (const [index, task] of tasks.entries()) {
     rows.append(makeTaskRow(task, index, tasks.length));

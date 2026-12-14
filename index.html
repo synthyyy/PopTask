@@ -14,7 +14,7 @@
 .list-settings input{justify-self:start;min-height:36px;min-width:min(88px,100%);max-width:100%;padding:4px 8px;border:1px solid #dce2ec;border-radius:8px;background:white;color:#34465f;font:16px system-ui;text-align:center}
 .auto-heading{width:44px;text-align:center;margin-left:auto;color:#8796a8}
 #donehead::after{order:1}
-#reset-completed{order:3;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:2;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
+#reset-completed{order:2;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:3;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
 .celebration-message{top:50%;transform:translateY(-50%)}
 
 .bottle-deck{--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:20px;position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
@@ -41,6 +41,7 @@
 .editor-slot{position:relative;touch-action:pan-y}
 .editor-slot .bottle-task{position:relative}
 .editor-slot.sorting{z-index:1}
+.editor-slot.sorting>.trash{display:none}
 .bottle-form{width:min(360px,calc(100% - 32px));max-height:calc(var(--view-height,100dvh) - 28px);overflow:auto;overscroll-behavior:contain;padding:20px;border-radius:22px;text-align:left;color:#34465f;font-size:16px}
 .bottle-form header{display:flex;align-items:center;justify-content:space-between;margin:-6px -8px 10px 0}
 .bottle-form h2{margin:0;font-size:22px}
@@ -110,7 +111,7 @@
 .bottle-list-name{flex:1;min-width:0;text-align:left}
 .section-toggle svg{flex:none;width:17px;height:24px;stroke:currentColor;stroke-width:7;stroke-linejoin:round}
 #bottles-heading{margin:8px 0 0;color:#34465f}
-#bottles-heading h2{font-size:16px;font-weight:600;margin:0}
+#bottles-heading h2,.list-group[data-status="done"] h2{font-size:16px;font-weight:600;margin:0;color:#34465f}
 #list-add-bottle{order:1;width:44px;height:44px;flex:none;padding:0;font-size:23px}
 #list,#list-groups,.task-entry,.task{min-width:0}
 .task .check,.task .sw,.task .handle,.bottle-list-count,.bottle-list-chevron{flex-shrink:0}
@@ -269,7 +270,7 @@ input{font-family:inherit;font-weight:500}
   </div>
 </div>
 <div class="bottle-delete-options" id="bottle-delete-actions" hidden>
-  <button id="delete-bottle-return" type="button"><span aria-hidden="true">↗</span> Move to Bubble</button>
+  <button id="delete-bottle-return" type="button"><span aria-hidden="true">↗</span> Keep Tasks</button>
   <button id="delete-bottle-contents" type="button">Delete All</button>
 </div>
 </form></div>

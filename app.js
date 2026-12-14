@@ -167,12 +167,8 @@ function resetCompleted() {
 
 function change(record, status, bottleId = selectedBottle) {
   save();
-  const finishing = record.status === 'active' && status === 'done' &&
-    !records.some(task => task !== record && task.status === 'active');
   assignLocation(record, status, bottleId);
   sync();
-  if (finishing && tab) celebrations.play();
-  return finishing;
 }
 
 function remove(record) {
@@ -842,7 +838,6 @@ function applyBulk(action, value) {
   });
   closeBulkMenu();
   if (!tasks.length) return toggleSelection(false);
-  const completedActive = action === 'complete' && tasks.some(task => task.status === 'active');
   save();
   if (action === 'repeat') {
     for (const task of tasks) task.auto = value;
@@ -857,7 +852,6 @@ function applyBulk(action, value) {
     }
   }
   toggleSelection(false, true);
-  if (completedActive && !balls.length) celebrations.play();
 }
 
 function showBulkMenu(trigger, title, action, choices, message) {
@@ -1243,14 +1237,12 @@ function moveListTask(task, { group, before }) {
   const old = members.indexOf(task);
   if (old >= 0 && members[old + 1] === next) return;
   save();
-  const completedActive = task.status === 'active' && status === 'done';
   records.splice(records.indexOf(task), 1);
   assignLocation(task, status, bottleId);
   const last = members.filter(item => item !== task).at(-1);
   const index = next ? records.indexOf(next) : last ? records.indexOf(last) + 1 : records.length;
   records.splice(index, 0, task);
   sync();
-  if (completedActive && !balls.length) celebrations.play();
 }
 
 function scrollListDuringDrag(dt) {
@@ -1996,7 +1988,8 @@ function pop(b) {
   const burst = { ...b, ...screen(b,inside), shape:b.shape.slice(), age:0 };
   pops.push(burst);
   held = null;
-  burst.finishing = change(record, 'done');
+  burst.finishing = !tab && !inside && record.status === 'active' && balls.length === 1;
+  change(record, 'done');
 }
 
 function finishPop(b) {

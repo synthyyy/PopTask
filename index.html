@@ -94,7 +94,10 @@
 .inline-entry input::placeholder{color:#617994;opacity:1}
 .inline-entry button{width:44px;height:44px;background:transparent;font-size:22px;padding:0}
 .inline-entry input:placeholder-shown+button{display:none}
-.inline-entry:focus-within{box-shadow:inset 0 0 0 2px #a4b9d0}
+button,.inline-entry,.inline-entry input{-webkit-tap-highlight-color:transparent}
+button:focus:not(:focus-visible){outline:none}
+.inline-entry:focus-within,.inline-entry:active{background:#f5f8fb}
+.keyboard-nav .inline-entry input:focus-visible{outline:2px solid #617994;outline-offset:1px}
 .task-dragging #active:empty::before{content:"Bubble";display:block;text-align:center;line-height:50px;color:#71849a}
 .list-group.drop-target::after{content:"";position:absolute;inset:0;background:#34567c17;border-radius:inherit;box-shadow:inset 0 0 0 1px #617da44d;pointer-events:none;z-index:1}
 .list-group .insert-before::before,.list-group .insert-after::before{content:"";position:absolute;left:10px;right:10px;height:3px;border-radius:2px;background:#587da6;z-index:2;pointer-events:none}

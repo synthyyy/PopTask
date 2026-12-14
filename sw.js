@@ -2,14 +2,14 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '60';
+const cacheName = prefix + '61';
 const shell = ['index.html', 'celebrations.js', 'calendar-history.js', 'calendar.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => {
-    return cache.addAll(shell.map(url => new Request(url, { cache: 'reload' })));
+    return cache.addAll(shell.map(url => new Request(url, { cache: 'no-store' })));
   }).then(() => self.skipWaiting()));
 });
 
@@ -33,7 +33,6 @@ self.addEventListener('fetch', event => {
   if (!resources.has(key)) return;
 
   event.respondWith((async () => {
-    const cache = await caches.open(cacheName);
-    return (await cache.match(key)) || fetch(request);
+    return (await caches.match(key, {cacheName})) || fetch(request, {cache:'no-store'});
   })());
 });

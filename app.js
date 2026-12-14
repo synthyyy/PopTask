@@ -1,6 +1,14 @@
 'use strict';const $=id=>document.getElementById(id),root=$('root'),cv=document.querySelector('canvas'),c=cv.getContext('2d'),T=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));const undoIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 3 11l6 6M3 11h11c8 0 8 9 1 9"/></svg>',gripIcon='<svg width="22" height="24" viewBox="0 0 22 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6H18M4 12H18M4 18H18"/></svg>',trashIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
 const palette=[[239,103,115],[246,157,103],[239,195,112],[182,202,135],[119,195,180],[116,174,214],[151,166,209],[177,188,205]];function color(i,n){let x=i/Math.max(1,n-1)*7,j=Math.min(6,Math.floor(x)),f=x-j;return palette[j].map((v,k)=>v+(palette[j+1][k]-v)*f)}const css=a=>'rgb('+a.map(Math.round).join(',')+')';const STORAGE_KEY = 'poptask.state.v1';
 
+// Text inputs match :focus-visible even on touch. Reserve their ring for Tab navigation.
+document.addEventListener('keydown', event => {
+  if (event.key === 'Tab') document.documentElement.classList.add('keyboard-nav');
+}, true);
+document.addEventListener('pointerdown', () => {
+  document.documentElement.classList.remove('keyboard-nav');
+}, true);
+
 for (const type of ['selectstart', 'contextmenu']) {
   document.addEventListener(type, event => {
     if (!event.target.closest('input, textarea')) event.preventDefault();
@@ -2404,7 +2412,54 @@ checkGeneration();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(error => {
-    console.error('PopTask could not prepare offline access', error);
-  });
+  const workers = navigator.serviceWorker;
+  let controller = workers.controller;
+  let pendingReload = false;
+  let reloadTimer;
+  let checking = false;
+
+  function applyUpdate() {
+    clearTimeout(reloadTimer);
+    if (!pendingReload || document.hidden) return;
+    // Wait for drafts, dialogs and storage transactions before replacing this page.
+    const busy = root.inert || resetInFlight || selecting || gesture || held || taskDrag ||
+      document.querySelector('.overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
+      $('input').value || [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
+    if (busy) {
+      reloadTimer = setTimeout(applyUpdate, 1000);
+      return;
+    }
+    pendingReload = false;
+    location.reload();
+  }
+
+  function checkController() {
+    if (workers.controller && workers.controller !== controller) {
+      // The first install claims the already current page.
+      if (controller) pendingReload = true;
+      controller = workers.controller;
+    }
+    if (pendingReload) applyUpdate();
+  }
+
+  async function checkUpdate() {
+    if (document.hidden) return;
+    checkController();
+    if (checking) return;
+    checking = true;
+    try {
+      const registration = await workers.register('./sw.js', { updateViaCache: 'none' });
+      if (registration.active && !registration.installing) await registration.update();
+    } catch (error) {
+      if (navigator.onLine) console.warn('PopTask update check failed', error);
+    } finally {
+      checking = false;
+    }
+  }
+
+  workers.addEventListener('controllerchange', checkController);
+  window.addEventListener('pageshow', checkUpdate);
+  window.addEventListener('online', checkUpdate);
+  document.addEventListener('visibilitychange', checkUpdate);
+  checkUpdate();
 }

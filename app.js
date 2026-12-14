@@ -737,7 +737,7 @@ function makeTaskRow(task, index, count) {
   handle.setAttribute('aria-label', 'Reorder');
   handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
-    if (event.target.closest('.name')) begin(event, row, slot, task, false);
+    if (!event.target.closest('.check, .handle')) begin(event, row, slot, task, false);
   };
   row.append(check, name, toggle, handle);
   slot.append(background, row);
@@ -754,8 +754,8 @@ function begin(event, row, slot, task, reorder, bottle) {
     row, slot, task, reorder, bottle, pointerY: event.clientY, scrollStart: window.scrollY,
   };
   row.style.transition = 'none';
-  if (!reorder) {
-    suppressTaskTap = null;
+  if (!reorder) suppressTaskTap = null;
+  if (!reorder && (bottle || event.target.closest('.name'))) {
     const g = gesture;
     g.longPress = setTimeout(() => {
       if (gesture !== g) return;
@@ -824,7 +824,7 @@ root.addEventListener('pointermove', event => {
   if (!g.horizontal) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
     clearTimeout(g.longPress);
-    if (-dx <= Math.abs(dy)) {
+    if (dx >= 0 || -dx <= Math.abs(dy)) {
       finish(event, true);
       return;
     }
@@ -867,8 +867,8 @@ function finish(event, cancel) {
       records.splice(index, 0, g.task);
     }
     sync();
-  } else if (!cancel && g.horizontal && -dx > Math.abs(dy) &&
-      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
+  } else if (!cancel && g.horizontal && dx < 0 && -dx > Math.abs(dy) &&
+      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width * .75)) {
     if (g.bottle) {
       g.row.style.transform = '';
       showBottleEditor(g.bottle, g.row, true);

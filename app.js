@@ -34,7 +34,8 @@ const BOTTLE_COLORS = [
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
-const COMPLETE_HOLD_MS = 90;
+const COMPLETE_HOLD_MS = 70;
+const DELETE_SWIPE_PX = 80;
 const ACTIVE_BUBBLE_SCALE = 1.14;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
@@ -82,7 +83,7 @@ function loadState() {
   } catch (error) {
     console.error('PopTask could not read saved state', error);
   }
-  const names = ['Prepare slides', 'Study English', 'Buy groceries', 'Work out', 'Reply to emails', 'Do laundry', 'Read', 'Clean up'];
+  const names = ['資料を作る', '英語を勉強する', '食材を買う', '運動する', 'メールに返信する', '洗濯する', '本を読む', '部屋を片付ける'];
   return {
     records: names.map((name, id) => ({ name, id, status: 'active', auto: [1, 3, 6].includes(id) })),
     uid: names.length,
@@ -280,9 +281,9 @@ function buildDeckButton(bottleId) {
   item.type = 'button';
   item.className = 'bottle-item';
   item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
-    '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.5"/>' +
+    '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
     '<g class="mini-notes"></g>' +
-    '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="2.5"/></svg>';
+    '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   const badge = document.createElement('span');
   badge.className = 'bottle-badge';
   item.append(badge);
@@ -368,17 +369,17 @@ function addSwatches(type) {
 addSwatches('bottle');
 addSwatches('task');
 
-function showBottleEditor(bottle, trigger) {
+function showBottleEditor(bottle, trigger, deleting = false) {
   editingBottle = bottle?.id ?? null;
   bottleDeleteButton.hidden = !bottle;
-  showBottleDeleteChoices(false);
+  showBottleDeleteChoices(deleting);
   bottleEditorTrigger = trigger;
   $('bottle-name').value = bottle?.name ?? '';
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
   $('bottle-modal').hidden = false;
-  bottleNameInput.focus();
+  (deleting ? $('cancel-bottle') : bottleNameInput).focus();
 }
 
 function closeBottleEditor() {
@@ -609,41 +610,13 @@ function renderList() {
   if (done.length) renderGroup('Completed', 'done', done);
 }
 
-function bindBottleLongPress(button, bottle) {
-  let press;
-  let suppressClick = false;
-  function cancelPress() {
-    clearTimeout(press?.timer);
-    press = null;
-  }
-  button.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    cancelPress();
-    suppressClick = false;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    press.timer = setTimeout(() => {
-      cancelPress();
-      suppressClick = true;
-      showBottleEditor(bottle, button);
-    }, LIST_LONG_PRESS_MS);
-  });
-  button.addEventListener('pointermove', event => {
-    if (press?.id === event.pointerId &&
-        Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 8) {
-      cancelPress();
-    }
-  });
-  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-    button.addEventListener(type, event => {
-      if (press?.id === event.pointerId) cancelPress();
-    });
-  }
-  button.addEventListener('click', event => {
-    if (!suppressClick || event.detail === 0) return;
-    suppressClick = false;
-    event.stopImmediatePropagation();
-  }, true);
-  button.setAttribute('aria-description', 'Long press to edit');
+function bindBottleGestures(button, bottle) {
+  const background = document.createElement('div');
+  background.className = 'trash';
+  background.innerHTML = trashIcon;
+  button.before(background);
+  button.onpointerdown = event => begin(event, button, null, null, false, bottle);
+  button.setAttribute('aria-description', 'Long press to edit or swipe left to delete');
 }
 
 function renderGroup(title, status, tasks, bottle) {
@@ -682,6 +655,7 @@ function renderGroup(title, status, tasks, bottle) {
   }
   toggle.setAttribute('aria-controls', key);
   toggle.onclick = () => {
+    if (bottle && !$('bottle-modal').hidden) return;
     if (collapsed.has(key)) collapsed.delete(key);
     else collapsed.add(key);
     setExpanded();
@@ -689,7 +663,7 @@ function renderGroup(title, status, tasks, bottle) {
   };
   setExpanded();
   titleBar.append(toggle);
-  if (bottle) bindBottleLongPress(toggle, bottle);
+  if (bottle) bindBottleGestures(toggle, bottle);
   if (status === 'done') {
     const trash = document.createElement('button');
     trash.type = 'button';
@@ -771,13 +745,13 @@ function makeTaskRow(task, index, count) {
 }
 
 
-function begin(event, row, slot, task, reorder) {
+function begin(event, row, slot, task, reorder, bottle) {
   if (gesture || !event.isPrimary || event.button !== 0) return;
   if (reorder) event.preventDefault();
   event.stopPropagation();
   gesture = {
     id: event.pointerId, x: event.clientX, y: event.clientY,
-    row, slot, task, reorder, pointerY: event.clientY, scrollStart: window.scrollY,
+    row, slot, task, reorder, bottle, pointerY: event.clientY, scrollStart: window.scrollY,
   };
   row.style.transition = 'none';
   if (!reorder) {
@@ -786,6 +760,10 @@ function begin(event, row, slot, task, reorder) {
     g.longPress = setTimeout(() => {
       if (gesture !== g) return;
       gesture = null;
+      if (bottle) {
+        showBottleEditor(bottle, row);
+        return;
+      }
       suppressTaskTap = task.id;
       showTaskEditor(task, row.querySelector('.name'));
     }, LIST_LONG_PRESS_MS);
@@ -889,8 +867,13 @@ function finish(event, cancel) {
       records.splice(index, 0, g.task);
     }
     sync();
-  } else if (!cancel && g.horizontal && dx <= -60 && -dx > Math.abs(dy)) {
-    remove(g.task);
+  } else if (!cancel && g.horizontal && dx <= -DELETE_SWIPE_PX && -dx > Math.abs(dy)) {
+    if (g.bottle) {
+      g.row.style.transform = '';
+      showBottleEditor(g.bottle, g.row, true);
+    } else {
+      remove(g.task);
+    }
   } else {
     g.row.style.transition = 'transform .18s';
     g.row.style.transform = 'translateX(0)';

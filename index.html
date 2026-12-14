@@ -19,8 +19,15 @@
 .bottle-scroll{flex:1;min-width:0;max-width:calc(4 * var(--bottle-item-width) + 3 * var(--bottle-gap) + 4px);margin-left:auto;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll::-webkit-scrollbar{display:none}
 .bottle-scroll.dragging{scroll-snap-type:none}
+.sort-neighbor{transition:transform .18s ease-out}
+.sorting{position:relative;z-index:5}
+.bottle-item.sorting{transform:translateY(-5px) scale(1.08);filter:drop-shadow(0 3px 3px #34465f30)}
+.bottle-row{display:flex;align-items:center;width:100%;position:relative;background:#f7f8fb}
+.bottle-row .handle{flex:none;margin:0 10px 0 4px}
+.list-group.sorting{background:#f7f8fb;box-shadow:0 5px 16px #34465f33;border-radius:8px}
+@media(prefers-reduced-motion:reduce){.sort-neighbor{transition:none}}
 .bottle-track{display:flex;gap:var(--bottle-gap);width:max-content;margin-left:auto;padding:11px 2px 3px}
-.bottle-item{position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
+.bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-item svg{transition:transform .2s ease-out;transform-origin:center bottom;display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target svg{transform:scale(1.12)}
 #add-bottle{pointer-events:auto;width:34px;height:38px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
@@ -40,6 +47,16 @@
 .bottle-form input:focus-visible{outline:2px solid #adb8c5;outline-offset:4px}
 .swatch-check{visibility:hidden;width:7px;height:12px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);pointer-events:none}
 .bottle-colors input:checked+.swatch-check{visibility:visible}
+.bottle-tasks-heading{display:flex;align-items:center;justify-content:space-between;margin-top:-10px}
+.bottle-tasks-heading h3{font:inherit;color:#667389;margin:0}
+#add-bottle-task{width:44px;height:44px;padding:0;margin-right:-6px;background:transparent;font-size:23px}
+#bottle-task-list{max-height:clamp(88px,calc(100dvh - 408px),320px);overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;margin-bottom:16px}
+.bottle-task{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 0;background:white}
+.bottle-task .name{font-size:16px;white-space:normal;line-height:1.35;padding:6px 0}
+.bottle-task .handle{flex:none;height:44px}
+.bottle-task .check{flex:none;width:20px;height:20px}
+.bottle-task.sorting{border-radius:10px;background:#f7f8fb;box-shadow:0 3px 10px #34465f24}
+#bottle-modal[inert]{visibility:hidden}
 .bottle-actions{display:flex;justify-content:flex-end}
 .bottle-actions button,.bottle-delete-options button{min-height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:17px;font-weight:500}
 .bottle-actions .primary{width:40%}
@@ -98,6 +115,13 @@ input{font-family:inherit;font-weight:500}
   <label for="bottle-name">Name</label>
   <input id="bottle-name" placeholder="Bottle">
   <fieldset><legend>Color</legend><div id="bottle-colors" class="bottle-colors"></div></fieldset>
+  <section id="bottle-tasks" aria-labelledby="bottle-tasks-title" hidden>
+    <div class="bottle-tasks-heading">
+      <h3 id="bottle-tasks-title">Tasks</h3>
+      <button id="add-bottle-task" type="button" aria-label="Add a task">+</button>
+    </div>
+    <div id="bottle-task-list"></div>
+  </section>
   <div class="bottle-actions">
     <button id="delete-bottle" class="editor-trash" type="button" aria-label="Delete bottle" hidden></button>
     <button class="primary" type="submit">Save</button>

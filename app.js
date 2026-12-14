@@ -244,11 +244,12 @@ function bindBottleTooltip(item, bottleId) {
   function endPress(event) {
     if (press?.id !== event.pointerId) return;
     clearTimeout(press.timer);
+    clearTimeout(press.sortTimer);
     press = null;
-    if (suppressClick) bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
+    if (suppressClick && !gesture?.bottleSort) bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
   }
   item.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || inside || held) return;
+    if (!event.isPrimary || event.button !== 0 || inside || held || gesture) return;
     hideBottleTooltip();
     suppressClick = false;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -257,7 +258,13 @@ function bindBottleTooltip(item, bottleId) {
       suppressClick = true;
       const label = bottles.find(entry => entry.id === bottleId)?.name;
       if (label) showBottleTooltip(item, label);
-    }, LIST_LONG_PRESS_MS);
+    }, 300);
+    press.sortTimer = setTimeout(() => {
+      if (!item.isConnected || inside || tab || held || gesture || deckGesture?.drag) return;
+      suppressClick = true;
+      startBottleSort(event, bottleId, true);
+      press = null;
+    }, 500);
   });
   item.addEventListener('pointermove', event => {
     if (press?.id === event.pointerId &&
@@ -390,10 +397,116 @@ function showBottleEditor(bottle, trigger, deleting = false) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
   $('bottle-modal').hidden = false;
-  (deleting ? $('cancel-bottle') : bottleNameInput).focus();
+  $('bottle-tasks').hidden = !bottle || tab;
+  if (!$('bottle-tasks').hidden) renderBottleTasks(0);
+  bottleForm.scrollTop = 0;
+  (bottle ? $('cancel-bottle') : bottleNameInput).focus({ preventScroll: true });
+}
+
+const bottleTaskList = $('bottle-task-list');
+let taskDrag = null;
+
+function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
+  const tasks = bottleTasks(editingBottle);
+  bottleTaskList.replaceChildren();
+  tasks.forEach((task, index) => {
+    const row = document.createElement('div');
+    row.className = 'bottle-task';
+    row.dataset.id = task.id;
+    const dot = document.createElement('span');
+    dot.className = 'check';
+    dot.style.borderColor = css(taskColor(task, index, tasks.length));
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'name';
+    name.textContent = task.name;
+    name.onclick = () => showTaskEditor(task, name);
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'handle';
+    handle.innerHTML = gripIcon;
+    handle.setAttribute('aria-label', 'Reorder ' + task.name);
+    handle.onpointerdown = event => {
+      if (taskDrag || !event.isPrimary || event.button !== 0) return;
+      event.preventDefault();
+      bottleTaskList.setPointerCapture(event.pointerId);
+      const offset = event.clientY - row.getBoundingClientRect().top;
+      taskDrag = { id: event.pointerId, row, index, tasks, offset, y: event.clientY };
+      row.classList.add('sorting');
+    };
+    row.append(dot, name, handle);
+    bottleTaskList.append(row);
+  });
+  bottleTaskList.scrollTop = scrollTop;
+}
+
+$('add-bottle-task').onclick = event => showTaskEditor(null, event.currentTarget);
+
+function positionBottleTask() {
+  const g = taskDrag;
+  const row = g.row;
+  row.style.transform = '';
+  const top = g.y - g.offset;
+  const siblings = [...bottleTaskList.children].filter(item => item !== row);
+  // Compare against each neighbor's midpoint with the dragged row removed.
+  let y = bottleTaskList.getBoundingClientRect().top - bottleTaskList.scrollTop;
+  const before = siblings.find(item => {
+    const height = item.offsetHeight;
+    y += height;
+    return top < y - height / 2;
+  });
+  if (row.nextElementSibling !== (before ?? null)) bottleTaskList.insertBefore(row, before ?? null);
+  const bounds = bottleTaskList.getBoundingClientRect();
+  const min = bounds.top - bottleTaskList.scrollTop;
+  const target = clamp(top, min, min + bottleTaskList.scrollHeight - row.offsetHeight);
+  row.style.transform = 'translateY(' + (target - row.getBoundingClientRect().top) + 'px)';
+}
+
+function scrollBottleTasks() {
+  const g = taskDrag;
+  const box = bottleTaskList.getBoundingClientRect();
+  const edge = Math.min(40, box.height / 3);
+  const speed = g.y < box.top + edge ? g.y - box.top - edge : Math.max(0, g.y - box.bottom + edge);
+  const previous = bottleTaskList.scrollTop;
+  if (speed) bottleTaskList.scrollTop += clamp(speed / 4, -10, 10);
+  if (previous !== bottleTaskList.scrollTop) positionBottleTask();
+  g.frame = requestAnimationFrame(scrollBottleTasks);
+}
+
+bottleTaskList.onpointermove = event => {
+  if (taskDrag?.id !== event.pointerId) return;
+  taskDrag.y = event.clientY;
+  positionBottleTask();
+  if (!taskDrag.frame) taskDrag.frame = requestAnimationFrame(scrollBottleTasks);
+};
+
+function endBottleTaskDrag(commit) {
+  const g = taskDrag;
+  if (!g) return;
+  taskDrag = null;
+  cancelAnimationFrame(g.frame);
+  const to = [...bottleTaskList.children].indexOf(g.row);
+  if (commit && to !== g.index) {
+    save();
+    const [task] = g.tasks.splice(g.index, 1);
+    g.tasks.splice(to, 0, task);
+    let index = 0;
+    // Only replace this bottle's slots, preserving the global order of other tasks.
+    records = records.map(record => record.status === 'jar' && record.bottleId === editingBottle
+      ? g.tasks[index++] : record);
+    sync();
+  }
+  renderBottleTasks();
+}
+
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  bottleTaskList.addEventListener(type, event => {
+    if (taskDrag?.id === event.pointerId && event.target === bottleTaskList) endBottleTaskDrag(type === 'pointerup');
+  });
 }
 
 function closeBottleEditor() {
+  endBottleTaskDrag(false);
   $('bottle-modal').hidden = true;
   if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus();
   else if (tab) {
@@ -479,7 +592,13 @@ function taskColor(task, index, count) {
 }
 
 function showTaskEditor(task, source) {
-  editingTask = { task, source };
+  if (taskDrag) return;
+  const inBottle = !$('bottle-modal').hidden;
+  if (inBottle) $('bottle-modal').inert = true;
+  $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
+  deleteTaskEdit.hidden = !task;
+  editingTask = { task, source, inBottle };
+  task ??= { name: '' };
   taskName.value = task.name;
   for (const radio of taskColors) radio.checked = radio.value === task.color;
   taskEdit.hidden = false;
@@ -490,6 +609,13 @@ function closeTaskEditor() {
   taskEdit.hidden = true;
   const editing = editingTask;
   editingTask = null;
+  if (editing?.inBottle) {
+    $('bottle-modal').inert = false;
+    renderBottleTasks(editing.added ? 0 : bottleTaskList.scrollTop);
+    const button = bottleTaskList.querySelector('[data-id="' + editing.task?.id + '"] .name');
+    (button ?? $('add-bottle-task')).focus({ preventScroll: true });
+    return;
+  }
   if (editing?.source.isConnected) editing.source.focus();
   else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus();
 }
@@ -498,7 +624,7 @@ $('cancel-task-edit').onclick = closeTaskEditor;
 const deleteTaskEdit = $('delete-task-edit');
 deleteTaskEdit.innerHTML = trashIcon;
 deleteTaskEdit.onclick = () => {
-  if (!editingTask) return;
+  if (!editingTask?.task) return;
   remove(editingTask.task);
   closeTaskEditor();
 };
@@ -514,7 +640,15 @@ $('task-edit-form').onsubmit = event => {
     return;
   }
   const selectedColor = taskColors.value || undefined;
-  if (editingTask.task.name !== name || editingTask.task.color !== selectedColor) {
+  if (!editingTask.task) {
+    save();
+    const task = { id: uid++, name, auto: false, color: selectedColor };
+    assignLocation(task, 'jar', editingBottle);
+    records.unshift(task);
+    editingTask.task = task;
+    editingTask.added = true;
+    sync();
+  } else if (editingTask.task.name !== name || editingTask.task.color !== selectedColor) {
     save();
     Object.assign(editingTask.task, { name, color: selectedColor });
     sync();
@@ -623,12 +757,12 @@ function renderList() {
   if (done.length) renderGroup('Completed', 'done', done);
 }
 
-function bindBottleGestures(button, bottle) {
+function bindBottleGestures(button, bottle, bar) {
   const background = document.createElement('div');
   background.className = 'trash';
   background.innerHTML = trashIcon;
-  button.before(background);
-  button.onpointerdown = event => begin(event, button, null, null, false, bottle);
+  bar.before(background);
+  button.onpointerdown = event => begin(event, bar, null, null, false, bottle);
   button.setAttribute('aria-description', 'Long press to edit or swipe left to delete');
 }
 
@@ -675,8 +809,23 @@ function renderGroup(title, status, tasks, bottle) {
     persist();
   };
   setExpanded();
-  titleBar.append(toggle);
-  if (bottle) bindBottleGestures(toggle, bottle);
+  if (bottle) {
+    const bar = document.createElement('div');
+    bar.className = 'bottle-row';
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'handle';
+    handle.innerHTML = gripIcon;
+    handle.setAttribute('aria-label', 'Reorder bottle: ' + title);
+    handle.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0 || gesture) return;
+      event.preventDefault();
+      startBottleSort(event, bottle.id, false);
+    };
+    bar.append(toggle, handle);
+    titleBar.append(bar);
+    bindBottleGestures(toggle, bottle, bar);
+  } else titleBar.append(toggle);
   if (status === 'done') {
     const trash = document.createElement('button');
     trash.type = 'button';
@@ -758,6 +907,82 @@ function makeTaskRow(task, index, count) {
 }
 
 
+// Keep the model and live miniature nodes intact until release.
+function startBottleSort(event, id, deck) {
+  const from = bottles.findIndex(bottle => bottle.id === id);
+  if (from < 0) return;
+  const nodes = deck ? [...bottleTrack.children]
+    : [...$('list-groups').querySelectorAll('[data-bottle-id]')];
+  const boxes = nodes.map(node => node.getBoundingClientRect());
+  const centers = nodes.map((node, i) => {
+    if (deck) return boxes[i].left + boxes[i].width / 2;
+    const header = node.querySelector('.sep').getBoundingClientRect();
+    return header.top + header.height / 2;
+  });
+  const start = deck ? event.clientX : event.clientY;
+  gesture = {
+    id: event.pointerId, bottleSort: true, deck, nodes, boxes, centers, from, to: from,
+    start, pointer: start, scrollStart: deck ? bottleScroll.scrollLeft : window.scrollY,
+  };
+  if (deck) {
+    deckGesture = null;
+    bottleScroll.classList.add('dragging');
+    if (!bottleTooltip.hidden) positionBottleTooltip(nodes[from], 17);
+  }
+  root.setPointerCapture(event.pointerId);
+  nodes[from].classList.add('sorting');
+  for (const node of nodes) if (node !== nodes[from]) node.classList.add('sort-neighbor');
+}
+
+function previewBottleSort(g) {
+  const { deck, boxes, nodes, centers, from } = g;
+  const scroll = deck ? bottleScroll.scrollLeft : window.scrollY;
+  const delta = g.pointer - g.start + scroll - g.scrollStart;
+  if (!g.moved && Math.abs(delta) < 5) return;
+  g.moved = true;
+  if (deck && !bottleTooltip.hidden) hideBottleTooltip();
+  const axis = deck ? 'X' : 'Y';
+  const min = deck ? boxes[0].left - boxes[from].left : boxes[0].top - boxes[from].top;
+  const max = deck ? boxes.at(-1).right - boxes[from].right : boxes.at(-1).bottom - boxes[from].bottom;
+  nodes[from].style.transform = 'translate' + axis + '(' + clamp(delta, min, max) + 'px)' +
+    (deck ? ' translateY(-5px) scale(1.08)' : '');
+  // Use the original slots, never the animated neighbors, for hit testing.
+  const position = centers[from] + delta;
+  let to = from;
+  while (to > 0 && position < (centers[to] + centers[to - 1]) / 2) to--;
+  while (to < nodes.length - 1 && position > (centers[to] + centers[to + 1]) / 2) to++;
+  if (to === g.to) return;
+  g.to = to;
+  const step = deck ? centers[1] - centers[0] : boxes[from].height + boxes[1].top - boxes[0].bottom;
+  nodes.forEach((node, i) => {
+    if (i === from) return;
+    const shift = i >= to && i < from ? step : i <= to && i > from ? -step : 0;
+    node.style.transform = shift ? 'translate' + axis + '(' + shift + 'px)' : '';
+  });
+}
+
+function finishBottleSort(g, cancel) {
+  for (const node of g.nodes) {
+    node.classList.remove('sorting', 'sort-neighbor');
+    node.style.transform = '';
+  }
+  if (!cancel && g.from !== g.to) {
+    save();
+    const [bottle] = bottles.splice(g.from, 1);
+    bottles.splice(g.to, 0, bottle);
+    renderDeck();
+    renderList();
+    $('undo').disabled = false;
+    persist();
+  }
+  if (g.deck) {
+    deckClickAfter = performance.now() + 250;
+    bottleScroll.classList.remove('dragging');
+    if (g.moved || cancel) hideBottleTooltip();
+    else bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
+  }
+}
+
 function begin(event, row, slot, task, reorder, bottle) {
   if (gesture || !event.isPrimary || event.button !== 0) return;
   if (reorder) event.preventDefault();
@@ -774,7 +999,7 @@ function begin(event, row, slot, task, reorder, bottle) {
       if (gesture !== g) return;
       gesture = null;
       if (bottle) {
-        showBottleEditor(bottle, row);
+        showBottleEditor(bottle, row.querySelector('.section-toggle'));
         return;
       }
       suppressTaskTap = task.id;
@@ -812,21 +1037,35 @@ function updateListDrag() {
 }
 
 function scrollListDuringDrag(dt) {
-  if (!gesture?.reorder) return;
-  const y = gesture.pointerY;
+  if (!gesture?.reorder && !gesture?.bottleSort) return;
+  if (gesture.deck) {
+    if (gesture.moved) {
+      scrollDeckAtEdge(gesture.pointer, bottleScroll.getBoundingClientRect(), dt);
+      previewBottleSort(gesture);
+    }
+    return;
+  }
+  if (gesture.bottleSort && !gesture.moved) return;
+  const y = gesture.bottleSort ? gesture.pointer : gesture.pointerY;
   const bottom = document.querySelector('.footer').getBoundingClientRect().top;
   const edge = 60;
   const speed = y < edge ? -clamp((edge - y) / edge, 0, 1)
     : y > bottom - edge ? clamp((y - bottom + edge) / edge, 0, 1) : 0;
   if (speed) {
     window.scrollBy(0, speed * 12 * dt);
-    updateListDrag();
+    if (gesture.bottleSort) previewBottleSort(gesture);
+    else updateListDrag();
   }
 }
 
 root.addEventListener('pointermove', event => {
   const g = gesture;
   if (!g || g.id !== event.pointerId) return;
+  if (g.bottleSort) {
+    g.pointer = g.deck ? event.clientX : event.clientY;
+    previewBottleSort(g);
+    return;
+  }
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {
@@ -851,6 +1090,14 @@ function finish(event, cancel) {
   const g = gesture;
   if (!g || g.id !== event.pointerId) return;
   gesture = null;
+  if (g.bottleSort) {
+    if (!cancel) {
+      g.pointer = g.deck ? event.clientX : event.clientY;
+      previewBottleSort(g);
+    }
+    finishBottleSort(g, cancel);
+    return;
+  }
   clearTimeout(g.longPress);
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
@@ -884,7 +1131,7 @@ function finish(event, cancel) {
       -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
       g.row.style.transform = '';
-      showBottleEditor(g.bottle, g.row, true);
+      showBottleEditor(g.bottle, g.row.querySelector('.section-toggle'), true);
     } else {
       remove(g.task);
     }
@@ -941,7 +1188,7 @@ $('listtab').onclick = () => switchTab(true);
 $('back').onclick = () => open(false);
 $('undo').innerHTML = undoIcon;
 $('undo').onclick = () => {
-  if (!history.length) return;
+  if (gesture || !history.length) return;
   ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
@@ -1382,24 +1629,35 @@ bottleScroll.addEventListener('scroll', () => {
 let deckClickAfter = 0;
 let deckGesture = null;
 bottleScroll.addEventListener('pointerdown', event => {
-  if (event.pointerType !== 'mouse' || event.button !== 0) return;
-  deckGesture = { id: event.pointerId, x: event.clientX, offset: bottleScroll.scrollLeft };
+  if (gesture || held || !event.isPrimary || event.button !== 0) return;
+  if (event.pointerType !== 'mouse' && !event.target.closest('.bottle-item')) return;
+  deckGesture = { id: event.pointerId, x: event.clientX, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
 });
 bottleScroll.addEventListener('pointermove', event => {
   const g = deckGesture;
   if (!g || g.id !== event.pointerId || !(event.buttons & 1)) return;
   const distance = event.clientX - g.x;
-  if (!g.drag && Math.abs(distance) < 5) return;
+  if (!g.drag && Math.abs(distance) < 8) return;
   if (!g.drag) {
     g.drag = true;
     bottleScroll.setPointerCapture(event.pointerId);
     bottleScroll.classList.add('dragging');
   }
+  const elapsed = event.timeStamp - g.time;
+  if (elapsed > 0) g.velocity = (g.lastX - event.clientX) / elapsed;
+  g.lastX = event.clientX;
+  g.time = event.timeStamp;
   bottleScroll.scrollLeft = g.offset - distance;
 });
 function endDeckGesture(event) {
-  if (deckGesture?.id !== event.pointerId) return;
-  if (deckGesture.drag) {
+  const g = deckGesture;
+  if (g?.id !== event.pointerId) return;
+  if (event.type === 'lostpointercapture' && event.target !== bottleScroll) return;
+  if (g.drag) {
+    if (event.type === 'pointerup' && event.pointerType !== 'mouse' && event.timeStamp - g.time < 80) {
+      const distance = clamp(g.velocity * 140, -bottleScroll.clientWidth, bottleScroll.clientWidth);
+      bottleScroll.scrollBy({ left: distance, behavior: 'smooth' });
+    }
     deckClickAfter = performance.now() + 250;
     bottleScroll.classList.remove('dragging');
   }
@@ -1432,11 +1690,15 @@ function scrollDeckDuringDrag(dt) {
     highlightBottle(null);
     return;
   }
+  scrollDeckAtEdge(clientX, bounds, dt);
+  highlightBottle(bottleAt(clientX, clientY));
+}
+
+function scrollDeckAtEdge(clientX, bounds, dt) {
   const edge = 32;
   const speed = clientX < bounds.left + edge ? -clamp((bounds.left + edge - clientX) / edge, 0, 1)
     : clientX > bounds.right - edge ? clamp((clientX - bounds.right + edge) / edge, 0, 1) : 0;
   if (speed) bottleScroll.scrollLeft += speed * 8 * dt;
-  highlightBottle(bottleAt(clientX, clientY));
 }
 
 function endCanvasDrag() {
@@ -1447,7 +1709,7 @@ function endCanvasDrag() {
 
 
 function pop(b){let r=records.find(r=>r.id===b.id);if(!r)return;pops.push({...b,...screen(b,inside),shape:b.shape.slice(),age:0});held=null;change(r,'done')}cv.onpointerdown = event => {
-  if (held || Math.abs(zoom - Number(inside)) > .08) return;
+  if (gesture || held || Math.abs(zoom - Number(inside)) > .08) return;
   const point = pos(event);
   const bubble = [...(inside ? notes : balls)].reverse().find(item => {
     const visible = screen(item, inside);

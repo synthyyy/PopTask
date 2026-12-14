@@ -2088,10 +2088,16 @@ function softenContacts(arr, rx, ry, dt, note) {
   }
 }
 
+// Slow only free movement. Each layout contains either Bubble or one bottle.
+function driftSpeed(count) {
+  return .25 + .75 / (1 + .1 * Math.max(0, count - 1));
+}
+
 function layout(arr,t,dt,note,bottleId) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
+  const driftStep = dt * driftSpeed(arr.length);
   const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const base = note
@@ -2145,8 +2151,10 @@ function layout(arr,t,dt,note,bottleId) {
       b.glide.y *= decay;
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
-    if (note) driftInBottle(b,t,dt,rx,ry,bottleId);
-    else driftBubble(b,t,dt,i,arr.length);
+    // Accumulate time so adding or removing tasks does not jump to a new phase.
+    b.driftTime = (b.driftTime ?? 0) + driftStep * 16.7;
+    if (note) driftInBottle(b,b.driftTime,driftStep,rx,ry,bottleId);
+    else driftBubble(b,b.driftTime,driftStep,i,arr.length);
   });
   softenContacts(arr,rx,ry,dt,note);
   if (note) arr.forEach(bottleOutline);

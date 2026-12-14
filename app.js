@@ -1922,34 +1922,54 @@ function drawBubbleLabel(b, p, alpha) {
   }
 }
 
+function reflection(x,y,width,height,angle,opacity) {
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(width,height);
+  const glow = c.createRadialGradient(0,0,0,0,0,1);
+  glow.addColorStop(0, 'rgba(255,255,255,'+opacity+')');
+  glow.addColorStop(.42, 'rgba(255,255,255,'+opacity*.69+')');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = glow;
+  c.fillRect(-1,-1,2,2);
+  c.restore();
+}
+
 function draw(b, note=false, alpha=1, text=true) {
   const p = screen(b,note);
   if (p.r < .3) return;
   c.save();
   path(p.x,p.y,p.r,b.shape);
   const rgb = b.col.map(Math.round).join(',');
-  const tint = c.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*1.05);
-  tint.addColorStop(0, 'rgba('+rgb+',.14)');
-  tint.addColorStop(.56, 'rgba('+rgb+',.20)');
-  tint.addColorStop(.86, 'rgba('+rgb+',.32)');
-  tint.addColorStop(1, 'rgba('+rgb+',.46)');
-  c.fillStyle = tint;
+  const {x,y,r} = p;
+  // Leave the label area clear and concentrate the task color in the film.
+  const film = c.createRadialGradient(x+.12*r,y-.04*r,0,x,y,r);
+  film.addColorStop(0, 'rgba('+rgb+',.035)');
+  film.addColorStop(.43, 'rgba('+rgb+',.085)');
+  film.addColorStop(.75, 'rgba('+rgb+',.24)');
+  film.addColorStop(.94, 'rgba('+rgb+',.41)');
+  film.addColorStop(1, 'rgba('+rgb+',.49)');
   c.globalAlpha = alpha;
+  c.fillStyle = film;
   c.fill();
-  c.strokeStyle = css(b.col);
-  c.globalAlpha = .24*alpha;
-  c.lineWidth = .9;
-  c.stroke();
   c.clip();
-  if (p.r >= 12) {
-    const x = p.x - .39*p.r, y = p.y - .52*p.r;
-    const light = c.createRadialGradient(x,y,0,x,y,.7*p.r);
-    light.addColorStop(0, 'rgba(255,255,255,.39)');
-    light.addColorStop(.52, 'rgba(255,255,255,.14)');
-    light.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = light;
-    c.globalAlpha = alpha;
+  if (r >= 12) {
+    const sheen = c.createLinearGradient(x,y-r,x,y+r);
+    sheen.addColorStop(0, 'rgba(255,221,166,.38)');
+    sheen.addColorStop(.44, 'rgba(255,255,255,.05)');
+    sheen.addColorStop(1, 'rgba(214,131,205,.26)');
+    c.fillStyle = sheen;
     c.fill();
+    // Soft reflections in local bubble coordinates, clipped to the live outline.
+    c.save();
+    c.translate(x,y);
+    c.scale(r,r);
+    reflection(.12,.02,.68,.63,0,.57);
+    reflection(.48,-.61,.33,.135,.64,.91);
+    reflection(.68,-.37,.09,.045,1.05,.77);
+    reflection(-.44,.69,.47,.105,.56,.63);
+    c.restore();
   }
   if (text) {
     drawBubbleLabel(b,p,alpha);

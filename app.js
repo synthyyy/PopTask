@@ -275,18 +275,14 @@ function bindBottleTooltip(item, bottleId) {
 }
 
 // Keep the gradient local to each SVG so hidden views do not affect other bottles.
-function glassSVG(key, seed) {
+function miniatureGradient(key) {
   return `<defs><radialGradient id="glass-${key}">
     <stop stop-color="white" stop-opacity=".88"/>
     <stop offset="1" stop-color="white" stop-opacity="0"/>
-  </radialGradient></defs>
-  <g class="glass-light" stroke="none" fill="url(#glass-${key})" style="animation-delay:-${seed%9}s">
-    <ellipse cx="79" cy="47" rx="10" ry="20"/>
-    <ellipse cx="19" cy="70" rx="7" ry="19" opacity=".72"/>
-  </g>`;
+  </radialGradient></defs>`;
 }
 
-function bottleListIcon(color, id) {
+function bottleListIcon(color) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 100 100');
   icon.setAttribute('preserveAspectRatio', 'none');
@@ -294,7 +290,6 @@ function bottleListIcon(color, id) {
   icon.style.color = color;
   icon.innerHTML = '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".15"/>' +
     '<rect x="23" y="5" width="54" height="11" rx="4" fill="currentColor"/>';
-  icon.insertAdjacentHTML('beforeend', glassSVG(id == null ? 'count' : 'icon-'+id, id ?? 0));
   return icon;
 }
 
@@ -304,7 +299,7 @@ function buildDeckButton(bottleId) {
   item.className = 'bottle-item';
   item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
     '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
-    '<g class="mini-notes"></g>' + glassSVG('deck-'+bottleId, bottleId) +
+    '<g class="mini-notes"></g>' + miniatureGradient('deck-'+bottleId) +
     '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   const badge = document.createElement('span');
   badge.className = 'bottle-badge';
@@ -942,8 +937,8 @@ function reconcileBubbles(previous, tasks, note) {
   return tasks.map((task, index) => {
     const bubble = byId.get(task.id) ?? {
       id: task.id, name: task.name,
-      x: note ? 50 + Math.random() * 10 : w * (.25 + Math.random() * .5),
-      y: note ? 60 + Math.random() * 10 : h * (.2 + Math.random() * .6),
+      x: note ? (tasks.length === 1 ? 50 : 50 + 29*Math.cos(index*2.4)) : w * (.25 + Math.random() * .5),
+      y: note ? 65 + 20*Math.sin(index*2.4) : h * (.2 + Math.random() * .6),
       r: 0, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
@@ -1245,7 +1240,7 @@ function renderGroup(title, status, tasks, bottle) {
     const chevron = document.createElement('span');
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    toggle.append(bottleListIcon(bottle.color, bottle.id), label, count);
+    toggle.append(bottleListIcon(bottle.color), label, count);
     if (!selecting) {
       toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
       toggle.append(chevron);
@@ -2059,9 +2054,9 @@ function layout(arr,t,dt,note,bottleId) {
   const weights = arr.map((_,i)=>1-(note ? .48 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const base = note
-    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*.54/(rx*ry*Math.PI*sum)))
+    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .54 : .40)/(rx*ry*Math.PI*sum)))
     : activeBubbleBase(arr.length,sum);
-  const margin = note ? Math.max(.3,120/scale) : 1.4;
+  const margin = note ? Math.min(4,base*.21) : 1.4;
   arr.forEach((b,i)=>{
     const target = base*weights[i];
     b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
@@ -2163,14 +2158,24 @@ function layout(arr,t,dt,note,bottleId) {
   }
 }
 
-// One gently varying orbit for both scenes. Bottle coordinates are percentages.
+// Bottle positions are percentages. Spread orbit centers around the available space.
 function driftBubble(bubble, time, dt, rx, ry, note, bottleId, index, count) {
   const seed = bubble.id * 19 + (bottleId ?? 0) * 17;
-  const phase = time * (note ? .32 : .52) * (.00045 + (seed % 17) * .000035) + seed * 1.37;
+  const rate = .00045 + (seed % 17) * .000035;
+  const phase = time * (note ? .32 : .52) * rate + seed * 1.37;
   const height = h - BOTTLE_HEIGHT;
-  const centerX = note ? 50 : height < w*.6 ? w*(index+.5)/count : w/2;
-  const x = centerX + Math.sin(phase) * (16 + seed % 14) * (note ? 1 : Math.min(w,400)/100);
-  const y = (note ? 65 : height*.49) + Math.cos(phase * (1.1 + (seed % 7)*.08)) * (note ? 20 : Math.min(height,620)*.2);
+  let centerX = height < w*.6 ? w*(index+.5)/count : w/2;
+  let centerY = height*.49;
+  if (note) {
+    const angle = index * 2.4;
+    const spread = count === 1 ? 0 : Math.sqrt((index+1)/count);
+    centerX = 50 + 32*spread*Math.cos(angle);
+    centerY = 65 + 22*spread*Math.sin(angle);
+  }
+  const x = centerX + Math.sin(phase) * (16 + seed % 14) * (note ? .74 : Math.min(w,400)/100);
+  const vertical = time * rate * (.28 + (seed % 11)*.019) + seed*2.13;
+  const y = centerY + (note ? Math.cos(vertical)*15 :
+    Math.cos(phase * (1.1 + (seed % 7)*.08)) * Math.min(height,620)*.2);
   const ease = note ? .0065 : .00155;
   bubble.x += (x-bubble.x)*ease*rx*dt;
   bubble.y += (y-bubble.y)*ease*ry*dt;
@@ -2231,13 +2236,6 @@ function bottle() {
   c.fill();
   c.save();
   c.clip();
-  const {sway,shine} = lightPhase(selected.id);
-  c.save();
-  c.translate(g.x,g.y);
-  c.scale(g.sx,g.sy);
-  reflection(80+sway*3,46+shine*5,10,22,.08,.76+.1*shine);
-  reflection(17-sway*2,69-shine*4,7,19,-.06,.53-.09*shine);
-  c.restore();
   notes.forEach(bubble => {
     if (!(held?.b === bubble && held.drag)) draw(bubble, true, 1, zoom > .8);
   });

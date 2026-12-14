@@ -409,25 +409,35 @@ function addSwatches(type) {
 addSwatches('bottle');
 addSwatches('task');
 
-function showBottleEditor(bottle, trigger, deleting = false) {
+function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = false} = {}) {
+  bottleForm.classList.toggle('bubble-editor', bubbleTasks);
+  $('bottle-details').hidden = bubbleTasks;
+  bottleForm.querySelector('.primary').textContent = bubbleTasks ? 'Done' : 'Save';
   editingBottle = bottle?.id ?? null;
   bottleDeleteButton.hidden = !bottle;
   showBottleDeleteChoices(deleting);
+  if (bubbleTasks) $('bottle-title').textContent = 'Bubble';
   bottleEditorTrigger = trigger;
   $('bottle-name').value = bottle?.name ?? '';
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
-  $('bottle-tasks').hidden = !bottle || tab !== 'bubble';
+  $('bottle-tasks').hidden = !bubbleTasks && (!bottle || tab !== 'bubble');
   if (!$('bottle-tasks').hidden) renderBottleTasks(0);
-  openEditor($('bottle-modal'), bottle ? $('cancel-bottle') : bottleNameInput);
+  openEditor($('bottle-modal'), bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
 }
 
 const bottleTaskList = $('bottle-task-list');
 let taskDrag = null;
 
+function inEditorList(task) {
+  return bottleForm.classList.contains('bubble-editor')
+    ? task.status === 'active'
+    : task.status === 'jar' && task.bottleId === editingBottle;
+}
+
 function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
-  const tasks = bottleTasks(editingBottle);
+  const tasks = records.filter(inEditorList);
   bottleTaskList.replaceChildren();
   tasks.forEach((task, index) => {
     const row = document.createElement('div');
@@ -511,8 +521,8 @@ function endBottleTaskDrag(commit) {
     const [task] = g.tasks.splice(g.index, 1);
     g.tasks.splice(to, 0, task);
     let index = 0;
-    // Only replace this bottle's slots, preserving the global order of other tasks.
-    records = records.map(record => record.status === 'jar' && record.bottleId === editingBottle
+    // Preserve all slots outside the list being reordered.
+    records = records.map(record => inEditorList(record)
       ? g.tasks[index++] : record);
     sync();
   }
@@ -537,7 +547,11 @@ function closeBottleEditor() {
 
 const bottlesHeading = $('bottles-heading');
 $('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
-$('edit-bottle').onclick = event => showBottleEditor(bottles.find(b => b.id === selectedBottle), event.currentTarget);
+$('edit-bottle').onclick = event => {
+  if (held || gesture) return;
+  const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
+  showBottleEditor(bottle, event.currentTarget, {bubbleTasks: !inside});
+};
 $('cancel-bottle').onclick = closeBottleEditor;
 bottleForm.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
@@ -547,6 +561,7 @@ bottleForm.addEventListener('keydown', event => {
 bottleForm.onsubmit = event => {
   event.preventDefault();
   if (!bottleDeleteChoices.hidden) return;
+  if (bottleForm.classList.contains('bubble-editor')) return closeBottleEditor();
   const name = bottleNameInput.value.trim() || DEFAULT_BOTTLE.name;
   const color = bottleForm.elements['bottle-color'].value;
   const bottle = bottles.find(item => item.id === editingBottle);
@@ -1439,7 +1454,7 @@ function finish(event, cancel) {
       -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
       g.row.style.transform = '';
-      showBottleEditor(g.bottle, g.row.querySelector('.section-toggle'), true);
+      showBottleEditor(g.bottle, g.row.querySelector('.section-toggle'), {deleting: true});
     } else {
       remove(g.task);
     }
@@ -1471,7 +1486,7 @@ function open(value, id = selectedBottle) {
   highlightBottle(null);
   bottleScroll.classList.remove('dragging');
   $('back').hidden = !value;
-  $('edit-bottle').hidden = !value;
+  $('edit-bottle').setAttribute('aria-label', value ? 'Edit bottle' : 'Edit Bubble tasks');
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
   const input = $('input');

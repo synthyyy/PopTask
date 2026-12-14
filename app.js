@@ -412,7 +412,8 @@ addSwatches('task');
 function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = false} = {}) {
   bottleForm.classList.toggle('bubble-editor', bubbleTasks);
   $('bottle-details').hidden = bubbleTasks;
-  bottleForm.querySelector('.primary').textContent = bubbleTasks ? 'Done' : 'Save';
+  bottleForm.querySelector('.bottle-tasks-heading').hidden = bubbleTasks;
+  bottleForm.querySelector('.bottle-actions').hidden = bubbleTasks;
   editingBottle = bottle?.id ?? null;
   bottleDeleteButton.hidden = !bottle;
   showBottleDeleteChoices(deleting);
@@ -436,12 +437,63 @@ function inEditorList(task) {
     : task.status === 'jar' && task.bottleId === editingBottle;
 }
 
+function swipeableEditorRow(face, task) {
+  const slot = document.createElement('div');
+  slot.className = 'editor-slot';
+  const trash = document.createElement('div');
+  trash.className = 'trash';
+  trash.innerHTML = trashIcon;
+  trash.setAttribute('aria-hidden', 'true');
+  slot.append(trash, face);
+  let press;
+  slot.onpointerdown = event => {
+    if (taskDrag || !event.isPrimary || event.button !== 0 || event.target.closest('.handle')) return;
+    press = {id:event.pointerId, x:event.clientX, y:event.clientY};
+    face.style.transition = 'none';
+  };
+  slot.onpointermove = event => {
+    if (press?.id !== event.pointerId) return;
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    if (!press.horizontal) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      if (-dx <= Math.abs(dy)) {
+        press = null;
+        return;
+      }
+      press.horizontal = true;
+      slot.setPointerCapture(event.pointerId);
+    }
+    face.style.transform = 'translateX(' + Math.min(0, dx) + 'px)';
+  };
+  function finishSwipe(event) {
+    if (event.type === 'lostpointercapture' && event.target !== slot) return;
+    if (press?.id !== event.pointerId) return;
+    const start = press;
+    press = null;
+    if (!start.horizontal) return;
+    const distance = start.x - event.clientX;
+    if (event.type === 'pointerup' && distance >= slot.offsetWidth / 2 &&
+        distance > Math.abs(event.clientY - start.y)) {
+      remove(task);
+      renderBottleTasks();
+    } else {
+      face.style.transition = 'transform .18s';
+      face.style.transform = '';
+    }
+  }
+  slot.onpointerup = slot.onpointercancel = slot.onlostpointercapture = finishSwipe;
+  slot.onpointerleave = () => { if (!press?.horizontal) press = null; };
+  return slot;
+}
+
 function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
   const tasks = records.filter(inEditorList);
   bottleTaskList.replaceChildren();
   tasks.forEach((task, index) => {
-    const row = document.createElement('div');
-    row.className = 'bottle-task';
+    const face = document.createElement('div');
+    face.className = 'bottle-task';
+    const row = bottleForm.classList.contains('bubble-editor') ? swipeableEditorRow(face, task) : face;
     row.dataset.id = task.id;
     const dot = document.createElement('span');
     dot.className = 'check';
@@ -464,7 +516,7 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
       taskDrag = { id: event.pointerId, row, index, tasks, offset, y: event.clientY };
       row.classList.add('sorting');
     };
-    row.append(dot, name, handle);
+    face.append(dot, name, handle);
     bottleTaskList.append(row);
   });
   bottleTaskList.scrollTop = scrollTop;

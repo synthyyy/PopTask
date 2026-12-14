@@ -36,7 +36,11 @@
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target svg{transform:scale(1.12)}
 #add-bottle{pointer-events:auto;width:34px;height:38px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}
-#bottle-form.bubble-editor #bottle-task-list{max-height:clamp(96px,calc(var(--view-height,100dvh) - 218px),480px)}
+#bottle-form.bubble-editor #bottle-task-list{max-height:clamp(96px,calc(var(--view-height,100dvh) - 112px),480px);margin-bottom:0}
+.bubble-editor #bottle-task-list:empty::before{content:'All clear';display:block;padding:12px;text-align:center;color:#89aaa0}
+.editor-slot{position:relative;touch-action:pan-y}
+.editor-slot .bottle-task{position:relative}
+.editor-slot.sorting{z-index:1}
 .bottle-form{width:min(360px,calc(100% - 32px));max-height:calc(var(--view-height,100dvh) - 28px);overflow:auto;overscroll-behavior:contain;padding:20px;border-radius:22px;text-align:left;color:#34465f;font-size:16px}
 .bottle-form header{display:flex;align-items:center;justify-content:space-between;margin:-6px -8px 10px 0}
 .bottle-form h2{margin:0;font-size:22px}
@@ -60,7 +64,7 @@
 .bottle-task .name{font-size:16px;white-space:normal;line-height:1.35;padding:6px 0}
 .bottle-task .handle{flex:none;height:44px}
 .bottle-task .check{flex:none;width:20px;height:20px}
-.bottle-task.sorting{border-radius:10px;background:#f7f8fb;box-shadow:0 3px 10px #34465f24}
+.bottle-task.sorting,.editor-slot.sorting .bottle-task{border-radius:10px;background:#f7f8fb;box-shadow:0 3px 10px #34465f24}
 #bottle-modal[inert]{visibility:hidden}
 .bottle-actions{display:flex;justify-content:flex-end}
 .bottle-actions button,.bottle-delete-options button{min-height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:17px;font-weight:500}

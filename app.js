@@ -706,18 +706,13 @@ function dueLabel(day) {
   return day ? dueFormat.format(calendarHistory.date(day)) : '';
 }
 function refreshDueField() {
-  $('due-summary').textContent = dueLabel(dueDate.value);
+  $('due-summary').textContent = dueLabel(dueDate.value) || 'Due date';
+  $('remind-summary').textContent = dueDate.value ? remindDays.selectedOptions[0].text : 'Remind';
   $('clear-due').hidden = !dueDate.value;
   remindDays.disabled = !dueDate.value;
 }
 dueDate.oninput = dueDate.onchange = refreshDueField;
-$('task-due').ontoggle = event => {
-  const details = event.currentTarget;
-  if (!details.open || taskEdit.hidden) return;
-  const form = $('task-edit-form');
-  const room = details.getBoundingClientRect().top - form.getBoundingClientRect().top;
-  form.scrollTop += Math.max(0, Math.min(room, form.scrollHeight - form.clientHeight - form.scrollTop));
-};
+remindDays.onchange = refreshDueField;
 $('clear-due').onclick = () => {
   dueDate.value = '';
   remindDays.value = '7';
@@ -792,7 +787,6 @@ function showTaskEditor(task, source, day = null) {
   taskMemo.value = task?.memo ?? '';
   setRepeatSwitch(taskRepeat, task?.auto);
   $('task-due').hidden = Boolean(day);
-  $('task-due').open = false;
   dueDate.value = task?.dueDate || '';
   remindDays.value = task?.remindDays === null ? 'none' : String(task?.remindDays ?? 7);
   refreshDueField();

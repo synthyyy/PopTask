@@ -1,6 +1,6 @@
 'use strict';
 
-function createCalendar(getLive, editTask) {
+function createCalendar(getLive, editTask, wrapRow) {
   const byId = id => document.getElementById(id);
   const {key, date, totals} = calendarHistory;
   const monthFormat = new Intl.DateTimeFormat('en-US', {month:'long',year:'numeric'});
@@ -44,7 +44,7 @@ function createCalendar(getLive, editTask) {
       row.onclick = () => editTask(day, task, row);
       row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/></svg>';
       row.append(document.createTextNode(task.name));
-      list.append(row);
+      list.append(wrapRow(day, task, row));
     }
   }
 

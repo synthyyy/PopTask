@@ -437,7 +437,7 @@ function inEditorList(task) {
     : task.status === 'jar' && task.bottleId === editingBottle;
 }
 
-function swipeableEditorRow(face, task) {
+function swipeableEditorRow(face, onDelete) {
   const slot = document.createElement('div');
   slot.className = 'editor-slot';
   const trash = document.createElement('div');
@@ -472,14 +472,12 @@ function swipeableEditorRow(face, task) {
     const start = press;
     press = null;
     if (!start.horizontal) return;
+    face.style.transition = 'transform .18s';
+    face.style.transform = '';
     const distance = start.x - event.clientX;
     if (event.type === 'pointerup' && distance >= slot.offsetWidth / 2 &&
         distance > Math.abs(event.clientY - start.y)) {
-      remove(task);
-      renderBottleTasks();
-    } else {
-      face.style.transition = 'transform .18s';
-      face.style.transform = '';
+      onDelete();
     }
   }
   slot.onpointerup = slot.onpointercancel = slot.onlostpointercapture = finishSwipe;
@@ -493,7 +491,10 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
   tasks.forEach((task, index) => {
     const face = document.createElement('div');
     face.className = 'bottle-task';
-    const row = bottleForm.classList.contains('bubble-editor') ? swipeableEditorRow(face, task) : face;
+    const row = bottleForm.classList.contains('bubble-editor') ? swipeableEditorRow(face, () => {
+      remove(task);
+      renderBottleTasks();
+    }) : face;
     row.dataset.id = task.id;
     const dot = document.createElement('span');
     dot.className = 'check';
@@ -692,8 +693,9 @@ function editCalendarTask(day, item, source) {
   showTaskEditor(task, source, day);
 }
 
-async function updateArchivedTask(name, restore = false) {
-  const {day, task} = editingTask;
+async function updateArchivedTask(name, restore = false, editor = editingTask) {
+  const {day, task} = editor;
+  const surface = editor === editingTask ? taskEdit : root;
   const {id, completedAt} = task;
   const before = {id, completedAt, name:task.name, memo:task.memo};
   const snapshot = structuredClone({records, bottles, archiveUndo:{day, task:before}});
@@ -709,7 +711,7 @@ async function updateArchivedTask(name, restore = false) {
       nextRecords[index] = copy;
     }
   }
-  taskEdit.inert = true;
+  surface.inert = true;
   try {
     // Save the restored task before removing its only archived copy.
     if (!persist({records:nextRecords, history:nextHistory})) throw new Error('Storage unavailable');
@@ -717,12 +719,12 @@ async function updateArchivedTask(name, restore = false) {
     history = nextHistory;
     records = nextRecords;
     sync(false);
-    closeTaskEditor();
+    if (editor === editingTask) closeTaskEditor();
   } catch {
     persist();
     window.alert('Could not save changes. Please try again.');
   } finally {
-    taskEdit.inert = false;
+    surface.inert = false;
   }
 }
 
@@ -732,14 +734,15 @@ function showTaskEditor(task, source, day = null) {
   if (inBottle) $('bottle-modal').inert = true;
   $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
   deleteTaskEdit.hidden = !task;
-  $('restore-task-edit').hidden = !day;
+  $('restore-task-edit').hidden = !task?.archived;
   editingTask = { task, source, inBottle, day };
   $('task-colors').closest('fieldset').hidden = Boolean(day);
   if (day) $('task-edit-title').textContent = task.archived ? 'Edit History' : 'Edit Completed Task';
   taskName.value = task?.name ?? '';
   taskMemo.value = task?.memo ?? '';
   setRepeatSwitch(taskRepeat, task?.auto);
-  $('task-memo-field').hidden = $('task-repeat-field').hidden = Boolean(task?.archived);
+  $('task-memo-field').hidden = Boolean(task?.archived);
+  $('task-repeat-field').hidden = Boolean(day);
   for (const radio of taskColors) radio.checked = radio.value === task?.color;
   openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
 }
@@ -766,23 +769,23 @@ function closeTaskEditor() {
 
 $('cancel-task-edit').onclick = closeTaskEditor;
 $('restore-task-edit').onclick = () => {
-  if (!editingTask?.day) return;
-  if (editingTask.task.archived) return updateArchivedTask(null, true);
-  restoreCompleted(editingTask.task);
-  closeTaskEditor();
+  if (editingTask?.task?.archived) return updateArchivedTask(null, true);
 };
 const deleteTaskEdit = $('delete-task-edit');
 deleteTaskEdit.innerHTML = trashIcon;
-deleteTaskEdit.onclick = () => {
-  if (!editingTask?.task) return;
-  if (editingTask.day) {
-    const archived = editingTask.task.archived;
+deleteTaskEdit.onclick = () => deleteEditedTask(editingTask);
+function deleteEditedTask(editor) {
+  if (!editor?.task) return;
+  const {task, day} = editor;
+  if (day) {
+    const archived = task.archived;
+    if (!archived && !records.some(t => t.id === task.id && t.status === 'done')) return;
     if (!confirm(archived ? 'Delete this task from the selected day?' : 'Delete this task from Completed and Calendar?')) return;
-    if (archived) return updateArchivedTask(null);
+    if (archived) return updateArchivedTask(null, false, editor);
   }
-  remove(editingTask.task);
-  closeTaskEditor();
-};
+  remove(task);
+  if (editor === editingTask) closeTaskEditor();
+}
 $('task-edit-form').addEventListener('keydown', event => {
   if (event.key === 'Escape') closeTaskEditor();
 });
@@ -799,7 +802,7 @@ $('task-edit-form').onsubmit = event => {
     return updateArchivedTask(name);
   }
   const memo = taskMemo.value.trim() ? taskMemo.value : '';
-  const auto = taskRepeat.classList.contains('on');
+  const auto = editingTask.day ? Boolean(editingTask.task.auto) : taskRepeat.classList.contains('on');
   const selectedColor = editingTask.day ? editingTask.task.color : taskColors.value || undefined;
   if (!editingTask.task) {
     editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto);
@@ -848,7 +851,8 @@ function currentCycle() {
 const calendar = createCalendar(() => ({
   day: currentCycle().day,
   items: calendarHistory.entries(records),
-}), editCalendarTask);
+}), editCalendarTask, (day, task, row) =>
+  swipeableEditorRow(row, () => deleteEditedTask({day, task})));
 
 let resetInFlight = false;
 let retryAfter = 0;
@@ -907,7 +911,9 @@ function reconcileBubbles(previous, tasks, note) {
       r: 0, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
-    bubble.target = taskColor(task, index, tasks.length);
+    const rgb = taskColor(task, index, tasks.length);
+    const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
+    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.2), 0, 255));
     bubble.col ??= bubble.target.slice();
     return bubble;
   });

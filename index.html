@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>PopTask</title><meta name="theme-color" content="#f7f8fb"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png?v=3"><style>
 *{box-sizing:border-box}html{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}body{margin:0;background:#f7f8fb;color:#34465f;font:500 14px/1.35 system-ui;user-select:none}main{max-width:600px;margin:auto;padding:14px;position:relative}button{font:inherit;color:inherit;border:0;background:#e8edf3;border-radius:10px;padding:10px;cursor:pointer}button:disabled{opacity:.3}.tabs,.controls{display:flex;gap:8px}.tabs{background:#e8edf3;padding:4px;border-radius:12px}.tabs button{flex:1}.tabs .selected{background:white;font-weight:600}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}.stage{position:relative;min-height:180px}#back{position:absolute;top:5px;left:0;display:grid;place-items:center;width:44px;height:44px;padding:0}.task-entry{display:flex;gap:8px;flex:1;min-width:0}.controls input{flex:1;width:0;min-width:0;border:1px solid #dce2ec;padding:10px;font-size:16px;color:inherit;user-select:text}.controls button,.controls input{height:44px;border-radius:10px}.controls button{display:grid;place-items:center;flex:0 0 44px;width:44px;padding:0}.progress{display:flex;align-items:center;gap:12px;margin:14px 0;color:#8290a2}.track{flex:1;height:5px;background:#e4e8ef;border-radius:8px;overflow:hidden}#bar{height:100%;background:#8daedc;transition:width .3s}.slot{position:relative;overflow:hidden}.task{position:relative;background:var(--row-bg,white);display:flex;align-items:center;gap:10px;min-height:50px;padding:3px 4px 3px 14px;touch-action:pan-y}.name{flex:1;min-width:0;overflow-wrap:anywhere}button.name{align-self:stretch;padding:0;text-align:left;background:transparent;border-radius:0}#input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}.check{width:22px;height:22px;border:1.5px solid;border-radius:50%;padding:0;background:transparent}.check:disabled{pointer-events:none}.sw{position:relative;display:grid;place-items:center;width:44px;height:44px;margin-inline:-5px;padding:0;background:transparent;touch-action:pan-y}
 .sw::before{content:"";width:40px;height:24px;border-radius:20px;background:#dce2e9}
-.sw.on::before{background:#8caed5}
+.sw.on::before{background:#548fd8}
 .sw i{position:absolute;left:4px;width:20px;height:20px;background:white;border-radius:50%;pointer-events:none}
 .sw.on i{transform:translateX(16px)}.handle{width:32px;height:36px;padding:0;background:transparent;color:#98a5b5;touch-action:none}.sep{display:flex;align-items:center;gap:9px;color:#8796a8;font-size:12px;margin:18px 0 8px}.sep:after{content:'';height:1px;background:#cbd4df;flex:1}.section{background:white;border-radius:14px;overflow:hidden}.trash{background:#d87980;position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;color:white}.overlay{position:fixed;top:var(--view-top,0px);left:var(--view-left,0px);width:var(--view-width,100%);height:var(--view-height,100dvh);background:#34465f44;backdrop-filter:blur(3px);display:grid;place-items:center;z-index:10}body:has(.overlay:not([hidden])){overflow:hidden}.overlay[hidden],[hidden]{display:none!important}.dialog{background:white;border-radius:18px;padding:24px;text-align:center}.dialog p{color:#8290a2;margin:16px 0 22px}.primary{background:#34465f;color:white}svg{vertical-align:middle}
 .footer{position:sticky;bottom:0;background:#f7f8fb;padding:1px 0 env(safe-area-inset-bottom);z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-top:max(14px,env(safe-area-inset-top));padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
@@ -12,7 +12,7 @@
 @media(prefers-reduced-motion:reduce){.celebration-bubble{display:none}.celebration-message{animation:none}}
 .list-settings{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;align-items:center;gap:clamp(3px,calc(10vw - 28px),8px);white-space:nowrap;color:#68798d;font-size:12px}
 .list-settings input{justify-self:start;min-height:36px;min-width:min(88px,100%);max-width:100%;padding:4px 8px;border:1px solid #dce2ec;border-radius:8px;background:white;color:#34465f;font:16px system-ui;text-align:center}
-.auto-heading{width:44px;text-align:center;margin-left:auto;color:#8796a8;font-size:11px}
+.auto-heading{width:44px;text-align:center;margin-left:auto;color:#8796a8}
 #donehead::after{order:1}
 #reset-completed{order:3;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:2;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
 .celebration-message{top:50%;transform:translateY(-50%)}
@@ -34,7 +34,7 @@
 .bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-item svg{transition:transform .2s ease-out;transform-origin:center bottom;display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target svg{transform:scale(1.12)}
-#add-bottle{pointer-events:auto;width:34px;height:38px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
+#add-bottle{pointer-events:auto;width:34px;height:34px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}
 #bottle-form.bubble-editor #bottle-task-list{max-height:clamp(96px,calc(var(--view-height,100dvh) - 112px),480px);margin-bottom:0}
 .bubble-editor #bottle-task-list:empty::before{content:'All clear';display:block;padding:12px;text-align:center;color:#89aaa0}
@@ -186,10 +186,11 @@ input{font-family:inherit;font-weight:500}
 #calendar h3{margin:18px 0 9px;font-size:15px}
 #calendar-completed{background:white;border-radius:14px;padding:0 14px}
 #restore-task-edit{background:transparent;padding-inline:10px}
-#calendar-completed button{width:100%;text-align:left;border-radius:0;background:transparent}
+#calendar-completed .editor-slot{overflow:hidden}
+#calendar-completed button{position:relative;width:100%;text-align:left;border-radius:0;background:white}
 #calendar-completed :is(button,p){margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 0;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
-#calendar-completed button+button{border-top:1px solid #e1e6ec}
-#calendar-completed svg{flex:none;width:21px;height:21px;stroke:#879caf;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#calendar-completed .editor-slot+.editor-slot{border-top:1px solid #e1e6ec}
+#calendar-completed button svg{flex:none;width:21px;height:21px;stroke:#879caf;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #calendar-completed .empty{color:#71849a;justify-content:center;font-size:14px}
 </style><main id="root"><nav class="tabs" aria-label="Views">
   <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">

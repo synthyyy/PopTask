@@ -982,18 +982,143 @@ function activeBubbleBase(count, weightSquares) {
   return scale * radius;
 }
 
-function extent(b,ux,uy){return b.r*Math.max(...dirs.map(([x,y],i)=>b.shape[i]*(x*ux+y*uy)))}function layout(arr,t,dt,note,bottleId){if(!arr.length)return;let g=geo(),sx=Math.max(1,w-12),sy=Math.max(1,h-12),scale=Math.min(sx,sy),rx=note?scale/sx:1,ry=note?scale/sy:1,weights=arr.map((_,i)=>1-(note?.48:1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1)),sum=weights.reduce((s,v)=>s+v*v,0),base=note?Math.min(22,Math.sqrt(84*58*.43/(Math.PI*sum))):activeBubbleBase(arr.length,sum);arr.forEach((b,i)=>{let target=base*weights[i];b.r+=(target-b.r)*(1-Math.exp(-(b.fresh?.09:.016)*dt));if(Math.abs(target-b.r)<.2)b.fresh=false;b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));let font=clamp(b.r*(note?(w-12)/100:1)*1.2/Math.max(4,Math.min(6,[...b.name].length)),7,16);b.font+=(font-b.font)*.018*dt;let phase=t*.00015+b.id*2.4;for(let k=0;k<48;k++){let a=k*T/48,v=1+(.055+.018*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))+.018*Math.sin(3*a+b.id*2.4+t*.000105);b.shape[k]+=(v-b.shape[k])*Math.min(1,.023*dt)}if(held?.b===b){if(held.drag){b.x=note?(held.x-g.x)/g.sx:held.x;b.y=note?(held.y-g.y)/g.sy:held.y}return}if(note){driftBottleBubble(b,t,dt,rx,ry,bottleId)}else{
-const anchorX = h-BOTTLE_HEIGHT < w*.6 ? w*(i+.5)/arr.length : w/2;
-b.x+=(anchorX-b.x)*.004*dt+Math.sin(t*.00065+b.id*2)*.05*dt;
-b.y+=((h-BOTTLE_HEIGHT)*.49-b.y)*.004*dt+Math.cos(t*.0008+b.id)*.05*dt;
-}});for(let k=0;k<24;k++){for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){let a=arr[i],b=arr[j],dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry,d=Math.hypot(dx,dy);if(d<.0001){dx=.01;dy=0;d=.01}if(d>(a.r+b.r)*1.13+2)continue;let ux=dx/d,uy=dy/d,m=extent(a,ux,uy)+extent(b,-ux,-uy)+(note?.3:1.4);if(d<m){let o=m-d,ha=held?.b===a,hb=held?.b===b;a.x-=ux*rx*o*(ha?0:hb?1:.5);a.y-=uy*ry*o*(ha?0:hb?1:.5);b.x+=ux*rx*o*(hb?0:ha?1:.5);b.y+=uy*ry*o*(hb?0:ha?1:.5)}}arr.forEach(b=>{if(held?.b===b&&held.drag)return;let l=extent(b,-1,0)*rx,r=extent(b,1,0)*rx,u=extent(b,0,-1)*ry,d=extent(b,0,1)*ry;if(note){b.x=clamp(b.x,7+l,93-r);b.y=clamp(b.y,35+u,94-d)}else{b.x=clamp(b.x,l+2,w-r-2);b.y=clamp(b.y,u+2,h-BOTTLE_HEIGHT-d-2)}})}}
+
+function extent(b, ux, uy) {
+  let max = 0;
+  for (let i = 0; i < dirs.length; i++) {
+    const [x,y] = dirs[i];
+    max = Math.max(max, b.shape[i] * (x*ux + y*uy));
+  }
+  return b.r * max;
+}
+
+function softenContacts(arr, rx, ry, dt) {
+  for (const b of arr) {
+    const pressure = b.pressure ??= new Float32Array(48);
+    pressure.fill(0);
+  }
+  for (let i = 0; i < arr.length; i++) {
+    const a = arr[i];
+    for (let j = i+1; j < arr.length; j++) {
+      const b = arr[j], dx = (b.x-a.x)/rx, dy = (b.y-a.y)/ry;
+      const d = Math.hypot(dx,dy);
+      if (!d || d > (a.r+b.r)*1.16 + 2) continue;
+      const ux = dx/d, uy = dy/d;
+      const gap = d - extent(a,ux,uy) - extent(b,-ux,-uy);
+      const load = .055 * clamp(1 - (gap-1.5)/Math.max(2,Math.min(a.r,b.r)*.1),0,1);
+      // Broad cosine lobes keep the contact curved. Saturate combined pressure smoothly.
+      for (let k = 0; k < dirs.length; k++) {
+        const dot = dirs[k][0]*ux + dirs[k][1]*uy;
+        (dot > 0 ? a : b).pressure[k] += load * dot**4;
+      }
+    }
+  }
+  for (const b of arr) {
+    const blend = 1 - Math.exp(-.075*dt);
+    for (let k = 0; k < dirs.length; k++) {
+      const target = b.rest[k] - .06*Math.tanh(b.pressure[k]/.06);
+      b.shape[k] += (target-b.shape[k])*blend;
+    }
+  }
+}
+
+function layout(arr,t,dt,note,bottleId) {
+  if (!arr.length) return;
+  const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
+  const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
+  const weights = arr.map((_,i)=>1-(note ? .48 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
+  const sum = weights.reduce((s,v)=>s+v*v,0);
+  const base = note
+    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*.54/(rx*ry*Math.PI*sum)))
+    : activeBubbleBase(arr.length,sum);
+  const margin = note ? Math.max(.3,120/scale) : 1.4;
+  arr.forEach((b,i)=>{
+    const target = base*weights[i];
+    b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
+    if (Math.abs(target-b.r)<.2) b.fresh=false;
+    b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
+    const radius = b.r*(note ? scale/100 : 1);
+    const font = clamp(radius*(note ? 1.45 : 1.2)/Math.max(4,Math.min(6,[...b.name].length)),7,note ? 19 : 16);
+    b.font+=(font-b.font)*.018*dt;
+    const phase=t*.00015+b.id*2.4;
+    b.rest ??= b.shape.slice();
+    for(let k=0;k<48;k++){
+      const a=k*T/48;
+      const v=1+(.049+.016*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))
+        +.012*Math.sin(3*a+b.id*2.4+t*.000105);
+      b.rest[k]+=(v-b.rest[k])*Math.min(1,.023*dt);
+    }
+    if(held?.b===b){
+      if(held.drag){
+        b.x=note?(held.x-g.x)/g.sx:held.x;
+        b.y=note?(held.y-g.y)/g.sy:held.y;
+      }
+      return;
+    }
+    if(note) return driftBottleBubble(b,t,dt,rx,ry,bottleId);
+    const anchorX = h-BOTTLE_HEIGHT < w*.6 ? w*(i+.5)/arr.length : w/2;
+    b.x+=((anchorX-b.x)*.005+Math.sin(t*.00065+b.id*2)*.068)*dt;
+    b.y+=(((h-BOTTLE_HEIGHT)*.49-b.y)*.005+Math.cos(t*.0008+b.id)*.068)*dt;
+  });
+  softenContacts(arr,rx,ry,dt);
+  const bounds = arr.map(b=>{
+    const left=extent(b,-1,0)*rx, right=extent(b,1,0)*rx;
+    const top=extent(b,0,-1)*ry, bottom=extent(b,0,1)*ry;
+    return note ? [7+left,93-right,35+top,94-bottom] : [2+left,w-right-2,2+top,h-BOTTLE_HEIGHT-bottom-2];
+  });
+  for(let pass=0;pass<40;pass++){
+    let error=0;
+    for(let i=0;i<arr.length;i++){
+      const a=arr[i];
+      for(let j=i+1;j<arr.length;j++){
+        const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
+        const d=Math.hypot(dx,dy);
+        if(d>(a.r+b.r)*1.09+margin) continue;
+        const ux=d?dx/d:1, uy=d?dy/d:0;
+        const overlap=extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
+        if(overlap<=0) continue;
+        error=Math.max(error,overlap);
+        const share=held?.b===a ? 0 : held?.b===b ? 1 : .5;
+        a.x-=ux*rx*overlap*share;
+        a.y-=uy*ry*overlap*share;
+        b.x+=ux*rx*overlap*(1-share);
+        b.y+=uy*ry*overlap*(1-share);
+      }
+    }
+    arr.forEach((b,i)=>{
+      if(held?.b===b&&held.drag) return;
+      const [l,r,u,d]=bounds[i];
+      const x=clamp(b.x,l,r), y=clamp(b.y,u,d);
+      error=Math.max(error,Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
+      b.x=x; b.y=y;
+    });
+    if(error<margin*.035) return;
+  }
+  // A wall can pin a growing pair. Limit growth until their centers move apart.
+  for (let i=0; i<arr.length; i++) {
+    const a=arr[i];
+    for (let j=i+1; j<arr.length; j++) {
+      const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
+      const d=Math.hypot(dx,dy);
+      if (d >= (a.r+b.r)*1.09+margin) continue;
+      const ux=d?dx/d:1, uy=d?dy/d:0;
+      const span=extent(a,ux,uy)+extent(b,-ux,-uy);
+      if (span > 0 && d < span+margin*.8) {
+        const ratio=Math.max(0,d-margin*.8)/span;
+        a.r*=ratio;
+        b.r*=ratio;
+      }
+    }
+  }
+}
+
 function driftBottleBubble(bubble, time, dt, rx, ry, bottleId) {
   const seed = bubble.id * 19 + bottleId * 17;
   const phase = time * (.00045 + (seed % 17) * .000035) + seed * 1.37;
-  const x = 50 + Math.sin(phase) * (9 + seed % 11);
-  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 13;
-  bubble.x += (x - bubble.x) * .009 * rx * dt;
-  bubble.y += (y - bubble.y) * .009 * ry * dt;
+  const x = 50 + Math.sin(phase) * (10 + seed % 12);
+  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 14.5;
+  bubble.x += (x - bubble.x) * .010 * rx * dt;
+  bubble.y += (y - bubble.y) * .010 * ry * dt;
 }
 
 

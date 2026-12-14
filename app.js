@@ -172,6 +172,7 @@ function change(record, status, bottleId = selectedBottle) {
   assignLocation(record, status, bottleId);
   sync();
   if (finishing && !tab) celebrate();
+  return finishing && !tab;
 }
 
 let celebrationTimeout;
@@ -1987,7 +1988,42 @@ function endCanvasDrag() {
 }
 
 
-function pop(b){let r=records.find(r=>r.id===b.id);if(!r)return;pops.push({...b,...screen(b,inside),shape:b.shape.slice(),age:0});held=null;change(r,'done')}cv.onpointerdown = event => {
+function pop(b) {
+  const record = records.find(task => task.id === b.id);
+  if (!record) return;
+  const burst = { ...b, ...screen(b, inside), shape: b.shape.slice(), age: 0 };
+  pops.push(burst);
+  held = null;
+  burst.finale = change(record, 'done');
+}
+
+function emitPopWaves(b, radius) {
+  const wave = { x: b.x, y: b.y, r: radius, shape: b.shape, age: 0 };
+  if (!b.finale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    waves.push(wave);
+    return;
+  }
+  const reach = Math.max(160, Math.hypot(w, h) * .33);
+  for (let i = 0; i < 4; i++) {
+    waves.push({ ...wave, age: -180 * i, reach, strength: .68 - i * .09 });
+  }
+}
+
+function drawWave(wave, ms) {
+  wave.age += ms;
+  if (wave.age < 0) return true;
+  const p = wave.age / (wave.reach ? 1800 : 1500);
+  if (p >= 1) return false;
+  const distance = wave.reach ?? (wave.shape ? 65 : 100);
+  path(wave.x, wave.y, wave.r + p * distance, wave.shape);
+  c.globalAlpha = (wave.strength ?? (wave.shape ? .43 : .38)) * (1 - p);
+  c.strokeStyle = '#91b5d3';
+  c.lineWidth = (wave.reach ? 2.8 : wave.shape ? 1.65 : 1.4) - p * .8;
+  c.stroke();
+  return true;
+}
+
+cv.onpointerdown = event => {
   if (gesture || held || Math.abs(zoom - Number(inside)) > .08) return;
   const point = pos(event);
   const bubble = [...(inside ? notes : balls)].reverse().find(item => {
@@ -2135,7 +2171,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<130){draw({...b,r:b.r*(1+.17*(1-Math.pow(1-b.age/130,2)))});return true}let r=b.r*1.17;waves.push({x:b.x,y:b.y,r,shape:b.shape,age:0});for(let i=0;i<18;i++){let a=(i+Math.random()*.7)*T/18,s=1+Math.random()*2.4,d=r*b.shape[Math.floor(a/T*48)%48];bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1.6+Math.random()*2.2,color:css(b.col)})}return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<130){draw({...b,r:b.r*(1+.17*(1-Math.pow(1-b.age/130,2)))});return true}let r=b.r*1.17;emitPopWaves(b,r);for(let i=0;i<18;i++){let a=(i+Math.random()*.7)*T/18,s=1+Math.random()*2.4,d=r*b.shape[Math.floor(a/T*48)%48];bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1.6+Math.random()*2.2,color:css(b.col)})}return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(wave=>drawWave(wave,ms));c.globalAlpha=1}resize();
 if (!checkGeneration()) sync();
 requestAnimationFrame(frame);
 

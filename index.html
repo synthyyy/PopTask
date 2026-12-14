@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>PopTask</title><meta name="theme-color" content="#f7f8fb"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png?v=3"><style>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>PopTask</title><meta name="theme-color" content="#f7f8fb"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png?v=3"><style>
 *{box-sizing:border-box}html{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}body{margin:0;background:#f7f8fb;color:#34465f;font:14px system-ui;user-select:none}main{max-width:600px;margin:auto;padding:14px;position:relative}button{font:inherit;color:inherit;border:0;background:#e8edf3;border-radius:10px;padding:10px;cursor:pointer}button:disabled{opacity:.3}.tabs,.controls{display:flex;gap:8px}.tabs{background:#e8edf3;padding:4px;border-radius:12px}.tabs button{flex:1}.tabs .selected{background:white;font-weight:600}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}.stage{position:relative;min-height:180px}#back{position:absolute;top:5px;left:0;display:grid;place-items:center;width:44px;height:44px;padding:0}.task-entry{display:flex;flex:1;min-width:0}.controls input{flex:1;width:0;min-width:0;border:1px solid #dce2ec;border-radius:10px;padding:10px;font-size:16px;color:inherit;user-select:text}.controls button{min-width:40px;height:44px}.progress{display:flex;align-items:center;gap:12px;margin:14px 0;color:#8290a2}.track{flex:1;height:5px;background:#e4e8ef;border-radius:8px;overflow:hidden}#bar{height:100%;background:#8daedc;transition:width .3s}.slot{position:relative;overflow:hidden;background:#d87980;border-radius:11px;margin:6px 0}.task{position:relative;background:white;border-radius:11px;display:flex;align-items:center;gap:9px;min-height:61px;padding:10px;touch-action:pan-y}.name{flex:1;min-width:0;overflow-wrap:anywhere}button.name{align-self:stretch;padding:0;text-align:left;background:transparent;border-radius:0}#input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}.check{width:22px;height:22px;border:1.5px solid;border-radius:50%;padding:0;background:transparent}.check:disabled{pointer-events:none}.sw{width:34px;height:20px;padding:2px;border-radius:20px;background:#dce2e9;display:flex;flex-shrink:0}.sw.on{background:#8caed5}.sw i{width:16px;height:16px;background:white;border-radius:50%}.sw.on i{transform:translateX(14px)}.handle{width:32px;height:36px;padding:0;background:transparent;color:#98a5b5;touch-action:none}.sep{display:flex;align-items:center;gap:9px;color:#8796a8;font-size:12px;margin:18px 0 8px}.sep:after{content:'';height:1px;background:#cbd4df;flex:1}.section{min-height:45px}.trash{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;color:white}.overlay{position:fixed;inset:0;background:#34465f44;backdrop-filter:blur(3px);display:grid;place-items:center;z-index:10}.overlay[hidden],[hidden]{display:none!important}.dialog{background:white;border-radius:18px;padding:24px;text-align:center}.dialog p{color:#8290a2;margin:16px 0 22px}.primary{background:#34465f;color:white}svg{vertical-align:middle}
 .footer{position:sticky;bottom:0;background:#f7f8fb;padding:1px 0 env(safe-area-inset-bottom);z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-top:max(14px,env(safe-area-inset-top));padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
 .celebration-message{position:absolute;inset-inline:16px;top:43%;width:max-content;max-width:calc(100% - 32px);margin:auto;padding:12px 20px;border-radius:24px;background:#f7f8fbee;color:#34465f;font-size:clamp(20px,6vw,28px);font-weight:650;text-align:center;animation:celebration-message 2.8s both}
@@ -25,29 +25,27 @@
 .bottle-item.drop-target{background:#e8edf3}.bottle-item.drop-target svg{transform:scale(1.12)}
 #add-bottle{pointer-events:auto;width:34px;height:38px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
 #edit-bottle{position:absolute;right:0;top:5px;min-height:44px}
-.bottle-form{width:min(330px,calc(100% - 28px));text-align:left}
-.bottle-form h2{margin:0 0 12px;font-size:19px}
-#bottle-form{max-height:calc(100dvh - 28px);overflow:auto;padding:20px;border-radius:20px;font-size:14px;overscroll-behavior:contain}
-#bottle-title{text-align:center}
-.bottle-form label[for=bottle-name]{display:block;margin-bottom:6px}
-#bottle-name{width:100%;border:1px solid #dce2ec;border-radius:11px;padding:10px 12px;background:#f7f8fb;color:inherit;font-size:16px;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-#bottle-name:focus{outline:2px solid #adb8c5;outline-offset:1px;border-color:#a1aebb}
-.bottle-form fieldset{border:0;padding:0;margin:12px 0 16px}
-.bottle-colors{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px;margin-top:4px}
-.bottle-colors label{width:40px;height:40px;display:grid;place-items:center;cursor:pointer}
+.bottle-form{width:min(360px,calc(100% - 32px));max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;padding:20px;border-radius:22px;text-align:left;color:#39465d;font-size:16px}
+.bottle-form header{display:flex;align-items:center;justify-content:space-between;margin:-6px -8px 10px 0}
+.bottle-form h2{margin:0;font-size:22px}
+.close-editor{width:44px;height:44px;padding:0;background:transparent;color:#8993a2;font-size:25px}
+.bottle-form label[for],.bottle-form legend{display:block;color:#667389;padding:0;margin-bottom:6px;font-weight:500}
+.bottle-form input[maxlength]{width:100%;border:1px solid #d7dbe0;border-radius:11px;padding:10px 12px;background:white;color:#292e37;font-size:16px;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.bottle-form fieldset{min-width:0;border:0;padding:0;margin:16px 0}
+.bottle-colors{display:flex;justify-content:space-between;margin:0 -4px}
+.bottle-colors label{width:38px;height:40px;display:grid;place-items:center;cursor:pointer}
 .bottle-colors label>*{grid-area:1/1}
-.bottle-colors input{appearance:none;margin:0;width:29px;height:29px;border-radius:50%;background:var(--swatch);cursor:pointer}
-.bottle-colors input:focus-visible{outline:2px solid #adb8c5;outline-offset:2px}
+.bottle-colors input{appearance:none;margin:0;width:clamp(24px,8vw,29px);height:auto;aspect-ratio:1;border-radius:50%;background:var(--swatch);cursor:pointer}
+.bottle-colors input:checked{box-shadow:0 0 0 2px white,0 0 0 4px var(--swatch)}
+.bottle-form input:focus-visible{outline:2px solid #adb8c5;outline-offset:4px}
 .swatch-check{visibility:hidden;width:7px;height:12px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);pointer-events:none}
 .bottle-colors input:checked+.swatch-check{visibility:visible}
-.bottle-actions{display:flex;justify-content:flex-end;gap:8px}
-#bottle-form .bottle-actions button{flex:1;min-height:44px;border-radius:11px}
-#delete-bottle{margin:8px auto 0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;background:transparent;color:#a15a60;font-size:14px}
-#delete-bottle svg{width:17px;height:17px}
-.bottle-delete-options{display:grid;gap:8px}
-.bottle-delete-options button{min-height:44px;border-radius:11px}
-#delete-bottle-contents{color:#a15a60;background:#f4e9eb}
-#cancel-bottle-delete{margin-top:9px;background:#f7f8fb;border:1px solid #dce2ec}
+.bottle-actions{display:flex;justify-content:flex-end}
+.bottle-actions button,.bottle-delete-options button{min-height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:17px;font-weight:500}
+.bottle-actions .primary{width:40%}
+.editor-trash{margin-right:auto;width:46px}
+.editor-trash,#delete-bottle-contents{color:#a15a60;background:#f4e9eb}
+.bottle-delete-options{display:grid;gap:16px;margin-top:16px}
 .bottle-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:calc(100% - 12px);padding:6px 11px;border:1px solid #dce2ec;border-radius:12px;background:#fff;color:#34465f;box-shadow:0 3px 12px #34465f1c;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:bottle-tooltip-in .18s ease-out both}
 @keyframes bottle-tooltip-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.bottle-tooltip{animation:none}}
@@ -65,23 +63,35 @@
 .section-toggle[aria-expanded="true"] .bottle-list-chevron{transform:rotate(45deg)}
 .list-group.drop-target>.sep{background:#e8edf3;border-radius:8px}
 
-#task-edit-name{width:100%;border:1px solid #dce2ec;border-radius:8px;padding:8px;font-size:16px;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-.task-editor .bottle-actions{margin-top:14px}.task-edit-delete{margin-right:auto;color:#a15a60;background:#f4e9eb}.task.pending .name,.task.pending .check,.task.completed{-webkit-tap-highlight-color:transparent}
+.task.pending .name,.task.pending .check,.task.completed{-webkit-tap-highlight-color:transparent}
 .task.pending:has(.name:active,.check:active)::after,.task.completed:active:not(:has(.sw:active,.handle:active))::after{content:'';position:absolute;inset:0;border-radius:inherit;background:#0002;pointer-events:none}
 .bottle-incoming{position:absolute;z-index:4;pointer-events:none;display:grid;place-items:center;overflow:hidden;border:1px solid;border-radius:47% 53% 52% 48%;text-align:center;padding:3px;overflow-wrap:anywhere;line-height:1.1}
 
-</style><main id="root"><div class="tabs"><button id="bubble" class="selected">Bubble</button><button id="listtab">List</button></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="小瓶を閉じる" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" hidden>編集</button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><button id="add-bottle" type="button" aria-label="ボトルを追加">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden><div class="list-settings"><label for="generation-time">自動生成時刻</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Auto</span></div><div id="list-groups"></div></div><div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="undo" aria-label="Undo"></button><form id="task-entry" class="task-entry"><input id="input" placeholder="タスクを追加" aria-label="タスクを追加" enterkeyhint="done" maxlength="80"></form></div></div></main><div class="overlay" id="bottle-modal" hidden><form class="dialog bottle-form" id="bottle-form" role="dialog" aria-modal="true" aria-labelledby="bottle-title">
-<h2 id="bottle-title"></h2>
+</style><main id="root"><div class="tabs"><button id="bubble" class="selected">Bubble</button><button id="listtab">List</button></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="Close bottle" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" hidden>Edit</button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden><div class="list-settings"><label for="generation-time">Repeat Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div><div id="list-groups"></div></div><div class="footer"><div class="progress"><div class="track"><div id="bar"></div></div><span id="count"></span></div><div class="controls"><button id="undo" aria-label="Undo"></button><form id="task-entry" class="task-entry"><input id="input" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done" maxlength="80"></form></div></div></main><div class="overlay" id="bottle-modal" hidden><form class="dialog bottle-form" id="bottle-form" role="dialog" aria-modal="true" aria-labelledby="bottle-title">
+<header><h2 id="bottle-title"></h2><button class="close-editor" id="cancel-bottle" type="button" aria-label="Close">×</button></header>
 <div id="bottle-editor-fields">
-  <label for="bottle-name">名前</label><input id="bottle-name" maxlength="30" placeholder="Bottle">
-  <fieldset><legend>色</legend><div id="bottle-colors" class="bottle-colors"></div></fieldset>
-  <div class="bottle-actions"><button id="cancel-bottle" type="button">キャンセル</button><button class="primary" type="submit">保存</button></div>
-  <button id="delete-bottle" type="button" hidden>削除</button>
+  <label for="bottle-name">Name</label>
+  <input id="bottle-name" maxlength="30" placeholder="Bottle">
+  <fieldset><legend>Color</legend><div id="bottle-colors" class="bottle-colors"></div></fieldset>
+  <div class="bottle-actions">
+    <button id="delete-bottle" class="editor-trash" type="button" aria-label="Delete bottle" hidden></button>
+    <button class="primary" type="submit">Save</button>
+  </div>
 </div>
 <div class="bottle-delete-options" id="bottle-delete-actions" hidden>
-  <button id="delete-bottle-return" type="button">タスクをBubbleに戻して削除</button>
-  <button id="delete-bottle-contents" type="button">タスクをすべて削除</button>
-  <button id="cancel-bottle-delete" type="button">キャンセル</button>
+  <button id="delete-bottle-return" type="button"><span aria-hidden="true">↗</span> Move to Bubble</button>
+  <button id="delete-bottle-contents" type="button">Delete All</button>
 </div>
-</form></div><div class="overlay" id="task-edit-modal" hidden><form class="dialog bottle-form task-editor" id="task-edit-form" role="dialog" aria-modal="true" aria-labelledby="task-edit-title"><h2 id="task-edit-title">タスクを編集</h2><label for="task-edit-name">名前</label><input id="task-edit-name" maxlength="80" required><div class="bottle-actions"><button id="delete-task-edit" class="task-edit-delete" type="button" aria-label="タスクを削除"></button><button id="cancel-task-edit" type="button">キャンセル</button><button class="primary" type="submit">保存</button></div></form></div>
+</form></div>
+<div class="overlay" id="task-edit-modal" hidden>
+<form class="dialog bottle-form" id="task-edit-form" role="dialog" aria-modal="true" aria-labelledby="task-edit-title">
+<header><h2 id="task-edit-title">Edit Task</h2><button class="close-editor" id="cancel-task-edit" type="button" aria-label="Close">×</button></header>
+  <label for="task-edit-name">Name</label>
+  <input id="task-edit-name" maxlength="80" required>
+  <fieldset><legend>Color</legend><div id="task-colors" class="bottle-colors"></div></fieldset>
+  <div class="bottle-actions">
+    <button id="delete-task-edit" class="editor-trash" type="button" aria-label="Delete task"></button>
+    <button class="primary" type="submit">Save</button>
+  </div>
+</form></div>
 <div class="celebration" id="celebration" role="status"></div><script src="./app.js"></script>

@@ -25,12 +25,12 @@ document.addEventListener('touchend', event => {
 }, { passive: false });
 const DEFAULT_GENERATION_MINUTE = 0;
 const BOTTLE_COLORS = [
-  ['青灰色', '#8394a5'],
-  ['ピンク', '#c67f91'],
-  ['オレンジ', '#bf875c'],
-  ['緑', '#759a78'],
-  ['水色', '#6499b7'],
-  ['紫', '#8d84ad'],
+  ['Blue gray', '#8394a5'],
+  ['Pink', '#c67f91'],
+  ['Orange', '#bf875c'],
+  ['Green', '#759a78'],
+  ['Light blue', '#6499b7'],
+  ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
@@ -82,7 +82,7 @@ function loadState() {
   } catch (error) {
     console.error('PopTask could not read saved state', error);
   }
-  const names = ['資料作成', '英語学習', '買い物', '筋トレ', 'メール返信', '洗濯', '読書', '掃除'];
+  const names = ['Prepare slides', 'Study English', 'Buy groceries', 'Work out', 'Reply to emails', 'Do laundry', 'Read', 'Clean up'];
   return {
     records: names.map((name, id) => ({ name, id, status: 'active', auto: [1, 3, 6].includes(id) })),
     uid: names.length,
@@ -307,7 +307,7 @@ function renderDeck() {
   for (const [index, bottle] of bottles.entries()) {
     const item = deckButtons.get(bottle.id) ?? buildDeckButton(bottle.id);
     const scene = bottleScenes.get(bottle.id);
-    item.setAttribute('aria-label', bottle.name + '、' + scene.bubbles.length + '件');
+    item.setAttribute('aria-label', bottle.name + ', ' + scene.bubbles.length + ' tasks');
     item.style.color = bottle.color;
     const badge = item.querySelector('.bottle-badge');
     badge.textContent = scene.bubbles.length;
@@ -345,23 +345,28 @@ bottleDeleteButton.insertAdjacentHTML('afterbegin', trashIcon);
 function showBottleDeleteChoices(show) {
   bottleDeleteChoices.hidden = !show;
   bottleEditorFields.hidden = show;
-  $('bottle-title').textContent = show ? 'ボトルを削除'
-    : editingBottle === null ? 'ボトルを追加' : 'ボトルを編集';
+  $('bottle-title').textContent = show ? 'Delete Bottle'
+    : editingBottle === null ? 'New Bottle' : 'Edit Bottle';
 }
-for (const [label, color] of BOTTLE_COLORS) {
-  const choice = document.createElement('label');
-  const radio = document.createElement('input');
-  radio.type = 'radio';
-  radio.name = 'bottle-color';
-  radio.value = color;
-  radio.setAttribute('aria-label', label);
-  radio.style.setProperty('--swatch', color);
-  const check = document.createElement('span');
-  check.className = 'swatch-check';
-  check.setAttribute('aria-hidden', 'true');
-  choice.append(radio, check);
-  $('bottle-colors').append(choice);
+$('delete-bottle-contents').insertAdjacentHTML('afterbegin', trashIcon);
+function addSwatches(type) {
+  for (const [label, color] of [...BOTTLE_COLORS.slice(1), BOTTLE_COLORS[0]]) {
+    const choice = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = type + '-color';
+    radio.value = color;
+    radio.setAttribute('aria-label', label);
+    radio.style.setProperty('--swatch', color);
+    const check = document.createElement('span');
+    check.className = 'swatch-check';
+    check.setAttribute('aria-hidden', 'true');
+    choice.append(radio, check);
+    $(type + '-colors').append(choice);
+  }
 }
+addSwatches('bottle');
+addSwatches('task');
 
 function showBottleEditor(bottle, trigger) {
   editingBottle = bottle?.id ?? null;
@@ -440,13 +445,12 @@ function deleteEditedBottle(deleteContents) {
 bottleDeleteButton.onclick = () => {
   if (editingBottle === null) return;
   showBottleDeleteChoices(true);
-  $('cancel-bottle-delete').focus();
+  $('cancel-bottle').focus();
 };
 function cancelBottleDelete() {
   showBottleDeleteChoices(false);
   bottleDeleteButton.focus();
 }
-$('cancel-bottle-delete').onclick = cancelBottleDelete;
 $('delete-bottle-return').onclick = () => deleteEditedBottle(false);
 $('delete-bottle-contents').onclick = () => deleteEditedBottle(true);
 
@@ -456,9 +460,15 @@ let suppressTaskTap = null;
 const taskEdit = $('task-edit-modal');
 const taskName = $('task-edit-name');
 
+const taskColors = $('task-edit-form').elements['task-color'];
+function taskColor(task, index, count) {
+  return task.color ? task.color.slice(1).match(/../g).map(pair => parseInt(pair, 16)) : color(index, count);
+}
+
 function showTaskEditor(task, source) {
   editingTask = { task, source };
   taskName.value = task.name;
+  for (const radio of taskColors) radio.checked = radio.value === task.color;
   taskEdit.hidden = false;
   taskName.focus();
 }
@@ -490,9 +500,10 @@ $('task-edit-form').onsubmit = event => {
     taskName.focus();
     return;
   }
-  if (editingTask.task.name !== name) {
+  const selectedColor = taskColors.value || undefined;
+  if (editingTask.task.name !== name || editingTask.task.color !== selectedColor) {
     save();
-    editingTask.task.name = name;
+    Object.assign(editingTask.task, { name, color: selectedColor });
     sync();
   }
   closeTaskEditor();
@@ -551,7 +562,7 @@ function reconcileBubbles(previous, tasks, note) {
       r: 0, font: 10, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
-    bubble.target = color(index, tasks.length);
+    bubble.target = taskColor(task, index, tasks.length);
     bubble.col ??= bubble.target.slice();
     return bubble;
   });
@@ -632,7 +643,7 @@ function bindBottleLongPress(button, bottle) {
     suppressClick = false;
     event.stopImmediatePropagation();
   }, true);
-  button.setAttribute('aria-description', '長押しで編集');
+  button.setAttribute('aria-description', 'Long press to edit');
 }
 
 function renderGroup(title, status, tasks, bottle) {
@@ -656,7 +667,7 @@ function renderGroup(title, status, tasks, bottle) {
     const chevron = document.createElement('span');
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    toggle.setAttribute('aria-label', title + '、' + tasks.length + '件');
+    toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
     toggle.append(label, count, chevron);
   } else {
     toggle.textContent = title;
@@ -683,13 +694,13 @@ function renderGroup(title, status, tasks, bottle) {
     const trash = document.createElement('button');
     trash.type = 'button';
     trash.id = 'clear-completed';
-    trash.setAttribute('aria-label', '完了タスクを一括削除');
+    trash.setAttribute('aria-label', 'Delete all completed tasks');
     trash.innerHTML = trashIcon;
     trash.onclick = clearCompleted;
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.id = 'reset-completed';
-    reset.setAttribute('aria-label', '完了タスクをすべて未完了に戻す');
+    reset.setAttribute('aria-label', 'Restore all completed tasks');
     reset.innerHTML = resetIcon;
     reset.onclick = resetCompleted;
     titleBar.append(trash, reset);
@@ -714,8 +725,8 @@ function makeTaskRow(task, index, count) {
   row.className = status === 'done' ? 'task completed' : 'task pending';
   const check = document.createElement('button');
   check.className = 'check';
-  check.style.borderColor = css(color(index, count));
-  check.setAttribute('aria-label', '完了');
+  check.style.borderColor = css(taskColor(task, index, count));
+  check.setAttribute('aria-label', 'Complete');
   const name = document.createElement('button');
   name.className = 'name';
   name.textContent = task.name;
@@ -744,12 +755,12 @@ function makeTaskRow(task, index, count) {
   toggle.innerHTML = '<i></i>';
   toggle.setAttribute('role', 'switch');
   toggle.setAttribute('aria-checked', task.auto);
-  toggle.setAttribute('aria-label', '自動生成');
+  toggle.setAttribute('aria-label', 'Repeat');
   toggle.onclick = () => { save(); task.auto = !task.auto; sync(); };
   const handle = document.createElement('button');
   handle.className = 'handle';
   handle.innerHTML = gripIcon;
-  handle.setAttribute('aria-label', '並べ替え');
+  handle.setAttribute('aria-label', 'Reorder');
   handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
     if (event.target.closest('.name')) begin(event, row, slot, task, false);
@@ -912,7 +923,7 @@ function open(value, id = selectedBottle) {
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
   const input = $('input');
-  input.placeholder = value ? 'Add a reminder' : 'タスクを追加';
+  input.placeholder = 'Add a task';
   input.setAttribute('aria-label', input.placeholder);
 }
 

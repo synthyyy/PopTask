@@ -61,14 +61,15 @@
 .list-group[data-status="jar"] .trash{background:#d87980}
 .list-group[data-status="jar"] .section-toggle{position:relative;touch-action:pan-y;background:#f7f8fb;border-radius:0}
 .list-group[data-status="jar"].drop-target .section-toggle{background:#e8edf3}
-.bottle-list-name{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bottle-list-name{flex:1;min-width:0;text-align:center}
 .section-toggle svg{flex:none;width:17px;height:24px;stroke:currentColor;stroke-width:7;stroke-linejoin:round}
 #bottles-heading{margin:8px 0 0;color:#34465f}
 #bottles-heading h2{font-size:16px;font-weight:600;margin:0}
 #list-add-bottle{order:1;width:44px;height:44px;flex:none;padding:0;font-size:23px}
 #list,#list-groups,.task-entry,.task{min-width:0}
 .task .check,.task .sw,.task .handle,.bottle-list-count,.bottle-list-chevron{flex-shrink:0}
-.task .name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;line-height:1.35;align-self:center;min-height:41px}
+.task .name,.bottle-list-name{white-space:normal;overflow-wrap:anywhere}
+.task .name{line-height:1.35;align-self:center;min-height:41px}
 .bottle-tooltip{text-align:center}
 input{font-family:inherit;font-weight:500}
 .bottle-form h2,.section-toggle{font-weight:600}

@@ -50,6 +50,11 @@ function createCalendar(getLive, editTask, wrapRow) {
 
   async function select(day) {
     const version = ++detailVersion;
+    if (list.dataset.day !== day) {
+      list.dataset.day = day;
+      list.scrollTop = 0;
+      list.parentElement.scrollTop = 0;
+    }
     selected = day;
     list.inert = true;
     byId('calendar-date').textContent = fullFormat.format(date(day));

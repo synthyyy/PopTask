@@ -1563,7 +1563,8 @@ function scrollListDuringDrag(dt) {
   const y = gesture.bottleSort ? gesture.pointer : gesture.pointerY;
   const bottom = footer.getBoundingClientRect().top;
   const edge = 60;
-  const speed = y < edge ? -clamp((edge - y) / edge, 0, 1)
+  const top = document.querySelector('.tabs').getBoundingClientRect().bottom;
+  const speed = y < top + edge ? -clamp((top + edge - y) / edge, 0, 1)
     : y > bottom - edge ? clamp((y - bottom + edge) / edge, 0, 1) : 0;
   if (speed) {
     window.scrollBy(0, speed * 12 * dt);

@@ -4,7 +4,7 @@
 .sw.on::before{background:#548fd8}
 .sw i{position:absolute;left:4px;width:20px;height:20px;background:white;border-radius:50%;pointer-events:none}
 .sw.on i{transform:translateX(16px)}.handle{width:32px;height:36px;padding:0;background:transparent;color:#98a5b5;touch-action:none}.sep{display:flex;align-items:center;gap:9px;color:#8796a8;font-size:12px;margin:18px 0 8px}.sep:after{content:'';height:1px;background:#cbd4df;flex:1}.section{background:white;border-radius:14px;overflow:hidden}.trash{background:#d87980;position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;color:white}.overlay{position:fixed;top:var(--view-top,0px);left:var(--view-left,0px);width:var(--view-width,100%);height:var(--view-height,100dvh);background:#34465f44;backdrop-filter:blur(3px);display:grid;place-items:center;z-index:10}body:has(.overlay:not([hidden])){overflow:hidden}.overlay[hidden],[hidden]{display:none!important}.dialog{background:white;border-radius:18px;padding:24px;text-align:center}.dialog p{color:#8290a2;margin:16px 0 22px}.primary{background:#34465f;color:white}svg{vertical-align:middle}
-.footer{position:sticky;bottom:0;background:#f7f8fb;padding:1px 0 env(safe-area-inset-bottom);z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-top:max(14px,env(safe-area-inset-top));padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
+.footer{position:sticky;bottom:0;background:#f7f8fb;padding:1px 0 env(safe-area-inset-bottom);z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-top:0;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
 .celebration-message{position:absolute;inset-inline:16px;top:43%;width:max-content;max-width:calc(100% - 32px);margin:auto;color:#34465f;font-size:clamp(20px,6vw,28px);font-weight:600;text-align:center;animation:celebration-message 2.8s both}
 .celebration-bubble{position:absolute;bottom:-60px;border-radius:48% 52% 54% 46%;border:1px solid;animation:celebration-rise 2.2s ease-out both}
 @keyframes celebration-message{0%,100%{opacity:0}12%,81%{opacity:1}}
@@ -154,7 +154,7 @@ input{font-family:inherit;font-weight:500}
 #selected-count{text-align:center;font-size:14px}
 @media(max-width:320px){.list-settings input{padding-inline:2px}}
 .selecting .list-settings,.selecting #list-add-bottle,.selecting .inline-entry,.selecting .controls{display:none}
-.selecting .select-bar{grid-template-columns:minmax(max-content,1fr) auto minmax(44px,1fr);position:sticky;top:env(safe-area-inset-top,0px);background:#f7f8fb;z-index:4}
+.selecting .select-bar{grid-template-columns:minmax(max-content,1fr) auto minmax(44px,1fr);position:sticky;top:var(--tabs-bottom);background:#f7f8fb;z-index:4}
 .select-task{width:100%;text-align:left;font-size:16px;border-radius:0;overflow-wrap:anywhere}
 .select-task .check{flex:none;border-color:#bdc7d2;display:grid;place-items:center}
 .select-task[aria-pressed=true] .check{border-color:#34465f;background:#34465f}
@@ -167,10 +167,13 @@ input{font-family:inherit;font-weight:500}
 #bulk-options .danger{color:#a15a60;background:#f4e9eb}
 #bulk-options p{margin:4px 0;font-size:16px;text-align:left;color:#667389}
 
-.tabs button{display:grid;place-items:center;color:#8194aa;height:calc(1.35em + 20px);min-width:0;padding:0}
+html{--tabs-inset:max(14px,env(safe-area-inset-top,0px));--tab-height:calc(14px * 1.35 + 20px);--tabs-bottom:calc(var(--tabs-inset) + var(--tab-height) + 8px);scroll-padding-top:var(--tabs-bottom)}
+.view-bar{position:sticky;top:0;z-index:6;padding-top:var(--tabs-inset);background:#f7f8fb;align-self:start}
+.tabs button{display:grid;place-items:center;color:#8194aa;height:var(--tab-height);min-width:0;padding:0}
 .tabs .selected{color:#34465f}
 .tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-#calendar{min-width:0;padding-bottom:env(safe-area-inset-bottom)}
+main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows:auto minmax(0,1fr)}
+#calendar{display:flex;flex-direction:column;min-height:0;min-width:0;padding-bottom:env(safe-area-inset-bottom)}
 #calendar h2,#calendar h3{margin:0;font-weight:600;font-size:17px}
 .month-nav,.day-detail header{display:flex;align-items:center;justify-content:space-between}
 .month-nav{margin:12px 0 6px}
@@ -196,7 +199,26 @@ input{font-family:inherit;font-weight:500}
 .day-detail .progress{margin:10px 0 20px}
 #calendar-fill{height:100%;background:#779bc4}
 #calendar h3{margin:18px 0 9px;font-size:15px}
-#calendar-completed{background:white;border-radius:14px;overflow:hidden}
+.calendar-grid{overflow-y:auto;flex:0 1 auto}
+.day-detail{display:flex;flex-direction:column;flex:1 0 200px;min-height:0}
+.day-detail>header,.day-detail>.progress,.day-detail>h3{flex:none}
+#calendar-completed{background:white;border-radius:14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+@media(max-height:700px){
+  .month-nav{margin:3px 0}
+  .calendar-key{margin:5px 0 8px}
+  .day-detail{flex-basis:165px;padding:8px 0}
+  .day-detail .progress{margin:4px 0}
+  #calendar h3{margin:6px 0}
+  .day-detail .progress{min-height:20px}
+}
+@media(max-height:600px){
+  #calendar-days button{min-height:36px}
+  #calendar-days span{width:32px}
+}
+@media(max-height:550px){
+  .day-detail{flex-basis:42%;overflow-y:auto}
+  #calendar-completed{flex:none;overflow:hidden}
+}
 #restore-task-edit{background:transparent;padding-inline:10px}
 #calendar-completed .editor-slot{overflow:hidden}
 #calendar-completed button{position:relative;width:100%;text-align:left;border-radius:0;background:white}
@@ -209,7 +231,7 @@ input{font-family:inherit;font-weight:500}
 #badge-permission::backdrop{background:#34465f44;backdrop-filter:blur(3px)}
 #badge-permission p{color:#617994;line-height:1.45}
 #badge-permission button{min-height:44px;padding-inline:18px}
-</style><main id="root"><nav class="tabs" aria-label="Views">
+</style><main id="root"><div class="view-bar"><nav class="tabs" aria-label="Views">
   <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">
     <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="18" cy="29" r="14"/><circle cx="38" cy="12" r="8"/></svg>
   </button>
@@ -219,7 +241,7 @@ input{font-family:inherit;font-weight:500}
   <button id="calendartab" aria-label="Calendar" aria-pressed="false" aria-controls="calendar">
     <svg viewBox="0 0 52 52" aria-hidden="true"><rect x="6" y="9" width="40" height="37" rx="6"/><path d="M16 5v8M36 5v8M6 19h40"/><text id="calendar-icon-day" x="26" y="39" text-anchor="middle" fill="currentColor" stroke="none" font-size="18" font-weight="600"></text></svg>
   </button>
-</nav><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="Close bottle" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" aria-label="Edit Bubble tasks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z"/></svg></button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><span id="bottle-count" role="img"><span></span></span><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
+</nav></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="back" type="button" aria-label="Close bottle" hidden><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-6 7 6 7"/></svg></button><button id="edit-bottle" type="button" aria-label="Edit Bubble tasks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z"/></svg></button><div class="bottle-deck" id="bottle-deck"><div class="bottle-scroll" id="bottle-scroll"><div class="bottle-track" id="bottle-track"></div></div><span id="bottle-count" role="img"><span></span></span><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
   <div class="list-settings"><label for="generation-time">Reset Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div>
   <button id="select-tasks" aria-label="Select tasks">
@@ -236,6 +258,7 @@ input{font-family:inherit;font-weight:500}
     <button id="list-add-bottle" type="button" aria-label="New Bottle">＋</button>
   </div>
 </div></div><section id="calendar" aria-label="Calendar" hidden>
+  <div class="calendar-grid">
   <div class="month-nav">
     <button id="prev-month" aria-label="Previous month"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
     <h2 id="calendar-month" aria-live="polite"></h2>
@@ -244,6 +267,7 @@ input{font-family:inherit;font-weight:500}
   <div class="weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
   <div id="calendar-days" aria-labelledby="calendar-month" role="group"></div>
   <div class="calendar-key" aria-label="Completion rate">0%<i></i><i></i><i></i><i></i><i></i>100%</div>
+  </div>
   <section class="day-detail" aria-labelledby="calendar-date">
     <header><h2 id="calendar-date"></h2><strong id="calendar-percent"></strong></header>
     <div class="progress" id="calendar-progress"><div class="track"><div id="calendar-fill"></div></div><span id="calendar-count"></span></div>

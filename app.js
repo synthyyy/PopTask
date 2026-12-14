@@ -1937,28 +1937,19 @@ function draw(b, note=false, alpha=1, text=true) {
   c.globalAlpha = alpha;
   c.fill();
   c.strokeStyle = css(b.col);
-  c.globalAlpha = .36*alpha;
+  c.globalAlpha = .24*alpha;
   c.lineWidth = .9;
   c.stroke();
   c.clip();
   if (p.r >= 12) {
-    c.lineCap = c.lineJoin = 'round';
-    c.strokeStyle = '#fff';
-    // Trace the moving surface, including dents where bubbles meet.
-    function glint(first,last,inset,width,opacity) {
-      c.beginPath();
-      for (let k=first; k<=last; k++) {
-        const radius=p.r*b.shape[k]*inset;
-        c.lineTo(p.x+dirs[k][0]*radius,p.y+dirs[k][1]*radius);
-      }
-      c.lineWidth=p.r*width;
-      c.globalAlpha=alpha*opacity;
-      c.stroke();
-    }
-    glint(27,33,.83,.09,.29);
-    glint(28,32,.83,.05,.73);
-    glint(34,35,.83,.05,.78);
-    glint(4,10,.89,.042,.52);
+    const x = p.x - .39*p.r, y = p.y - .52*p.r;
+    const light = c.createRadialGradient(x,y,0,x,y,.7*p.r);
+    light.addColorStop(0, 'rgba(255,255,255,.39)');
+    light.addColorStop(.52, 'rgba(255,255,255,.14)');
+    light.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = light;
+    c.globalAlpha = alpha;
+    c.fill();
   }
   if (text) {
     drawBubbleLabel(b,p,alpha);
@@ -2058,12 +2049,16 @@ function layout(arr,t,dt,note,bottleId) {
       b.glide.y *= decay;
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
-    if(note) return driftBottleBubble(b,t*.83,dt,rx,ry,bottleId);
-    const anchorX = h-BOTTLE_HEIGHT < w*.6 ? w*(i+.5)/arr.length : w/2;
-    const driftX = .047*Math.sin(t*.00054+b.id*2) + .012*Math.sin(t*.00091+b.id);
-    const driftY = .048*Math.cos(t*.00066+b.id) + .012*Math.sin(t*.00039+b.id*3);
-    b.x+=((anchorX-b.x)*.0042+driftX)*dt;
-    b.y+=(((h-BOTTLE_HEIGHT)*.49-b.y)*.0042+driftY)*dt;
+    if(note) return driftBottleBubble(b,t*.52,dt,rx,ry,bottleId);
+    const height = h-BOTTLE_HEIGHT;
+    const anchorX = height < w*.6 ? w*(i+.5)/arr.length : w/2;
+    // A slow shared current moves even tightly packed groups. Each bubble
+    // follows a separate longer path as space opens around it.
+    const travel = Math.min(1,Math.min(w,height)/320);
+    const driftX = .096*Math.sin(t*.000215+b.id*2) + .052*Math.sin(t*.000155);
+    const driftY = .108*Math.cos(t*.000185+b.id) + .063*Math.cos(t*.000245);
+    b.x+=((anchorX-b.x)*.00135+travel*driftX)*dt;
+    b.y+=((height*.49-b.y)*.00135+travel*driftY)*dt;
   });
   softenContacts(arr,rx,ry,dt);
   const bounds = arr.map(b=>{
@@ -2120,8 +2115,8 @@ function layout(arr,t,dt,note,bottleId) {
 function driftBottleBubble(bubble, time, dt, rx, ry, bottleId) {
   const seed = bubble.id * 19 + bottleId * 17;
   const phase = time * (.00045 + (seed % 17) * .000035) + seed * 1.37;
-  const x = 50 + Math.sin(phase) * (10 + seed % 12);
-  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 14.5;
+  const x = 50 + Math.sin(phase) * (16 + seed % 14);
+  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 20;
   bubble.x += (x - bubble.x) * .010 * rx * dt;
   bubble.y += (y - bubble.y) * .010 * ry * dt;
 }

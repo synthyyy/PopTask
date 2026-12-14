@@ -276,6 +276,17 @@ function bindBottleTooltip(item, bottleId) {
   }, true);
 }
 
+function bottleListIcon(color) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 100 100');
+  icon.setAttribute('preserveAspectRatio', 'none');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.style.color = color;
+  icon.innerHTML = '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".15"/>' +
+    '<rect x="23" y="5" width="54" height="11" rx="4" fill="currentColor"/>';
+  return icon;
+}
+
 function buildDeckButton(bottleId) {
   const item = document.createElement('button');
   item.type = 'button';
@@ -391,7 +402,8 @@ function closeBottleEditor() {
   }
 }
 
-$('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
+const bottlesHeading = $('bottles-heading');
+$('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
 $('edit-bottle').onclick = event => showBottleEditor(bottles.find(b => b.id === selectedBottle), event.currentTarget);
 $('cancel-bottle').onclick = closeBottleEditor;
 bottleForm.addEventListener('keydown', event => {
@@ -560,7 +572,7 @@ function reconcileBubbles(previous, tasks, note) {
       id: task.id, name: task.name,
       x: note ? 50 + Math.random() * 10 : w * (.25 + Math.random() * .5),
       y: note ? 60 + Math.random() * 10 : h * (.2 + Math.random() * .6),
-      r: 0, font: 10, col: null, shape: Array(48).fill(1), fresh: true,
+      r: 0, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
     bubble.target = taskColor(task, index, tasks.length);
@@ -605,6 +617,7 @@ function renderList() {
   const groups = $('list-groups');
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
+  groups.append(bottlesHeading);
   for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup('Completed', 'done', done);
@@ -641,7 +654,7 @@ function renderGroup(title, status, tasks, bottle) {
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
     toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
-    toggle.append(label, count, chevron);
+    toggle.append(bottleListIcon(bottle.color), label, count, chevron);
   } else {
     toggle.textContent = title;
   }
@@ -868,7 +881,7 @@ function finish(event, cancel) {
     }
     sync();
   } else if (!cancel && g.horizontal && dx < 0 && -dx > Math.abs(dy) &&
-      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width * 55 / 100)) {
+      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
       g.row.style.transform = '';
       showBottleEditor(g.bottle, g.row, true);
@@ -974,7 +987,154 @@ function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;
   };
 }
 
-function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}function draw(b,note=false,alpha=1,text=true){let p=screen(b,note);if(p.r<.3)return;c.save();path(p.x,p.y,p.r,b.shape);c.fillStyle=css(b.col);c.globalAlpha=.3*alpha;c.fill();c.strokeStyle=css(b.col);c.globalAlpha=.29*alpha;c.lineWidth=.8;c.stroke();if(text){c.globalAlpha=alpha;c.fillStyle='#34465f';c.textAlign='center';c.textBaseline='middle';c.font=`500 ${b.font}px system-ui`;let lines=b.name.match(/.{1,6}/gu)||[''];lines=lines.slice(0,3);lines.forEach((s,i)=>c.fillText(s,p.x,p.y+(i-(lines.length-1)/2)*b.font*1.25,Math.max(1,p.r*1.65)))}c.restore()}
+function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}
+
+const graphemes = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
+const words = graphemes && new Intl.Segmenter('ja', { granularity: 'word' });
+const measure = document.createElement('canvas').getContext('2d');
+const labelFont = size => '500 ' + size + 'px system-ui';
+const textWidth = text => measure.measureText(text).width;
+
+// Only segment the prefix that could be visible, even for very long names.
+function visibleText(name, budget) {
+  let text = '';
+  const parts = graphemes ? graphemes.segment(name) : name;
+  for (const part of parts) {
+    text += graphemes ? part.segment : part;
+    if (textWidth(text) > budget) break;
+  }
+  return text;
+}
+
+function ellipsize(text, width) {
+  if (textWidth(text) <= width) return text;
+  if (textWidth('…') > width) return '';
+  let prefix = '';
+  for (const part of graphemes ? graphemes.segment(text) : text) {
+    const next = prefix + (graphemes ? part.segment : part);
+    if (textWidth(next + '…') > width) break;
+    prefix = next;
+  }
+  return prefix.trimEnd() + '…';
+}
+
+function breakPoints(text) {
+  const boundaries = new Set();
+  if (words) {
+    for (const part of words.segment(text)) {
+      // Prefer a break after a Japanese particle, keeping it with its noun.
+      if (!/^(は|が|の|を|に|へ|と|も|で|や|から|まで|より|です|ます)$/.test(part.segment)) {
+        boundaries.add(part.index);
+      }
+    }
+  }
+  const points = [];
+  let end = 0;
+  for (const part of graphemes ? graphemes.segment(text) : text) {
+    end += (graphemes ? part.segment : part).length;
+    const prev = text[end-1], next = text[end] || '';
+    const forbidden = /[「『（【〈《〔(“]/.test(prev) ||
+      /[、。，．！？：；」』）】〉》〕…ーぁぃぅぇぉゃゅょっァィゥェォャュョッ,.!?:;)]/.test(next);
+    const word = boundaries.has(end) || /\s/.test(prev) || /\s/.test(next);
+    points.push({ end, word, forbidden });
+  }
+  return points;
+}
+
+function wrapLabel(text, points, widths) {
+  const lines = [];
+  let start = 0, splits = 0;
+  for (const width of widths) {
+    const rest = text.slice(start);
+    if (textWidth(rest) <= width) return { lines: [...lines, rest], splits };
+    if (lines.length === widths.length-1) {
+      let last = ellipsize(rest, width);
+      // Avoid leaving a fragment of a Latin word or an opening bracket before the ellipsis.
+      last = last.replace(/(\S)\s+[a-z]+…$/i, '$1…').replace(/(.+)[「『（【〈《〔(“]…$/, '$1…');
+      if (!last) return null;
+      return { lines: [...lines, last], splits, truncated: true };
+    }
+    let preferred, legal, fit;
+    for (const p of points) {
+      if (p.end <= start) continue;
+      if (textWidth(text.slice(start, p.end).trimEnd()) > width) break;
+      fit = p;
+      if (p.forbidden) continue;
+      legal = p;
+      if (p.word) preferred = p;
+    }
+    const cut = preferred || legal || fit;
+    if (!cut) return null;
+    if (!preferred) splits++;
+    lines.push(text.slice(start, cut.end).trimEnd());
+    start = cut.end;
+    while (/\s/.test(text[start] || '')) start++;
+  }
+}
+
+function bubbleLabel(name, radius) {
+  measure.font = labelFont(12);
+  const text = visibleText(name, 6 * radius + 12);
+  const points = breakPoints(text);
+  const normal = radius >= 110 ? 18 : radius >= 85 ? 17 : 16;
+  let best = { lines: [], size: 12, score: -Infinity };
+  for (let size = normal; size >= 12; size--) {
+    measure.font = labelFont(size);
+    const step = size * 1.35;
+    for (let rows = 1; rows <= 3; rows++) {
+      // Fit each line's corners inside the smallest deformed outline.
+      const widths = Array.from({ length: rows }, (_, i) => {
+        const y = Math.abs(i - (rows-1)/2)*step + size*.55;
+        return 2*Math.sqrt(Math.max(0, (radius*.85)**2 - y*y));
+      });
+      if (widths[0] < size) break;
+      const result = wrapLabel(text, points, widths);
+      if (!result) continue;
+      const length = result.lines.join('').length;
+      const score = result.truncated ? length - result.splits : 10000 + size - result.splits*3;
+      if (score > best.score) best = { lines: result.lines, size, score };
+      if (!result.truncated && !result.splits) return best;
+    }
+  }
+  if (!best.lines.length && textWidth('…') <= radius*1.7) best.lines = ['…'];
+  return best;
+}
+
+function drawBubbleLabel(b, p, alpha) {
+  const label = b.label;
+  if (!label || !label.lines.length) return;
+  const { lines, size } = label;
+  const step = size*1.35;
+  c.font = labelFont(size);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#34465f';
+  c.globalAlpha = alpha * clamp((p.r / Math.max(1, label.radius) - .7) / .3, 0, 1);
+  for (let i = 0; i < lines.length; i++) {
+    c.fillText(lines[i], p.x, p.y + (i-(lines.length-1)/2)*step);
+  }
+}
+
+function draw(b, note=false, alpha=1, text=true) {
+  const p = screen(b,note);
+  if (p.r < .3) return;
+  c.save();
+  path(p.x,p.y,p.r,b.shape);
+  c.fillStyle = css(b.col);
+  c.globalAlpha = .3*alpha;
+  c.fill();
+  c.strokeStyle = css(b.col);
+  c.globalAlpha = .29*alpha;
+  c.lineWidth = .8;
+  c.stroke();
+  if (text) {
+    c.clip();
+    drawBubbleLabel(b,p,alpha);
+  }
+  c.restore();
+}
+
 function activeBubbleBase(count, weightSquares) {
   const height = h - BOTTLE_HEIGHT;
   const scale = height < w * .6 ? 1.11 : count <= 2 ? 1.18 : ACTIVE_BUBBLE_SCALE;
@@ -1038,9 +1198,11 @@ function layout(arr,t,dt,note,bottleId) {
     b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;
     b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
-    const radius = b.r*(note ? scale/100 : 1);
-    const font = clamp(radius*(note ? 1.45 : 1.2)/Math.max(4,Math.min(6,[...b.name].length)),7,note ? 19 : 16);
-    b.font+=(font-b.font)*.018*dt;
+    // Cache by settled size, independent of drift, contact and zoom.
+    const radius = Math.floor(target*(note ? scale/100 : 1));
+    if (b.label?.name !== b.name || b.label.radius !== radius) {
+      b.label = { name: b.name, radius, ...bubbleLabel(b.name, radius) };
+    }
     const phase=t*.00015+b.id*2.4;
     b.rest ??= b.shape.slice();
     for(let k=0;k<48;k++){
@@ -1138,6 +1300,7 @@ function crossesCap(from, to) {
   return x >= cap.x && x <= cap.x + cap.width;
 }
 
+let capLabel;
 function drawBottleCap(g, bottle) {
   const cap = bottleCap(g);
   const age = bottleFlights.at(-1)?.age;
@@ -1155,8 +1318,14 @@ function drawBottleCap(g, bottle) {
     c.fillStyle = '#34465f';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.font = '600 ' + Math.min(19, cap.height * .34) + 'px system-ui';
-    c.fillText(bottle.name, 0, 0, Math.max(1, cap.width - 14));
+    c.font = '600 16px system-ui';
+    const width = Math.floor((w - 12)*.54 - 14);
+    if (capLabel?.name !== bottle.name || capLabel.width !== width) {
+      measure.font = c.font;
+      const text = ellipsize(visibleText(bottle.name, width), width);
+      capLabel = { name: bottle.name, width, text };
+    }
+    if (cap.width >= width + 12) c.fillText(capLabel.text, 0, 0);
   }
   c.restore();
 }
@@ -1343,10 +1512,11 @@ function animateBottleDeposit(record, bubble, point, destination) {
   const incoming = document.createElement('div');
   incoming.className = 'bottle-incoming';
   incoming.setAttribute('aria-hidden', 'true');
-  incoming.textContent = record.name;
+  const label = bubbleLabel(record.name, size/2);
+  incoming.textContent = label.lines.join('\n');
   Object.assign(incoming.style, {
     left: (point.x - size / 2) + 'px', top: (point.y - size / 2) + 'px',
-    width: size + 'px', height: size + 'px', fontSize: bubble.font + 'px',
+    width: size + 'px', height: size + 'px', fontSize: label.size + 'px',
     borderColor: css(bubble.col), backgroundColor: 'rgba(' + bubble.col.join(',') + ',.65)',
   });
   stage.append(incoming);

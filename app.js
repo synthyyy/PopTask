@@ -868,7 +868,7 @@ function finish(event, cancel) {
     }
     sync();
   } else if (!cancel && g.horizontal && dx < 0 && -dx > Math.abs(dy) &&
-      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width * .75)) {
+      -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width * 55 / 100)) {
     if (g.bottle) {
       g.row.style.transform = '';
       showBottleEditor(g.bottle, g.row, true);

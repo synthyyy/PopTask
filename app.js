@@ -274,7 +274,19 @@ function bindBottleTooltip(item, bottleId) {
   }, true);
 }
 
-function bottleListIcon(color) {
+// Keep the gradient local to each SVG so hidden views do not affect other bottles.
+function glassSVG(key, seed) {
+  return `<defs><radialGradient id="glass-${key}">
+    <stop stop-color="white" stop-opacity=".88"/>
+    <stop offset="1" stop-color="white" stop-opacity="0"/>
+  </radialGradient></defs>
+  <g class="glass-light" stroke="none" fill="url(#glass-${key})" style="animation-delay:-${seed%9}s">
+    <ellipse cx="79" cy="47" rx="10" ry="20"/>
+    <ellipse cx="19" cy="70" rx="7" ry="19" opacity=".72"/>
+  </g>`;
+}
+
+function bottleListIcon(color, id) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 100 100');
   icon.setAttribute('preserveAspectRatio', 'none');
@@ -282,6 +294,7 @@ function bottleListIcon(color) {
   icon.style.color = color;
   icon.innerHTML = '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".15"/>' +
     '<rect x="23" y="5" width="54" height="11" rx="4" fill="currentColor"/>';
+  icon.insertAdjacentHTML('beforeend', glassSVG(id == null ? 'count' : 'icon-'+id, id ?? 0));
   return icon;
 }
 
@@ -291,7 +304,7 @@ function buildDeckButton(bottleId) {
   item.className = 'bottle-item';
   item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
     '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
-    '<g class="mini-notes"></g>' +
+    '<g class="mini-notes"></g>' + glassSVG('deck-'+bottleId, bottleId) +
     '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   const badge = document.createElement('span');
   badge.className = 'bottle-badge';
@@ -339,9 +352,11 @@ function renderDeck() {
       let svg = entries.get(bubble.id);
       if (svg) entries.delete(bubble.id);
       else {
-        svg = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         svg.dataset.id = bubble.id;
-        svg.setAttribute('fill-opacity', '.35');
+        svg.innerHTML = '<circle r="1" fill="currentColor" fill-opacity=".24" stroke="currentColor" stroke-width=".15" stroke-opacity=".4"/>' +
+          '<g class="glass-light" fill="url(#glass-deck-' + bottle.id + ')" style="animation-delay:-' + bubble.id%9 + 's">' +
+          '<circle cx=".39" cy="-.43" r=".43"/><circle cx="-.3" cy=".55" r=".32"/></g>';
         miniatures.append(svg);
       }
       bubble.miniature = svg;
@@ -1230,7 +1245,7 @@ function renderGroup(title, status, tasks, bottle) {
     const chevron = document.createElement('span');
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    toggle.append(bottleListIcon(bottle.color), label, count);
+    toggle.append(bottleListIcon(bottle.color, bottle.id), label, count);
     if (!selecting) {
       toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
       toggle.append(chevron);
@@ -1939,6 +1954,11 @@ function reflection(x,y,width,height,angle,opacity) {
   c.restore();
 }
 
+function lightPhase(id) {
+  const phase = activeSceneTime*T/(8500+(id*997)%6300) + id*2.4;
+  return reduceMotion.matches ? {sway:0,shine:0} : {sway:Math.sin(phase),shine:Math.cos(phase)};
+}
+
 function draw(b, note=false, alpha=1, text=true) {
   const p = screen(b,note);
   if (p.r < .3) return;
@@ -1958,9 +1978,7 @@ function draw(b, note=false, alpha=1, text=true) {
   c.fill();
   c.clip();
   if (r >= 12) {
-    const phase = activeSceneTime*T/(8500+(b.id*997)%6300) + b.id*2.4;
-    const sway = reduceMotion.matches ? 0 : Math.sin(phase);
-    const shine = reduceMotion.matches ? 0 : Math.cos(phase);
+    const {sway,shine} = lightPhase(b.id);
     const shift = .18*r*sway;
     const sheen = c.createLinearGradient(x-shift,y-r,x+shift,y+r);
     sheen.addColorStop(0, 'rgba(255,221,166,.38)');
@@ -2091,16 +2109,7 @@ function layout(arr,t,dt,note,bottleId) {
       b.glide.y *= decay;
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
-    if(note) return driftBottleBubble(b,t*.52,dt,rx,ry,bottleId);
-    const height = h-BOTTLE_HEIGHT;
-    const anchorX = height < w*.6 ? w*(i+.5)/arr.length : w/2;
-    // A slow shared current moves even tightly packed groups. Each bubble
-    // follows a separate longer path as space opens around it.
-    const travel = Math.min(1,Math.min(w,height)/320);
-    const driftX = .096*Math.sin(t*.000215+b.id*2) + .052*Math.sin(t*.000155);
-    const driftY = .108*Math.cos(t*.000185+b.id) + .063*Math.cos(t*.000245);
-    b.x+=((anchorX-b.x)*.00135+travel*driftX)*dt;
-    b.y+=((height*.49-b.y)*.00135+travel*driftY)*dt;
+    driftBubble(b,t,dt,rx,ry,note,bottleId,i,arr.length);
   });
   softenContacts(arr,rx,ry,dt);
   const bounds = arr.map(b=>{
@@ -2154,15 +2163,18 @@ function layout(arr,t,dt,note,bottleId) {
   }
 }
 
-function driftBottleBubble(bubble, time, dt, rx, ry, bottleId) {
-  const seed = bubble.id * 19 + bottleId * 17;
-  const phase = time * (.00045 + (seed % 17) * .000035) + seed * 1.37;
-  const x = 50 + Math.sin(phase) * (16 + seed % 14);
-  const y = 65 + Math.cos(phase * (1.1 + (seed % 7) * .08)) * 20;
-  bubble.x += (x - bubble.x) * .010 * rx * dt;
-  bubble.y += (y - bubble.y) * .010 * ry * dt;
+// One gently varying orbit for both scenes. Bottle coordinates are percentages.
+function driftBubble(bubble, time, dt, rx, ry, note, bottleId, index, count) {
+  const seed = bubble.id * 19 + (bottleId ?? 0) * 17;
+  const phase = time * (note ? .32 : .52) * (.00045 + (seed % 17) * .000035) + seed * 1.37;
+  const height = h - BOTTLE_HEIGHT;
+  const centerX = note ? 50 : height < w*.6 ? w*(index+.5)/count : w/2;
+  const x = centerX + Math.sin(phase) * (16 + seed % 14) * (note ? 1 : Math.min(w,400)/100);
+  const y = (note ? 65 : height*.49) + Math.cos(phase * (1.1 + (seed % 7)*.08)) * (note ? 20 : Math.min(height,620)*.2);
+  const ease = note ? .0065 : .00155;
+  bubble.x += (x-bubble.x)*ease*rx*dt;
+  bubble.y += (y-bubble.y)*ease*ry*dt;
 }
-
 
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {
   return { x: g.x + 23 * g.sx, y: g.y + 5 * g.sy, width: 54 * g.sx, height: 11 * g.sy };
@@ -2219,6 +2231,13 @@ function bottle() {
   c.fill();
   c.save();
   c.clip();
+  const {sway,shine} = lightPhase(selected.id);
+  c.save();
+  c.translate(g.x,g.y);
+  c.scale(g.sx,g.sy);
+  reflection(80+sway*3,46+shine*5,10,22,.08,.76+.1*shine);
+  reflection(17-sway*2,69-shine*4,7,19,-.06,.53-.09*shine);
+  c.restore();
   notes.forEach(bubble => {
     if (!(held?.b === bubble && held.drag)) draw(bubble, true, 1, zoom > .8);
   });
@@ -2480,6 +2499,7 @@ function animateBottleDeposit(record, bubble, point, destination) {
   Object.assign(incoming.style, {
     left: (point.x - size / 2) + 'px', top: (point.y - size / 2) + 'px',
     width: size + 'px', height: size + 'px', fontSize: label.size + 'px',
+    backgroundImage: 'radial-gradient(ellipse at 70% 24%, #ffffffcf, transparent 33%), radial-gradient(circle, #ffffff9c, transparent 72%)',
     borderColor: css(bubble.col), backgroundColor: 'rgba(' + bubble.col.join(',') + ',.65)',
   });
   stage.append(incoming);
@@ -2548,11 +2568,11 @@ function updateBottleScenes(ms, dt) {
     for (const bubble of scene.bubbles) {
       const oval = bubble.miniature;
       if (!oval) continue;
-      oval.setAttribute('cx', bubble.x);
-      oval.setAttribute('cy', bubble.y);
-      oval.setAttribute('rx', Math.min(10, bubble.r * .44) * (bubble.shape[0] + bubble.shape[24]) / 2);
-      oval.setAttribute('ry', Math.min(10, bubble.r * .44) * ratio * (bubble.shape[12] + bubble.shape[36]) / 2);
-      oval.setAttribute('fill', css(bubble.col));
+      const radius = Math.min(10, bubble.r * .44);
+      const rx = radius * (bubble.shape[0] + bubble.shape[24]) / 2;
+      const ry = radius * ratio * (bubble.shape[12] + bubble.shape[36]) / 2;
+      oval.setAttribute('transform', 'translate('+bubble.x+' '+bubble.y+') scale('+rx+' '+ry+')');
+      oval.style.color = css(bubble.col);
     }
   }
 }

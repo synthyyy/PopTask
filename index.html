@@ -17,6 +17,10 @@
 #reset-completed{order:2;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:3;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
 .celebration-message{top:50%;transform:translateY(-50%)}
 
+@keyframes bottle-light{from{transform:rotate(-6deg);opacity:.65}to{transform:rotate(6deg);opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+  .glass-light{transform-box:fill-box;transform-origin:center;animation:bottle-light 6s ease-in-out infinite alternate}
+}
 .bottle-deck{--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:20px;position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
 .bottle-deck[aria-hidden=true]{pointer-events:none}
 .bottle-deck[aria-hidden=true] button,.bottle-deck[aria-hidden=true] .bottle-scroll{pointer-events:none}

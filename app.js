@@ -2051,12 +2051,12 @@ function layout(arr,t,dt,note,bottleId) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
-  const weights = arr.map((_,i)=>1-(note ? .48 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
+  const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const base = note
-    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .54 : .40)/(rx*ry*Math.PI*sum)))
+    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .54 : .48)/(rx*ry*Math.PI*sum)))
     : activeBubbleBase(arr.length,sum);
-  const margin = note ? Math.min(4,base*.21) : 1.4;
+  const margin = note ? Math.min(1.25,base*.09) : 1.4;
   arr.forEach((b,i)=>{
     const target = base*weights[i];
     b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
@@ -2104,7 +2104,8 @@ function layout(arr,t,dt,note,bottleId) {
       b.glide.y *= decay;
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
-    driftBubble(b,t,dt,rx,ry,note,bottleId,i,arr.length);
+    if (note) driftInBottle(b,t,dt,rx,ry,bottleId);
+    else driftBubble(b,t,dt,i,arr.length);
   });
   softenContacts(arr,rx,ry,dt);
   const bounds = arr.map(b=>{
@@ -2124,6 +2125,9 @@ function layout(arr,t,dt,note,bottleId) {
         const overlap=extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
         if(overlap<=0) continue;
         error=Math.max(error,overlap);
+        if (note && pass === 0 && held?.b !== a && held?.b !== b) {
+          bouncePair(a,b,ux,uy);
+        }
         const share=held?.b===a ? 0 : held?.b===b ? 1 : .5;
         a.x-=ux*rx*overlap*share;
         a.y-=uy*ry*overlap*share;
@@ -2134,6 +2138,12 @@ function layout(arr,t,dt,note,bottleId) {
     arr.forEach((b,i)=>{
       if(held?.b===b&&held.drag) return;
       const [l,r,u,d]=bounds[i];
+      if (note && b.velocity && pass === 0) {
+        if (b.x<l) b.velocity.x=Math.abs(b.velocity.x);
+        if (b.x>r) b.velocity.x=-Math.abs(b.velocity.x);
+        if (b.y<u) b.velocity.y=Math.abs(b.velocity.y);
+        if (b.y>d) b.velocity.y=-Math.abs(b.velocity.y);
+      }
       const x=clamp(b.x,l,r), y=clamp(b.y,u,d);
       error=Math.max(error,Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
       b.x=x; b.y=y;
@@ -2158,27 +2168,44 @@ function layout(arr,t,dt,note,bottleId) {
   }
 }
 
-// Bottle positions are percentages. Spread orbit centers around the available space.
-function driftBubble(bubble, time, dt, rx, ry, note, bottleId, index, count) {
-  const seed = bubble.id * 19 + (bottleId ?? 0) * 17;
+// Integrate in equal-length units before converting to bottle percentages.
+function driftInBottle(b, time, dt, rx, ry, bottleId) {
+  const seed = b.id*2.4 + bottleId*1.7;
+  const speed = .016 + (b.id%7)*.0009;
+  const v = b.velocity ??= {x:speed*Math.cos(seed), y:speed*Math.sin(seed)};
+  const turn = .0025*Math.sin(time*.00032+seed)*dt;
+  const angle = Math.atan2(v.y,v.x) + turn;
+  const current = Math.hypot(v.x,v.y);
+  const next = current + (speed-current)*(1-Math.exp(-.012*dt));
+  v.x = Math.cos(angle)*next;
+  v.y = Math.sin(angle)*next;
+  b.x += v.x*rx*dt;
+  b.y += v.y*ry*dt;
+}
+
+// Exchange only the approaching component. Keep tangential motion for glancing hits.
+function bouncePair(a,b,ux,uy) {
+  const va=a.velocity, vb=b.velocity;
+  if (!va || !vb) return;
+  const closing = (va.x-vb.x)*ux + (va.y-vb.y)*uy;
+  if (closing <= 0) return;
+  const impulse = closing*.94;
+  va.x -= impulse*ux;
+  va.y -= impulse*uy;
+  vb.x += impulse*ux;
+  vb.y += impulse*uy;
+}
+
+function driftBubble(bubble, time, dt, index, count) {
+  const seed = bubble.id * 19;
   const rate = .00045 + (seed % 17) * .000035;
-  const phase = time * (note ? .32 : .52) * rate + seed * 1.37;
+  const phase = time * .52 * rate + seed * 1.37;
   const height = h - BOTTLE_HEIGHT;
-  let centerX = height < w*.6 ? w*(index+.5)/count : w/2;
-  let centerY = height*.49;
-  if (note) {
-    const angle = index * 2.4;
-    const spread = count === 1 ? 0 : Math.sqrt((index+1)/count);
-    centerX = 50 + 32*spread*Math.cos(angle);
-    centerY = 65 + 22*spread*Math.sin(angle);
-  }
-  const x = centerX + Math.sin(phase) * (16 + seed % 14) * (note ? .74 : Math.min(w,400)/100);
-  const vertical = time * rate * (.28 + (seed % 11)*.019) + seed*2.13;
-  const y = centerY + (note ? Math.cos(vertical)*15 :
-    Math.cos(phase * (1.1 + (seed % 7)*.08)) * Math.min(height,620)*.2);
-  const ease = note ? .0065 : .00155;
-  bubble.x += (x-bubble.x)*ease*rx*dt;
-  bubble.y += (y-bubble.y)*ease*ry*dt;
+  const centerX = height < w*.6 ? w*(index+.5)/count : w/2;
+  const x = centerX + Math.sin(phase)*(16 + seed % 14)*Math.min(w,400)/100;
+  const y = height*.49 + Math.cos(phase*(1.1 + (seed % 7)*.08))*Math.min(height,620)*.2;
+  bubble.x += (x-bubble.x)*.00155*dt;
+  bubble.y += (y-bubble.y)*.00155*dt;
 }
 
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {

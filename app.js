@@ -2017,8 +2017,47 @@ function extent(b, ux, uy) {
   return b.r * max;
 }
 
-function softenContacts(arr, rx, ry, dt) {
+// Sample the midpoint of each quadratic segment used by path(), in unit radii.
+function bottleOutline(b) {
+  const points = b.outline ??= new Float32Array(96);
+  for (let k=0;k<48;k++) {
+    const prev=(k+47)%48, next=(k+1)%48;
+    for (let axis=0;axis<2;axis++) {
+      points[2*k+axis] = (dirs[prev][axis]*b.shape[prev] +
+        6*dirs[k][axis]*b.shape[k] + dirs[next][axis]*b.shape[next])/8;
+    }
+  }
+}
+
+// A separating edge on either outline rules out contact, even for tilted bubbles.
+function bottleContact(a,b,dx,dy) {
+  let depth=Infinity, x=0, y=0;
+  for (const sign of [1,-1]) {
+    const first=sign===1?a:b, second=sign===1?b:a;
+    const p=first.outline, q=second.outline;
+    for (let i=0;i<96;i+=2) {
+      const j=(i+2)%96;
+      const nx=p[j+1]-p[i+1], ny=p[i]-p[j];
+      const offset=sign*(dx*nx+dy*ny);
+      if (offset<0) continue;
+      let min=Infinity;
+      for (let k=0;k<96;k+=2) min=Math.min(min,q[k]*nx+q[k+1]*ny);
+      const overlap=first.r*(p[i]*nx+p[i+1]*ny)-second.r*min-offset;
+      if (overlap<=0) return null;
+      const length=Math.sqrt(nx*nx+ny*ny);
+      if (overlap<depth*length) {
+        depth=overlap/length;
+        x=sign*nx/length;
+        y=sign*ny/length;
+      }
+    }
+  }
+  return {depth,x,y};
+}
+
+function softenContacts(arr, rx, ry, dt, note) {
   for (const b of arr) {
+    if (note) bottleOutline(b);
     const pressure = b.pressure ??= new Float32Array(48);
     pressure.fill(0);
   }
@@ -2028,8 +2067,10 @@ function softenContacts(arr, rx, ry, dt) {
       const b = arr[j], dx = (b.x-a.x)/rx, dy = (b.y-a.y)/ry;
       const d = Math.hypot(dx,dy);
       if (!d || d > (a.r+b.r)*1.16 + 2) continue;
-      const ux = dx/d, uy = dy/d;
-      const gap = d - extent(a,ux,uy) - extent(b,-ux,-uy);
+      const hit = note && bottleContact(a,b,dx,dy);
+      if (note && !hit) continue;
+      const ux = note ? hit.x : dx/d, uy = note ? hit.y : dy/d;
+      const gap = note ? -hit.depth : d - extent(a,ux,uy) - extent(b,-ux,-uy);
       const load = .055 * clamp(1 - (gap-1.5)/Math.max(2,Math.min(a.r,b.r)*.1),0,1);
       // Broad cosine lobes keep the contact curved. Saturate combined pressure smoothly.
       for (let k = 0; k < dirs.length; k++) {
@@ -2054,9 +2095,9 @@ function layout(arr,t,dt,note,bottleId) {
   const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const base = note
-    ? Math.min(33/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .54 : .48)/(rx*ry*Math.PI*sum)))
+    ? Math.min(35/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .60 : .54)/(rx*ry*Math.PI*sum)))
     : activeBubbleBase(arr.length,sum);
-  const margin = note ? Math.min(1.25,base*.09) : 1.4;
+  const margin = note ? 0 : 1.4;
   arr.forEach((b,i)=>{
     const target = base*weights[i];
     b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
@@ -2107,7 +2148,8 @@ function layout(arr,t,dt,note,bottleId) {
     if (note) driftInBottle(b,t,dt,rx,ry,bottleId);
     else driftBubble(b,t,dt,i,arr.length);
   });
-  softenContacts(arr,rx,ry,dt);
+  softenContacts(arr,rx,ry,dt,note);
+  if (note) arr.forEach(bottleOutline);
   const bounds = arr.map(b=>{
     const left=extent(b,-1,0)*rx, right=extent(b,1,0)*rx;
     const top=extent(b,0,-1)*ry, bottom=extent(b,0,1)*ry;
@@ -2121,8 +2163,10 @@ function layout(arr,t,dt,note,bottleId) {
         const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const d=Math.hypot(dx,dy);
         if(d>(a.r+b.r)*1.12+margin) continue;
-        const ux=d?dx/d:1, uy=d?dy/d:0;
-        const overlap=extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
+        const hit=note && bottleContact(a,b,dx,dy);
+        if (note && !hit) continue;
+        const ux=note?hit.x:(d?dx/d:1), uy=note?hit.y:(d?dy/d:0);
+        const overlap=note?hit.depth:extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
         if(overlap<=0) continue;
         error=Math.max(error,overlap);
         if (note && pass === 0 && held?.b !== a && held?.b !== b) {
@@ -2148,7 +2192,7 @@ function layout(arr,t,dt,note,bottleId) {
       error=Math.max(error,Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
       b.x=x; b.y=y;
     });
-    if(error<margin*.035) return;
+    if(error<(note ? .015 : margin*.035)) return;
   }
   // A wall can pin a growing pair. Limit growth until their centers move apart.
   for (let i=0; i<arr.length; i++) {
@@ -2157,6 +2201,16 @@ function layout(arr,t,dt,note,bottleId) {
       const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
       const d=Math.hypot(dx,dy);
       if (d >= (a.r+b.r)*1.12+margin) continue;
+      if (note) {
+        const hit=bottleContact(a,b,dx,dy);
+        if (hit) {
+          const span=dx*hit.x+dy*hit.y+hit.depth;
+          const ratio=Math.max(0,1-hit.depth/span);
+          a.r*=ratio;
+          b.r*=ratio;
+        }
+        continue;
+      }
       const ux=d?dx/d:1, uy=d?dy/d:0;
       const span=extent(a,ux,uy)+extent(b,-ux,-uy);
       if (span > 0 && d < span+margin*.8) {

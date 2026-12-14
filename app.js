@@ -178,7 +178,7 @@ function resetCompleted() {
   if (!completed.length) return;
   save();
   for (const task of completed) {
-    const { status, bottleId } = completedDestination(task);
+    const { status, bottleId } = task.auto ? {status:'active'} : completedDestination(task);
     assignLocation(task, status, bottleId);
   }
   sync();
@@ -305,7 +305,13 @@ function buildDeckButton(bottleId) {
   return item;
 }
 
+const bottleCount = $('bottle-count');
+bottleCount.prepend(bottleListIcon('currentColor'));
+
 function renderDeck() {
+  bottleCount.lastElementChild.textContent = '\u00d7' + bottles.length;
+  bottleCount.classList.toggle('stacked', bottles.length >= 100);
+  bottleCount.setAttribute('aria-label', bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
   const ids = new Set(bottles.map(bottle => bottle.id));
   const firstPaint = !deckButtons.size;
   for (const [id, item] of deckButtons) {
@@ -499,10 +505,10 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
   tasks.forEach((task, index) => {
     const face = document.createElement('div');
     face.className = 'bottle-task';
-    const row = bottleForm.classList.contains('bubble-editor') ? swipeableEditorRow(face, () => {
+    const row = swipeableEditorRow(face, () => {
       remove(task);
       renderBottleTasks();
-    }) : face;
+    });
     row.dataset.id = task.id;
     const dot = document.createElement('span');
     dot.className = 'check';
@@ -751,6 +757,7 @@ function showTaskEditor(task, source, day = null) {
   setRepeatSwitch(taskRepeat, task?.auto);
   $('task-memo-field').hidden = Boolean(task?.archived);
   $('task-repeat-field').hidden = Boolean(day);
+  $('task-edit-form').classList.toggle('calendar-edit', Boolean(day));
   for (const radio of taskColors) radio.checked = radio.value === task?.color;
   openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
 }
@@ -880,7 +887,14 @@ async function checkGeneration() {
     // Both steps can be retried using the same cycle ID after a reload.
     await calendarHistory.commit(cycle, items);
     const completed = records.filter(task => task.status === 'done');
-    const next = records.filter(task => task.status !== 'done');
+    let moved = false;
+    const next = records.filter(task => task.status !== 'done').map(task => {
+      if (task.status !== 'jar' || !task.auto) return task;
+      const copy = {...task};
+      assignLocation(copy, 'active');
+      moved = true;
+      return copy;
+    });
     let nextId = uid;
     for (const task of completed) {
       if (!task.auto) continue;
@@ -890,7 +904,7 @@ async function checkGeneration() {
     }
 
     const nextHistory = history.slice();
-    if (completed.length) nextHistory.push(structuredClone({records,bottles}));
+    if (completed.length || moved) nextHistory.push(structuredClone({records,bottles}));
     const updated = {
       records:next, uid:nextId, history:nextHistory.slice(-100),
       lastDate:today, firstReset:false,

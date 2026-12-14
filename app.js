@@ -354,6 +354,45 @@ function renderDeck() {
   if (firstPaint) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
 }
 
+// iOS pans the visual viewport independently of the fixed layout viewport.
+const viewport = window.visualViewport;
+let editorScroll = null;
+let viewportFrame = 0;
+function updateEditorViewport() {
+  const style = document.documentElement.style;
+  if (viewport) {
+    style.setProperty('--view-height', viewport.height + 'px');
+    style.setProperty('--view-width', viewport.width + 'px');
+    style.setProperty('--view-top', viewport.offsetTop + 'px');
+    style.setProperty('--view-left', viewport.offsetLeft + 'px');
+  }
+}
+function scheduleEditorViewport() {
+  cancelAnimationFrame(viewportFrame);
+  viewportFrame = requestAnimationFrame(updateEditorViewport);
+}
+viewport?.addEventListener('resize', scheduleEditorViewport);
+viewport?.addEventListener('scroll', scheduleEditorViewport);
+window.addEventListener('resize', scheduleEditorViewport);
+window.addEventListener('pageshow', scheduleEditorViewport);
+
+function openEditor(overlay, focus) {
+  editorScroll ??= window.scrollY;
+  updateEditorViewport();
+  overlay.hidden = false;
+  overlay.querySelector('form').scrollTop = 0;
+  focus.focus({ preventScroll: true });
+}
+
+function hideEditor(overlay) {
+  overlay.hidden = true;
+  if (document.querySelector('.overlay:not([hidden])')) return;
+  const top = editorScroll;
+  editorScroll = null;
+  if (top !== null) window.scrollTo(0, top);
+  scheduleEditorViewport();
+}
+
 const bottleForm = $('bottle-form');
 const bottleNameInput = $('bottle-name');
 const bottleDeleteChoices = $('bottle-delete-actions');
@@ -396,11 +435,9 @@ function showBottleEditor(bottle, trigger, deleting = false) {
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
-  $('bottle-modal').hidden = false;
   $('bottle-tasks').hidden = !bottle || tab;
   if (!$('bottle-tasks').hidden) renderBottleTasks(0);
-  bottleForm.scrollTop = 0;
-  (bottle ? $('cancel-bottle') : bottleNameInput).focus({ preventScroll: true });
+  openEditor($('bottle-modal'), bottle ? $('cancel-bottle') : bottleNameInput);
 }
 
 const bottleTaskList = $('bottle-task-list');
@@ -507,11 +544,11 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 function closeBottleEditor() {
   endBottleTaskDrag(false);
-  $('bottle-modal').hidden = true;
-  if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus();
+  hideEditor($('bottle-modal'));
+  if (bottleEditorTrigger?.isConnected) bottleEditorTrigger.focus({ preventScroll: true });
   else if (tab) {
     const button = $('list-groups').querySelector('[data-bottle-id="' + editingBottle + '"] .section-toggle');
-    (button ?? $('listtab')).focus();
+    (button ?? $('listtab')).focus({ preventScroll: true });
   }
 }
 
@@ -598,15 +635,13 @@ function showTaskEditor(task, source) {
   $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
   deleteTaskEdit.hidden = !task;
   editingTask = { task, source, inBottle };
-  task ??= { name: '' };
-  taskName.value = task.name;
-  for (const radio of taskColors) radio.checked = radio.value === task.color;
-  taskEdit.hidden = false;
-  taskName.focus();
+  taskName.value = task?.name ?? '';
+  for (const radio of taskColors) radio.checked = radio.value === task?.color;
+  openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
 }
 
 function closeTaskEditor() {
-  taskEdit.hidden = true;
+  hideEditor(taskEdit);
   const editing = editingTask;
   editingTask = null;
   if (editing?.inBottle) {
@@ -616,8 +651,8 @@ function closeTaskEditor() {
     (button ?? $('add-bottle-task')).focus({ preventScroll: true });
     return;
   }
-  if (editing?.source.isConnected) editing.source.focus();
-  else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus();
+  if (editing?.source.isConnected) editing.source.focus({ preventScroll: true });
+  else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus({ preventScroll: true });
 }
 
 $('cancel-task-edit').onclick = closeTaskEditor;
@@ -641,13 +676,8 @@ $('task-edit-form').onsubmit = event => {
   }
   const selectedColor = taskColors.value || undefined;
   if (!editingTask.task) {
-    save();
-    const task = { id: uid++, name, auto: false, color: selectedColor };
-    assignLocation(task, 'jar', editingBottle);
-    records.unshift(task);
-    editingTask.task = task;
+    editingTask.task = addTask(name, editingBottle, selectedColor);
     editingTask.added = true;
-    sync();
   } else if (editingTask.task.name !== name || editingTask.task.color !== selectedColor) {
     save();
     Object.assign(editingTask.task, { name, color: selectedColor });
@@ -749,10 +779,17 @@ function render() {
 
 function renderList() {
   const groups = $('list-groups');
+  const drafts = new Map([...groups.querySelectorAll('.inline-entry input')]
+    .filter(input => input.value)
+    .map(input => [input.closest('.section').id, input.value]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
   groups.append(bottlesHeading);
   for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
+  for (const [id, value] of drafts) {
+    const input = $(id)?.querySelector('.inline-entry input');
+    if (input) input.value = value;
+  }
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup('Completed', 'done', done);
 }
@@ -844,6 +881,7 @@ function renderGroup(title, status, tasks, bottle) {
   for (const [index, task] of tasks.entries()) {
     rows.append(makeTaskRow(task, index, tasks.length));
   }
+  if (bottle) rows.append(bottleEntry(bottle));
   if (status !== 'active') group.append(titleBar);
   group.append(rows);
   $('list-groups').append(group);
@@ -1008,32 +1046,72 @@ function begin(event, row, slot, task, reorder, bottle) {
   }
   if (reorder) {
     root.setPointerCapture(event.pointerId);
-    slot.style.zIndex = 5;
-    slot.style.boxShadow = '0 5px 16px #34465f33';
+    gesture.pointerX = event.clientX;
+    const box = row.getBoundingClientRect();
+    const preview = row.cloneNode(true);
+    preview.classList.add('drag-preview');
+    preview.inert = true;
+    Object.assign(preview.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px' });
+    document.body.append(preview);
+    gesture.preview = preview;
+    slot.classList.add('drag-source');
+    root.classList.add('task-dragging');
   }
 }
 
-function listTarget(y, sourceStatus) {
-  const groups = [...document.querySelectorAll('.list-group')];
-  const destination = groups.find(group => {
-    const bounds = group.getBoundingClientRect();
-    return y >= bounds.top - 8 && y <= bounds.bottom;
+const footer = document.querySelector('.footer');
+
+function listDrop(g, x, y) {
+  if (y < 0 || y >= footer.getBoundingClientRect().top) return null;
+  let group = [...$('list-groups').querySelectorAll('.list-group')].find(node => {
+    const box = node.getBoundingClientRect();
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   });
-  if (destination?.dataset.status === 'done' && sourceStatus !== 'done') return null;
-  return destination;
+  if (!group || (group.dataset.status === 'done' && g.task.status !== 'done')) return null;
+  if (group.dataset.status === 'active' && g.task.status === 'done') {
+    const original = completedDestination(g.task);
+    if (original.status === 'jar') group = $('jar-' + original.bottleId).parentElement;
+  }
+  const rows = group.querySelector('.section');
+  const slots = rows.hidden ? [] : [...rows.querySelectorAll('.slot')].filter(slot => slot !== g.slot);
+  const before = slots.find(slot => {
+    const box = slot.getBoundingClientRect();
+    return y < box.top + box.height / 2;
+  });
+  return { group, before, marker: before ?? slots.at(-1) };
+}
+
+function clearDrop(drop) {
+  drop?.group.classList.remove('drop-target');
+  drop?.marker?.classList.remove('insert-before', 'insert-after');
 }
 
 function updateListDrag() {
-  if (!gesture?.reorder) return;
   const g = gesture;
-  const offset = g.pointerY - g.y + window.scrollY - g.scrollStart;
-  g.slot.style.transform = 'translateY(' + offset + 'px)';
-  const target = listTarget(g.pointerY, g.task.status);
-  if (target !== g.target) {
-    g.target?.classList.remove('drop-target');
-    target?.classList.add('drop-target');
-    g.target = target;
-  }
+  g.preview.style.transform = 'translate(' + (g.pointerX - g.x) + 'px,' + (g.pointerY - g.y) + 'px)';
+  const drop = listDrop(g, g.pointerX, g.pointerY);
+  if (drop?.group === g.drop?.group && drop?.before === g.drop?.before) return;
+  clearDrop(g.drop);
+  g.drop = drop;
+  drop?.group.classList.add('drop-target');
+  drop?.marker?.classList.add(drop.before ? 'insert-before' : 'insert-after');
+}
+
+function moveListTask(task, { group, before }) {
+  const { status, bottleId: id } = group.dataset;
+  const bottleId = id === undefined ? undefined : Number(id);
+  const members = records.filter(item => item.status === status &&
+    (status !== 'jar' || item.bottleId === bottleId));
+  const next = before && members.find(item => item.id === Number(before.dataset.id));
+  const old = members.indexOf(task);
+  if (old >= 0 && members[old + 1] === next) return;
+  save();
+  records.splice(records.indexOf(task), 1);
+  assignLocation(task, status, bottleId);
+  const last = members.filter(item => item !== task).at(-1);
+  const index = next ? records.indexOf(next) : last ? records.indexOf(last) + 1 : records.length;
+  records.splice(index, 0, task);
+  sync();
 }
 
 function scrollListDuringDrag(dt) {
@@ -1047,7 +1125,7 @@ function scrollListDuringDrag(dt) {
   }
   if (gesture.bottleSort && !gesture.moved) return;
   const y = gesture.bottleSort ? gesture.pointer : gesture.pointerY;
-  const bottom = document.querySelector('.footer').getBoundingClientRect().top;
+  const bottom = footer.getBoundingClientRect().top;
   const edge = 60;
   const speed = y < edge ? -clamp((edge - y) / edge, 0, 1)
     : y > bottom - edge ? clamp((y - bottom + edge) / edge, 0, 1) : 0;
@@ -1069,6 +1147,7 @@ root.addEventListener('pointermove', event => {
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {
+    g.pointerX = event.clientX;
     g.pointerY = event.clientY;
     updateListDrag();
     return;
@@ -1102,31 +1181,13 @@ function finish(event, cancel) {
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {
-    g.target?.classList.remove('drop-target');
-    const position = event.clientY - g.y + window.scrollY - g.scrollStart;
-    let destination = !cancel && Math.abs(position) > 5 && listTarget(event.clientY, g.task.status);
-    if (destination?.dataset.status === 'active' && g.task.status === 'done') {
-      const original = completedDestination(g.task);
-      if (original.status === 'jar') destination = document.querySelector('[data-bottle-id="' + original.bottleId + '"]');
-    }
-    if (destination) {
-      const { status, bottleId: id } = destination.dataset;
-      const bottleId = id === undefined ? undefined : Number(id);
-      const members = records.filter(task => task !== g.task &&
-        task.status === status && (status !== 'jar' || task.bottleId === bottleId));
-      const before = [...destination.querySelectorAll('.slot')].find(slot => {
-        if (slot === g.slot || slot.parentElement.hidden) return false;
-        const box = slot.getBoundingClientRect();
-        return event.clientY < box.top + box.height / 2;
-      });
-      save();
-      records = records.filter(task => task !== g.task);
-      assignLocation(g.task, status, bottleId);
-      const index = before ? records.findIndex(task => task.id === Number(before.dataset.id))
-        : members.length ? records.indexOf(members.at(-1)) + 1 : records.length;
-      records.splice(index, 0, g.task);
-    }
-    sync();
+    const distance = dy + window.scrollY - g.scrollStart;
+    const drop = !cancel && Math.abs(distance) > 5 && listDrop(g, event.clientX, event.clientY);
+    clearDrop(g.drop);
+    g.preview.remove();
+    g.slot.classList.remove('drag-source');
+    root.classList.remove('task-dragging');
+    if (drop) moveListTask(g.task, drop);
   } else if (!cancel && g.horizontal && dx < 0 && -dx > Math.abs(dy) &&
       -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
@@ -1186,8 +1247,30 @@ function switchTab(value) {
 $('bubble').onclick = () => switchTab(false);
 $('listtab').onclick = () => switchTab(true);
 $('back').onclick = () => open(false);
-$('undo').innerHTML = undoIcon;
-$('undo').onclick = () => {
+const undoButton = $('undo');
+undoButton.innerHTML = undoIcon;
+// Some mobile browsers suppress the synthesized click after a swipe.
+let undoTouch;
+undoButton.addEventListener('touchstart', event => {
+  undoTouch = event.touches.length === 1 ? event.touches[0] : null;
+}, { passive: true });
+undoButton.addEventListener('touchmove', event => {
+  const point = event.touches[0];
+  if (undoTouch && Math.hypot(point.clientX - undoTouch.clientX, point.clientY - undoTouch.clientY) > 8) {
+    undoTouch = null;
+  }
+}, { passive: true });
+undoButton.addEventListener('touchcancel', () => { undoTouch = null; });
+undoButton.addEventListener('touchend', event => {
+  const start = undoTouch;
+  undoTouch = null;
+  const point = event.changedTouches[0];
+  if (!start || start.identifier !== point.identifier || event.touches.length || !event.cancelable ||
+      !undoButton.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
+  event.preventDefault();
+  undoButton.click();
+}, { passive: false });
+undoButton.onclick = () => {
   if (gesture || !history.length) return;
   ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
@@ -1201,20 +1284,41 @@ $('undo').onclick = () => {
   bottleFlights = [];
   sync();
 };
-function add() {
-  const name = $('input').value.trim();
-  if (!name) return;
+function addTask(name, bottleId, color) {
   save();
-  const task = { name, id: uid++, auto: false };
-  assignLocation(task, inside ? 'jar' : 'active', selectedBottle);
+  const task = { name, id: uid++, auto: false, color };
+  assignLocation(task, bottleId == null ? 'active' : 'jar', bottleId);
   records.unshift(task);
-  $('input').value = '';
   sync();
+  return task;
 }
-$('task-entry').onsubmit = event => {
+
+function submitTaskEntry(event, input, bottleId) {
   event.preventDefault();
-  add();
-};
+  const name = input.value.trim();
+  if (!name) return;
+  input.value = '';
+  addTask(name, bottleId);
+}
+
+$('task-entry').onsubmit = event => submitTaskEntry(event, $('input'), inside ? selectedBottle : null);
+
+function bottleEntry(bottle) {
+  const form = document.createElement('form');
+  form.className = 'inline-entry';
+  const input = document.createElement('input');
+  input.placeholder = '\uFF0B Add a task';
+  input.enterKeyHint = 'done';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', 'Add a task to ' + bottle.name);
+  const button = document.createElement('button');
+  button.type = 'submit';
+  button.textContent = '+';
+  button.setAttribute('aria-label', 'Add task');
+  form.append(input, button);
+  form.onsubmit = event => submitTaskEntry(event, input, bottle.id);
+  return form;
+}
 
 window.addEventListener('pageshow', checkGeneration);
 window.addEventListener('focus', checkGeneration);

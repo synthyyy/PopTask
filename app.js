@@ -935,7 +935,7 @@ function reconcileBubbles(previous, tasks, note) {
     bubble.name = task.name;
     const rgb = taskColor(task, index, tasks.length);
     const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
-    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.25), 0, 255));
+    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
     bubble.col ??= bubble.target.slice();
     return bubble;
   });
@@ -1927,15 +1927,40 @@ function draw(b, note=false, alpha=1, text=true) {
   if (p.r < .3) return;
   c.save();
   path(p.x,p.y,p.r,b.shape);
-  c.fillStyle = css(b.col);
-  c.globalAlpha = .3*alpha;
+  const rgb = b.col.map(Math.round).join(',');
+  const tint = c.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*1.05);
+  tint.addColorStop(0, 'rgba('+rgb+',.14)');
+  tint.addColorStop(.56, 'rgba('+rgb+',.20)');
+  tint.addColorStop(.86, 'rgba('+rgb+',.32)');
+  tint.addColorStop(1, 'rgba('+rgb+',.46)');
+  c.fillStyle = tint;
+  c.globalAlpha = alpha;
   c.fill();
   c.strokeStyle = css(b.col);
-  c.globalAlpha = .29*alpha;
-  c.lineWidth = .8;
+  c.globalAlpha = .36*alpha;
+  c.lineWidth = .9;
   c.stroke();
+  c.clip();
+  if (p.r >= 12) {
+    c.lineCap = c.lineJoin = 'round';
+    c.strokeStyle = '#fff';
+    // Trace the moving surface, including dents where bubbles meet.
+    function glint(first,last,inset,width,opacity) {
+      c.beginPath();
+      for (let k=first; k<=last; k++) {
+        const radius=p.r*b.shape[k]*inset;
+        c.lineTo(p.x+dirs[k][0]*radius,p.y+dirs[k][1]*radius);
+      }
+      c.lineWidth=p.r*width;
+      c.globalAlpha=alpha*opacity;
+      c.stroke();
+    }
+    glint(27,33,.83,.09,.29);
+    glint(28,32,.83,.05,.73);
+    glint(34,35,.83,.05,.78);
+    glint(4,10,.89,.042,.52);
+  }
   if (text) {
-    c.clip();
     drawBubbleLabel(b,p,alpha);
   }
   c.restore();
@@ -2010,11 +2035,12 @@ function layout(arr,t,dt,note,bottleId) {
       b.label = { name: b.name, radius, ...bubbleLabel(b.name, radius) };
     }
     const phase=t*.00015+b.id*2.4;
+    const ripple=.013*Math.sin(t*.0021+b.id*1.7);
     b.rest ??= b.shape.slice();
     for(let k=0;k<48;k++){
       const a=k*T/48;
       const v=1+(.049+.016*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))
-        +.012*Math.sin(3*a+b.id*2.4+t*.000105);
+        +ripple*Math.sin(2*a+b.id)+.012*Math.sin(3*a+b.id*2.4+t*.000105);
       b.rest[k]+=(v-b.rest[k])*Math.min(1,.023*dt);
     }
     if(held?.b===b){
@@ -2024,10 +2050,20 @@ function layout(arr,t,dt,note,bottleId) {
       }
       return;
     }
-    if(note) return driftBottleBubble(b,t,dt,rx,ry,bottleId);
+    if (b.glide) {
+      b.x += b.glide.x * rx * dt;
+      b.y += b.glide.y * ry * dt;
+      const decay = Math.exp(-.105*dt);
+      b.glide.x *= decay;
+      b.glide.y *= decay;
+      if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
+    }
+    if(note) return driftBottleBubble(b,t*.83,dt,rx,ry,bottleId);
     const anchorX = h-BOTTLE_HEIGHT < w*.6 ? w*(i+.5)/arr.length : w/2;
-    b.x+=((anchorX-b.x)*.005+Math.sin(t*.00065+b.id*2)*.068)*dt;
-    b.y+=(((h-BOTTLE_HEIGHT)*.49-b.y)*.005+Math.cos(t*.0008+b.id)*.068)*dt;
+    const driftX = .047*Math.sin(t*.00054+b.id*2) + .012*Math.sin(t*.00091+b.id);
+    const driftY = .048*Math.cos(t*.00066+b.id) + .012*Math.sin(t*.00039+b.id*3);
+    b.x+=((anchorX-b.x)*.0042+driftX)*dt;
+    b.y+=(((h-BOTTLE_HEIGHT)*.49-b.y)*.0042+driftY)*dt;
   });
   softenContacts(arr,rx,ry,dt);
   const bounds = arr.map(b=>{
@@ -2347,6 +2383,11 @@ cv.onpointermove = event => {
   if (held?.id !== event.pointerId) return;
   const point = pos(event);
   if (inside && crossesCap(held, point)) held.reachedCap = true;
+  const now = performance.now();
+  const speed = 16.7 / Math.max(8, now - (held.lastMove ?? held.start));
+  held.lastMove = now;
+  held.vx = (point.x - held.x) * speed;
+  held.vy = (point.y - held.y) * speed;
   Object.assign(held, point, { clientX: event.clientX, clientY: event.clientY });
   if (Math.hypot(point.x - held.sx, point.y - held.sy) > 4) {
     held.drag = true;
@@ -2369,6 +2410,11 @@ cv.onpointerup = event => {
     if (!inside && destination !== null) {
       change(record, 'jar', destination);
       animateBottleDeposit(record, drag.b, point, destination);
+    } else if (drag.drag && performance.now()-drag.lastMove < 90 &&
+               !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const scale = inside ? 100/Math.max(1,Math.min(w-12,h-12)) : 1;
+      const gain = scale * Math.min(.16, 1.2/Math.max(1,Math.hypot(drag.vx,drag.vy)));
+      drag.b.glide = {x:drag.vx*gain, y:drag.vy*gain};
     }
   } else if (performance.now() - drag.start >= COMPLETE_HOLD_MS) {
     pop(drag.b);

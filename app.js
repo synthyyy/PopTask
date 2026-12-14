@@ -60,7 +60,7 @@ function migrateSnapshot(snapshot) {
       ? { ...task, bottleId: bottles[0].id }
       : task),
     bottles,
-    retained: snapshot.retained ?? [],
+    archiveUndo: snapshot.archiveUndo,
   };
 }
 
@@ -106,7 +106,7 @@ function loadState() {
   };
 }
 
-let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, firstReset = false, scheduleRevision = 0, retained = [], history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, firstReset = false, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 lastDate ??= dateKey(generationMinute);
 const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
@@ -128,7 +128,7 @@ function persist(overrides = {}) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1,
       history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
-      firstReset, scheduleRevision, retained, ...overrides,
+      firstReset, scheduleRevision, ...overrides,
     }));
     return true;
   } catch (error) {
@@ -138,7 +138,7 @@ function persist(overrides = {}) {
 }
 
 function save() {
-  history.push(structuredClone({ records, bottles, retained }));
+  history.push(structuredClone({ records, bottles }));
   if (history.length > 100) history.shift();
 }
 
@@ -165,16 +165,10 @@ function restoreCompleted(task) {
   change(task, status, bottleId);
 }
 
-function retainCompleted() {
-  const items = calendarHistory.entries(records.filter(task => task.status === 'done'), retained);
-  retained = [...items.values()];
-}
-
 function resetCompleted() {
   const completed = records.filter(task => task.status === 'done');
   if (!completed.length) return;
   save();
-  retainCompleted();
   for (const task of completed) {
     const { status, bottleId } = completedDestination(task);
     assignLocation(task, status, bottleId);
@@ -184,9 +178,6 @@ function resetCompleted() {
 
 function change(record, status, bottleId = selectedBottle) {
   save();
-  if (record.status === 'done' && status !== 'done') {
-    retained = retained.filter(item => item.id !== record.id);
-  }
   assignLocation(record, status, bottleId);
   sync();
 }
@@ -199,7 +190,6 @@ function remove(record) {
 
 function clearCompleted() {
   save();
-  retainCompleted();
   records = records.filter(task => task.status !== 'done');
   sync();
 }
@@ -621,13 +611,56 @@ function taskColor(task, index, count) {
   return task.color ? task.color.slice(1).match(/../g).map(pair => parseInt(pair, 16)) : color(index, count);
 }
 
-function showTaskEditor(task, source) {
+function editCalendarTask(day, item, source) {
+  const task = item.archived ? item : records.find(t => t.id === item.id && t.status === 'done');
+  if (!task) return;
+  showTaskEditor(task, source, day);
+}
+
+async function updateArchivedTask(name, restore = false) {
+  const {day, task} = editingTask;
+  const {id, completedAt} = task;
+  const before = {id, completedAt, name:task.name};
+  const snapshot = structuredClone({records, bottles, archiveUndo:{day, task:before}});
+  const nextHistory = [...history, snapshot].slice(-100);
+  const nextRecords = records.slice();
+  if (restore) {
+    const index = records.findIndex(item => item.id === id);
+    if (index < 0) nextRecords.unshift({id, name:task.name, status:'active', auto:false});
+    else if (records[index].status === 'done') {
+      const copy = {...records[index]};
+      const destination = completedDestination(copy);
+      assignLocation(copy, destination.status, destination.bottleId);
+      nextRecords[index] = copy;
+    }
+  }
+  taskEdit.inert = true;
+  try {
+    // Save the restored task before removing its only archived copy.
+    if (!persist({records:nextRecords, history:nextHistory})) throw new Error('Storage unavailable');
+    await calendarHistory.editCompleted(day, id, name);
+    history = nextHistory;
+    records = nextRecords;
+    sync(false);
+    closeTaskEditor();
+  } catch {
+    persist();
+    window.alert('Could not save changes. Please try again.');
+  } finally {
+    taskEdit.inert = false;
+  }
+}
+
+function showTaskEditor(task, source, day = null) {
   if (taskDrag) return;
   const inBottle = !$('bottle-modal').hidden;
   if (inBottle) $('bottle-modal').inert = true;
   $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
   deleteTaskEdit.hidden = !task;
-  editingTask = { task, source, inBottle };
+  $('restore-task-edit').hidden = !day;
+  editingTask = { task, source, inBottle, day };
+  $('task-colors').closest('fieldset').hidden = Boolean(day);
+  if (day) $('task-edit-title').textContent = task.archived ? 'Edit History' : 'Edit Completed Task';
   taskName.value = task?.name ?? '';
   for (const radio of taskColors) radio.checked = radio.value === task?.color;
   openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
@@ -644,15 +677,31 @@ function closeTaskEditor() {
     (button ?? $('add-bottle-task')).focus({ preventScroll: true });
     return;
   }
+  if (editing?.day) {
+    const row = $('calendar-completed').querySelector('[data-id="' + editing.task.id + '"]');
+    (row ?? $('calendar-days').querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+    return;
+  }
   if (editing?.source.isConnected) editing.source.focus({ preventScroll: true });
   else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus({ preventScroll: true });
 }
 
 $('cancel-task-edit').onclick = closeTaskEditor;
+$('restore-task-edit').onclick = () => {
+  if (!editingTask?.day) return;
+  if (editingTask.task.archived) return updateArchivedTask(null, true);
+  restoreCompleted(editingTask.task);
+  closeTaskEditor();
+};
 const deleteTaskEdit = $('delete-task-edit');
 deleteTaskEdit.innerHTML = trashIcon;
 deleteTaskEdit.onclick = () => {
   if (!editingTask?.task) return;
+  if (editingTask.day) {
+    const archived = editingTask.task.archived;
+    if (!confirm(archived ? 'Delete this task from the selected day?' : 'Delete this task from Completed and Calendar?')) return;
+    if (archived) return updateArchivedTask(null);
+  }
   remove(editingTask.task);
   closeTaskEditor();
 };
@@ -667,7 +716,11 @@ $('task-edit-form').onsubmit = event => {
     taskName.focus();
     return;
   }
-  const selectedColor = taskColors.value || undefined;
+  if (editingTask.day && editingTask.task.archived) {
+    if (editingTask.task.name === name) return closeTaskEditor();
+    return updateArchivedTask(name);
+  }
+  const selectedColor = editingTask.day ? editingTask.task.color : taskColors.value || undefined;
   if (!editingTask.task) {
     editingTask.task = addTask(name, editingBottle, selectedColor);
     editingTask.added = true;
@@ -713,19 +766,19 @@ function currentCycle() {
 
 const calendar = createCalendar(() => ({
   day: currentCycle().day,
-  items: calendarHistory.entries(records, retained),
-}));
+  items: calendarHistory.entries(records),
+}), editCalendarTask);
 
 let resetInFlight = false;
 let retryAfter = 0;
 async function checkGeneration() {
   calendar.clock();
   const today = dateKey(generationMinute);
-  if (resetInFlight || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
+  if (resetInFlight || root.inert || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
       held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
 
   const cycle = currentCycle();
-  const items = calendarHistory.entries(records, retained);
+  const items = calendarHistory.entries(records);
   const wasInert = root.inert;
   resetInFlight = true;
   root.inert = true;
@@ -743,15 +796,14 @@ async function checkGeneration() {
       next.push(copy);
     }
 
-    // Keep task Undo available without resurrecting a previous cycle's archive.
-    const nextHistory = history.map(({records,bottles}) => ({records,bottles}));
+    const nextHistory = history.slice();
     if (completed.length) nextHistory.push(structuredClone({records,bottles}));
     const updated = {
-      records:next, uid:nextId, history:nextHistory.slice(-100), retained:[],
+      records:next, uid:nextId, history:nextHistory.slice(-100),
       lastDate:today, firstReset:false,
     };
     if (!persist(updated)) throw new Error('Reset state could not be saved');
-    ({records, uid, history, retained, lastDate, firstReset} = updated);
+    ({records, uid, history, lastDate, firstReset} = updated);
     retryAfter = 0;
     sync(false);
     return true;
@@ -1301,9 +1353,6 @@ function moveListTask(task, { group, before }) {
   const old = members.indexOf(task);
   if (old >= 0 && members[old + 1] === next) return;
   save();
-  if (task.status === 'done' && status !== 'done') {
-    retained = retained.filter(item => item.id !== task.id);
-  }
   records.splice(records.indexOf(task), 1);
   assignLocation(task, status, bottleId);
   const last = members.filter(item => item !== task).at(-1);
@@ -1482,9 +1531,21 @@ function bindTouchTap(button) {
 }
 bindTouchTap(undoButton);
 bindTouchTap($('select-tasks'));
-undoButton.onclick = () => {
-  if (selecting || gesture || !history.length) return;
-  ({ records, bottles, retained = [] } = history.pop());
+undoButton.onclick = async () => {
+  if (selecting || gesture || !history.length || resetInFlight || root.inert) return;
+  const archived = history.at(-1).archiveUndo;
+  if (archived) {
+    root.inert = true;
+    try {
+      await calendarHistory.restoreEntry(archived.day, archived.task);
+    } catch {
+      window.alert('Could not undo this change. Please try again.');
+      return;
+    } finally {
+      root.inert = false;
+    }
+  }
+  ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
     open(false);

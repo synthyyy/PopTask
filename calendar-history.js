@@ -26,15 +26,13 @@ const calendarHistory = (() => {
     };
   }
 
-  // Map values are null for pending tasks. A completion always wins over
-  // a carry-over of the same instance, including a manual reset.
-  function entries(records, retained) {
+  // Only the live Completed list contributes completions before an automatic reset.
+  function entries(records) {
     const result = new Map();
-    for (const item of retained) result.set(item.id, item);
     for (const task of records) {
       if (task.status === 'done') {
         result.set(task.id, {id:task.id, name:task.name, completedAt:task.completedAt ?? null});
-      } else if (task.status === 'active' && !result.has(task.id)) {
+      } else if (task.status === 'active') {
         result.set(task.id, null);
       }
     }
@@ -84,10 +82,8 @@ const calendarHistory = (() => {
     return result;
   }
 
-  async function commit(cycle, items) {
-    if (!items.size) return;
+  async function updateDay(day, update) {
     const db = await open();
-    const day = cycle.day;
     // The cycle receipt, merged IDs, completed names and totals commit together.
     // A retry after an interrupted localStorage update reuses the same receipt.
     return new Promise((resolve,reject) => {
@@ -100,13 +96,41 @@ const calendarHistory = (() => {
       const tasks = names.get(day);
       tasks.onsuccess = () => {
         const cycles = old.result?.cycles ?? [];
-        if (cycles.some(entry => entry.id === cycle.id)) return;
-        const merged = combine(old.result, tasks.result, items);
+        const merged = update(old.result, tasks.result, cycles);
+        if (!merged) return;
         const ids = Array.from(merged, ([id, item]) => [id, Boolean(item)]);
-        members.put({ids,cycles:[...cycles,cycle]}, day);
+        members.put({ids,cycles}, day);
         names.put([...merged.values()].filter(Boolean), day);
         tx.objectStore('totals').put({day, ...totals(merged)}, day);
       };
+    });
+  }
+
+  async function commit(cycle, items) {
+    if (!items.size) return;
+    return updateDay(cycle.day, (members, names, cycles) => {
+      if (cycles.some(entry => entry.id === cycle.id)) return;
+      cycles.push(cycle);
+      return combine(members, names, items);
+    });
+  }
+
+  function editCompleted(day, id, name) {
+    return updateDay(day, (members, names) => {
+      const items = combine(members, names);
+      const task = items.get(id);
+      if (!task) return;
+      if (name === null) items.delete(id);
+      else task.name = name;
+      return items;
+    });
+  }
+
+  function restoreEntry(day, task) {
+    return updateDay(day, (members, names) => {
+      const items = combine(members, names);
+      items.set(task.id, task);
+      return items;
     });
   }
 
@@ -131,8 +155,9 @@ const calendarHistory = (() => {
       read(tx.objectStore('members').get(day)),
       read(tx.objectStore('completed').get(day)),
     ]);
+    for (const task of names ?? []) task.archived = true;
     const items = combine(members, names, day === live.day ? live.items : null);
     return {...totals(items), completed:[...items.values()].filter(Boolean)};
   }
-  return { key, date, shift, cycle, entries, totals, commit, month, details };
+  return { key, date, shift, cycle, entries, totals, commit, editCompleted, restoreEntry, month, details };
 })();

@@ -125,8 +125,7 @@ input{font-family:inherit;font-weight:500}
 .select-bar{height:32px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
 .select-bar button{background:transparent;border:0;padding:0;height:32px;font-size:14px;font-weight:600}
 #select-tasks,#exit-selection{grid-column:3;justify-self:end;min-width:44px;text-align:right}
-main:not(.selecting) .select-bar{height:26px}
-#select-tasks{position:relative;border-radius:0;align-self:start;height:44px;margin-right:4px;padding-bottom:18px;font-weight:500;line-height:1.1}
+#select-tasks{position:relative;border-radius:0;align-self:start;height:44px;margin-right:4px;padding-bottom:12px;font-weight:500;line-height:1.1}
 #select-all{justify-self:start}
 #exit-selection{font-weight:500}
 #selected-count{grid-column:2;font-size:14px}
@@ -174,8 +173,10 @@ main:not(.selecting) .select-bar{height:26px}
 #calendar-fill{height:100%;background:#779bc4}
 #calendar h3{margin:18px 0 9px;font-size:15px}
 #calendar-completed{background:white;border-radius:14px;padding:0 14px}
-#calendar-completed p{margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 0;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
-#calendar-completed p+p{border-top:1px solid #e1e6ec}
+#restore-task-edit{background:transparent;padding-inline:10px}
+#calendar-completed button{width:100%;text-align:left;border-radius:0;background:transparent}
+#calendar-completed :is(button,p){margin:0;display:flex;gap:12px;align-items:center;min-height:50px;padding:12px 0;font-size:16px;overflow-wrap:anywhere;white-space:pre-wrap}
+#calendar-completed button+button{border-top:1px solid #e1e6ec}
 #calendar-completed svg{flex:none;width:21px;height:21px;stroke:#879caf;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #calendar-completed .empty{color:#71849a;justify-content:center;font-size:14px}
 </style><main id="root"><nav class="tabs" aria-label="Views">
@@ -259,6 +260,7 @@ main:not(.selecting) .select-bar{height:26px}
   <fieldset><legend>Color</legend><div id="task-colors" class="bottle-colors"></div></fieldset>
   <div class="bottle-actions">
     <button id="delete-task-edit" class="editor-trash" type="button" aria-label="Delete task"></button>
+    <button id="restore-task-edit" type="button" hidden>Restore</button>
     <button class="primary" type="submit">Save</button>
   </div>
 </form></div>

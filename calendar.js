@@ -1,6 +1,6 @@
 'use strict';
 
-function createCalendar(getLive) {
+function createCalendar(getLive, editTask) {
   const byId = id => document.getElementById(id);
   const {key, date, totals} = calendarHistory;
   const monthFormat = new Intl.DateTimeFormat('en-US', {month:'long',year:'numeric'});
@@ -26,6 +26,7 @@ function createCalendar(getLive) {
     byId('calendar-progress').hidden = !result.total;
     byId('calendar-fill').style.width = (result.rate || 0)*100 + '%';
     byId('calendar-count').textContent = result.count + '/' + result.total;
+    list.inert = false;
     list.replaceChildren();
     if (!result.count) {
       const empty = document.createElement('p');
@@ -35,7 +36,12 @@ function createCalendar(getLive) {
       return;
     }
     for (const task of result.completed) {
-      const row = document.createElement('p');
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.id = task.id;
+      row.setAttribute('aria-label', 'Edit completed task: ' + task.name);
+      const day = selected;
+      row.onclick = () => editTask(day, task, row);
       row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/></svg>';
       row.append(document.createTextNode(task.name));
       list.append(row);
@@ -45,6 +51,7 @@ function createCalendar(getLive) {
   async function select(day) {
     const version = ++detailVersion;
     selected = day;
+    list.inert = true;
     byId('calendar-date').textContent = fullFormat.format(date(day));
     for (const cell of days.children) cell.setAttribute('aria-pressed', cell.dataset.day === day);
     try {

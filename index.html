@@ -66,6 +66,18 @@
 #task-edit-memo{display:block;font:inherit;line-height:1.4;resize:vertical;min-height:calc(4.2em + 22px)}
 #task-repeat-field{display:flex;align-items:center;justify-content:space-between;color:#667389;margin-bottom:12px}
 #task-repeat-field .sw{margin:0}
+#task-due{margin:-6px 0 14px;color:#667389}
+#task-due summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
+#task-due summary::-webkit-details-marker{display:none}
+#task-due summary::after{content:"";width:7px;height:7px;border:solid #8796a8;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 6px 4px 2px}
+#task-due[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
+#due-summary{margin-left:auto;font-size:14px}
+.due-line{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+#task-due input,#task-due select{min-width:0;min-height:44px;flex:1;box-sizing:border-box}
+#task-due select{width:100%;padding:8px;border:1px solid #d7dbe0;border-radius:11px;background:white;color:#34465f;font:inherit}
+#task-due label{margin:0}
+#clear-due{background:transparent;color:#617994;min-height:44px;padding:0 4px;font-size:14px}
+.task-due{display:block;color:#8090a3;font-size:12px;line-height:1.4;font-weight:400}
 .bottle-form input:focus-visible,#task-edit-memo:focus-visible{outline:2px solid #adb8c5;outline-offset:4px}
 .swatch-check{visibility:hidden;width:7px;height:12px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);pointer-events:none}
 .bottle-colors input:checked+.swatch-check{visibility:visible}
@@ -333,6 +345,25 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
     <label for="task-edit-repeat">Repeat</label>
     <button id="task-edit-repeat" type="button" class="sw" role="switch" aria-checked="false"><i></i></button>
   </div>
+  <details id="task-due">
+    <summary>Due date<span id="due-summary"></span></summary>
+    <div class="due-line">
+      <input id="due-date" type="date" aria-label="Due date" min="0001-01-01" max="9999-12-31">
+      <button id="clear-due" type="button">Clear</button>
+    </div>
+    <div class="due-line">
+      <label for="remind-days">Remind</label>
+      <select id="remind-days">
+        <option value="0">On the day</option>
+        <option value="1">1 day before</option>
+        <option value="3">3 days before</option>
+        <option value="7" selected>7 days before</option>
+        <option value="14">14 days before</option>
+        <option value="30">30 days before</option>
+        <option value="none">None</option>
+      </select>
+    </div>
+  </details>
   <div class="bottle-actions">
     <button id="delete-task-edit" class="editor-trash" type="button" aria-label="Delete task"></button>
     <button id="restore-task-edit" type="button" hidden>Restore</button>

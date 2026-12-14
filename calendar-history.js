@@ -32,7 +32,8 @@ const calendarHistory = (() => {
     const result = new Map();
     for (const task of records) {
       if (task.status === 'done') {
-        result.set(task.id, {id:task.id, name:task.name, memo:task.memo || undefined, completedAt:task.completedAt ?? null});
+        result.set(task.id, {id:task.id, name:task.name, memo:task.memo || undefined,
+          dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded, completedAt:task.completedAt ?? null});
       } else if (task.status === 'active') {
         result.set(task.id, null);
       }

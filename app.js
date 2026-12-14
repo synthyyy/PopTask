@@ -699,6 +699,31 @@ const taskEdit = $('task-edit-modal');
 const taskName = $('task-edit-name');
 const taskMemo = $('task-edit-memo');
 const taskRepeat = $('task-edit-repeat');
+const dueDate = $('due-date');
+const remindDays = $('remind-days');
+const dueFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric'});
+function dueLabel(day) {
+  return day ? dueFormat.format(calendarHistory.date(day)) : '';
+}
+function refreshDueField() {
+  $('due-summary').textContent = dueLabel(dueDate.value);
+  $('clear-due').hidden = !dueDate.value;
+  remindDays.disabled = !dueDate.value;
+}
+dueDate.oninput = dueDate.onchange = refreshDueField;
+$('task-due').ontoggle = event => {
+  const details = event.currentTarget;
+  if (!details.open || taskEdit.hidden) return;
+  const form = $('task-edit-form');
+  const room = details.getBoundingClientRect().top - form.getBoundingClientRect().top;
+  form.scrollTop += Math.max(0, Math.min(room, form.scrollHeight - form.clientHeight - form.scrollTop));
+};
+$('clear-due').onclick = () => {
+  dueDate.value = '';
+  remindDays.value = '7';
+  refreshDueField();
+  dueDate.focus();
+};
 
 function setRepeatSwitch(button, enabled) {
   button.classList.toggle('on', Boolean(enabled));
@@ -721,13 +746,14 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
   const {day, task} = editor;
   const surface = editor === editingTask ? taskEdit : root;
   const {id, completedAt} = task;
-  const before = {id, completedAt, name:task.name, memo:task.memo};
+  const schedule = {dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded};
+  const before = {id, completedAt, name:task.name, memo:task.memo, ...schedule};
   const snapshot = structuredClone({records, bottles, archiveUndo:{day, task:before}});
   const nextHistory = [...history, snapshot].slice(-100);
   const nextRecords = records.slice();
   if (restore) {
     const index = records.findIndex(item => item.id === id);
-    if (index < 0) nextRecords.unshift({id, name:task.name, memo:task.memo ?? '', status:'active', auto:false});
+    if (index < 0) nextRecords.unshift({id, name:task.name, memo:task.memo ?? '', status:'active', auto:false, ...schedule});
     else if (records[index].status === 'done') {
       const copy = {...records[index]};
       const destination = completedDestination(copy);
@@ -765,6 +791,11 @@ function showTaskEditor(task, source, day = null) {
   taskName.value = task?.name ?? '';
   taskMemo.value = task?.memo ?? '';
   setRepeatSwitch(taskRepeat, task?.auto);
+  $('task-due').hidden = Boolean(day);
+  $('task-due').open = false;
+  dueDate.value = task?.dueDate || '';
+  remindDays.value = task?.remindDays === null ? 'none' : String(task?.remindDays ?? 7);
+  refreshDueField();
   $('task-memo-field').hidden = Boolean(task?.archived);
   $('task-repeat-field').hidden = Boolean(day);
   $('task-edit-form').classList.toggle('calendar-edit', Boolean(day));
@@ -828,17 +859,22 @@ $('task-edit-form').onsubmit = event => {
   }
   const memo = taskMemo.value.trim() ? taskMemo.value : '';
   const auto = editingTask.day ? Boolean(editingTask.task.auto) : taskRepeat.classList.contains('on');
+  const due = dueDate.value || undefined;
+  const days = !due ? undefined : remindDays.value === 'none' ? null : Number(remindDays.value);
+  const changedDue = !editingTask.day && (editingTask.task?.dueDate !== due || editingTask.task?.remindDays !== days);
+  const schedule = changedDue ? {dueDate:due, remindDays:days, reminded:false} : {};
   const selectedColor = editingTask.day ? editingTask.task.color : taskColors.value || undefined;
   if (!editingTask.task) {
-    editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto);
+    editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto, schedule);
     editingTask.added = true;
-  } else if (editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
+  } else if (changedDue || editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
              (editingTask.task.memo ?? '') !== memo || Boolean(editingTask.task.auto) !== auto) {
     save();
-    Object.assign(editingTask.task, { name, color: selectedColor, memo, auto });
+    Object.assign(editingTask.task, { name, color: selectedColor, memo, auto, ...schedule });
     sync();
   }
   closeTaskEditor();
+  checkReminders();
 };
 
 
@@ -942,6 +978,7 @@ function reconcileBubbles(previous, tasks, note) {
       r: 0, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
+    bubble.due = dueLabel(task.dueDate);
     const rgb = taskColor(task, index, tasks.length);
     const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
     bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
@@ -1001,7 +1038,9 @@ function offerBadgePermission() {
   dialog.showModal();
 }
 
+let checkedReminderDay;
 function sync(write = true) {
+  checkedReminderDay = null;
   const active = [];
   const stored = new Map(bottles.map(bottle => [bottle.id, []]));
   for (const task of records) {
@@ -1098,16 +1137,26 @@ function appendListLabel(container, task) {
     title.style.textDecoration = 'line-through';
     title.style.opacity = '.55';
   }
-  if (!task.memo?.trim()) {
+  if (!task.memo?.trim() && !task.dueDate) {
     container.append(title);
     return;
   }
   const label = document.createElement('span');
   label.className = 'task-label';
-  const memo = document.createElement('span');
-  memo.className = 'task-memo';
-  memo.textContent = task.memo;
-  label.append(title, memo);
+  label.append(title);
+  if (task.dueDate) {
+    const date = document.createElement('time');
+    date.className = 'task-due';
+    date.dateTime = task.dueDate;
+    date.textContent = dueLabel(task.dueDate);
+    label.append(date);
+  }
+  if (task.memo?.trim()) {
+    const memo = document.createElement('span');
+    memo.className = 'task-memo';
+    memo.textContent = task.memo;
+    label.append(memo);
+  }
   container.append(label);
 }
 
@@ -1747,9 +1796,9 @@ undoButton.onclick = async () => {
   bottleFlights = [];
   sync();
 };
-function addTask(name, bottleId, color, memo = '', auto = false) {
+function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) {
   save();
-  const task = { name, id: uid++, auto, color, memo };
+  const task = { name, id: uid++, auto, color, memo, ...schedule };
   assignLocation(task, bottleId == null ? 'active' : 'jar', bottleId);
   records.unshift(task);
   sync();
@@ -1783,15 +1832,56 @@ function bottleEntry(bottle) {
   return form;
 }
 
+// Reminders follow the local calendar, independently of the Repeat cutoff.
+function checkReminders() {
+  if (document.hidden || resetInFlight || root.inert || selecting || gesture || held ||
+      !taskEdit.hidden || !$('bottle-modal').hidden || document.activeElement?.matches('.inline-entry input')) return;
+  const today = calendarHistory.key(new Date());
+  if (today === checkedReminderDay) return;
+  checkedReminderDay = today;
+  const moves = new Map();
+  let changed = false;
+  for (const task of records) {
+    if (!task.dueDate || task.reminded || task.remindDays == null || task.status === 'done') continue;
+    if (calendarHistory.shift(task.dueDate,-task.remindDays) > today) continue;
+    task.reminded = true;
+    changed = true;
+    if (task.status === 'jar') moves.set(task.id,task.bottleId);
+  }
+  if (!changed) return;
+  if (!moves.size) {
+    persist();
+    return;
+  }
+  // Undo restores the original bottle without triggering the same reminder again.
+  save();
+  for (const task of records) {
+    if (moves.has(task.id)) assignLocation(task,'active');
+  }
+  sync();
+  if (reduceMotion.matches) return;
+  let index = 0;
+  for (const bubble of balls) {
+    if (!moves.has(bubble.id)) continue;
+    bubble.rise = {bottleId:moves.get(bubble.id), age:-Math.min(index++,6)*105};
+  }
+}
+
+async function checkSchedules() {
+  const reset = await checkGeneration();
+  checkReminders();
+  return reset;
+}
+
 async function resumeTasks() {
   if (document.hidden) return;
-  if (!await checkGeneration()) syncBadge();
+  if (!await checkSchedules()) syncBadge();
 }
 window.addEventListener('pageshow', resumeTasks);
 window.addEventListener('focus', resumeTasks);
 document.addEventListener('visibilitychange', resumeTasks);
 setInterval(() => {
-  if (!document.hidden) checkGeneration();
+  if (!document.hidden) checkSchedules();
 }, 1000);
 function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;h=z.height;let d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;c.setTransform(d,0,0,d,0,0)}new ResizeObserver(resize).observe(cv);function geo() {
   const origin = bottleOrigin ?? { x: w - 94, y: h - 85, width: 50, height: 82 };
@@ -1803,7 +1893,47 @@ function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;
   };
 }
 
-function screen(b,note){let g=geo();return note?{x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)}:b}const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}
+function screen(b,note) {
+  if (note) {
+    const g = geo();
+    return {x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)};
+  }
+  return b.rise?.position ?? b;
+}
+
+function updateReminderFlights(ms) {
+  if (inside || zoom > .05 || !taskEdit.hidden || document.hidden) return;
+  for (const b of balls) {
+    const rise = b.rise;
+    if (!rise) continue;
+    rise.age += ms;
+    if (reduceMotion.matches || rise.age >= 950 || held?.b === b) {
+      delete b.rise;
+      continue;
+    }
+    if (!rise.origin) {
+      const canvas = cv.getBoundingClientRect();
+      const deck = bottleScroll.getBoundingClientRect();
+      const icon = deckButtons.get(rise.bottleId)?.querySelector('svg')?.getBoundingClientRect();
+      const center = icon && icon.left + icon.width/2;
+      const left = !icon || center < deck.left;
+      const outside = left || center > deck.right;
+      rise.origin = {
+        x:outside ? (left ? -36 : w+36) : center-canvas.left,
+        y:outside ? h*.78 : icon.top-canvas.top+icon.height*.1,
+      };
+    }
+    const t = Math.max(0,rise.age/950);
+    const progress = 1-(1-t)**3;
+    const from = rise.origin;
+    rise.position = {
+      x:from.x+(b.x-from.x)*progress,
+      y:from.y+(b.y-from.y)*progress - Math.min(44,b.y*.3)*Math.sin(Math.PI*t),
+      r:b.r*(t===0 ? 0 : .13+.87*t*(2-t)),
+    };
+  }
+}
+const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}
 
 const graphemes = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
@@ -1889,7 +2019,7 @@ function wrapLabel(text, points, widths) {
   }
 }
 
-function bubbleLabel(name, radius) {
+function bubbleLabel(name, radius, due) {
   measure.font = labelFont(12);
   const text = visibleText(name, 6 * radius + 12);
   const points = breakPoints(text);
@@ -1901,7 +2031,7 @@ function bubbleLabel(name, radius) {
     for (let rows = 1; rows <= 3; rows++) {
       // Fit each line's corners inside the smallest deformed outline.
       const widths = Array.from({ length: rows }, (_, i) => {
-        const y = Math.abs(i - (rows-1)/2)*step + size*.55;
+        const y = Math.abs((i - (rows-1)/2)*step - (due ? 7 : 0)) + size*.55;
         return 2*Math.sqrt(Math.max(0, (radius*.85)**2 - y*y));
       });
       if (widths[0] < size) break;
@@ -1928,7 +2058,14 @@ function drawBubbleLabel(b, p, alpha) {
   c.fillStyle = '#34465f';
   c.globalAlpha = alpha * clamp((p.r / Math.max(1, label.radius) - .7) / .3, 0, 1);
   for (let i = 0; i < lines.length; i++) {
-    c.fillText(lines[i], p.x, p.y + (i-(lines.length-1)/2)*step);
+    c.fillText(lines[i], p.x, p.y + (i-(lines.length-1)/2)*step - (label.due ? 7 : 0));
+  }
+  if (label.due) {
+    const y = Math.min(label.radius*.71, (lines.length-1)*step/2 + size*.65 + 2);
+    c.font = labelFont(Math.min(12, Math.max(10,size-4)));
+    c.fillStyle = '#61758d';
+    const safeWidth = 2*Math.sqrt(Math.max(1,(label.radius*.87)**2 - (y+4)**2));
+    c.fillText(label.due,p.x,p.y+y,Math.max(label.radius,safeWidth));
   }
 }
 
@@ -1957,7 +2094,7 @@ function lightPhase(id) {
 
 function draw(b, note=false, alpha=1, text=true) {
   const p = screen(b,note);
-  if (p.r < .3) return;
+  if (p.r < .3 || (b.rise && !b.rise.position)) return;
   c.save();
   path(p.x,p.y,p.r,b.shape);
   const rgb = b.col.map(Math.round).join(',');
@@ -2116,8 +2253,8 @@ function layout(arr,t,dt,note,bottleId) {
     b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
     // Cache by settled size, independent of drift, contact and zoom.
     const radius = Math.floor(target*(note ? scale/100 : 1));
-    if (b.label?.name !== b.name || b.label.radius !== radius) {
-      b.label = { name: b.name, radius, ...bubbleLabel(b.name, radius) };
+    if (b.label?.name !== b.name || b.label.radius !== radius || b.label.due !== b.due) {
+      b.label = { name: b.name, radius, due:b.due, ...bubbleLabel(b.name, radius, b.due) };
     }
     const pulling = held?.b===b && held.drag && !reduceMotion.matches;
     const lag = pulling ? clamp(1-(performance.now()-held.lastMove)/150,0,1) : 0;
@@ -2515,6 +2652,7 @@ cv.onpointerdown = event => {
   const point = pos(event);
   const bubble = [...(inside ? notes : balls)].reverse().find(item => {
     const visible = screen(item, inside);
+    if (item.rise && !item.rise.position) return false;
     const dx = point.x - visible.x, dy = point.y - visible.y;
     const angle = ((Math.atan2(dy, dx) / T * 48) % 48 + 48) % 48;
     return Math.hypot(dx, dy) < visible.r * item.shape[Math.floor(angle)];
@@ -2524,6 +2662,11 @@ cv.onpointerdown = event => {
     return;
   }
   hideBottleTooltip();
+  if (bubble.rise) {
+    const {x,y} = screen(bubble,false);
+    Object.assign(bubble,{x,y});
+    delete bubble.rise;
+  }
   held = { b: bubble, start: performance.now(), sx: point.x, sy: point.y, ...point, drag: false, id: event.pointerId };
   cv.setPointerCapture(event.pointerId);
 };
@@ -2669,9 +2812,9 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
-checkGeneration();
+checkSchedules();
 offerBadgePermission();
 requestAnimationFrame(frame);
 

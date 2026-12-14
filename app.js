@@ -114,7 +114,7 @@ function loadState() {
   };
 }
 
-let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, firstReset = false, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 lastDate ??= dateKey(generationMinute);
 const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
@@ -136,7 +136,7 @@ function persist(overrides = {}) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1,
       history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
-      firstReset, scheduleRevision, ...overrides,
+      scheduleRevision, ...overrides,
     }));
     return true;
   } catch (error) {
@@ -852,7 +852,6 @@ generationTime.addEventListener('change', () => {
   generationMinute = nextMinute;
   // Rebase the cutoff for the new schedule, even when its next occurrence is today.
   lastDate = dateKey(generationMinute);
-  firstReset = true;
   scheduleRevision++;
   persist();
   calendar.refresh();
@@ -860,7 +859,7 @@ generationTime.addEventListener('change', () => {
 showGenerationTime();
 
 function currentCycle() {
-  return calendarHistory.cycle(lastDate, generationMinute, firstReset, scheduleRevision);
+  return calendarHistory.cycle(lastDate, generationMinute, scheduleRevision);
 }
 
 const calendar = createCalendar(() => ({
@@ -907,10 +906,10 @@ async function checkGeneration() {
     if (completed.length || moved) nextHistory.push(structuredClone({records,bottles}));
     const updated = {
       records:next, uid:nextId, history:nextHistory.slice(-100),
-      lastDate:today, firstReset:false,
+      lastDate:today,
     };
     if (!persist(updated)) throw new Error('Reset state could not be saved');
-    ({records, uid, history, lastDate, firstReset} = updated);
+    ({records, uid, history, lastDate} = updated);
     retryAfter = 0;
     sync(false);
     return true;

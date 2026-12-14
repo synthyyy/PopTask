@@ -45,7 +45,7 @@ const BOTTLE_COLORS = [
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
-const COMPLETE_HOLD_MS = 70;
+const COMPLETE_HOLD_MS = 50;
 const BOTTLE_DELETE_SWIPE_PX = 120;
 const ACTIVE_BUBBLE_SCALE = 1.14;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
@@ -913,7 +913,7 @@ function reconcileBubbles(previous, tasks, note) {
     bubble.name = task.name;
     const rgb = taskColor(task, index, tasks.length);
     const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
-    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.2), 0, 255));
+    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.25), 0, 255));
     bubble.col ??= bubble.target.slice();
     return bubble;
   });

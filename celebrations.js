@@ -132,12 +132,16 @@ const celebrations = (() => {
       if (t < .27) {
         const p = t/.27, bottom = y*p*p;
         ctx.beginPath();
-        ctx.moveTo(x,bottom-35);
-        ctx.bezierCurveTo(x-3,bottom-24,x-22,bottom-5,x,bottom);
-        ctx.bezierCurveTo(x+22,bottom-5,x+3,bottom-24,x,bottom-35);
+        ctx.save();
+        ctx.translate(x, bottom);
+        ctx.scale(.8, .8);
+        ctx.moveTo(0,-35);
+        ctx.bezierCurveTo(-3,-24,-22,-5,0,0);
+        ctx.bezierCurveTo(22,-5,3,-24,0,-35);
         ctx.fillStyle = color;
         ctx.globalAlpha = .67;
         ctx.fill();
+        ctx.restore();
         return;
       }
       for (let i=0; i<4; i++) {
@@ -225,8 +229,6 @@ const celebrations = (() => {
 
   function goldenCelebration(overlay, message, reduced) {
     message.style.color = '#995b08';
-    message.style.background = '#fff6d9';
-    message.style.boxShadow = '0 0 0 2px #f6ce61, 0 0 32px #ffc64266';
     if (reduced) return;
     const colors = ['#ffca42', '#ef9e23', '#ffe697', '#bd7924'];
     const width = overlay.clientWidth, height = overlay.clientHeight;

@@ -313,13 +313,20 @@ function buildDeckButton(bottleId) {
   return item;
 }
 
+const deckToggle = $('toggle-bottles');
+deckToggle.onclick = () => {
+  if (inside || held || gesture || deckGesture) return;
+  hideBottleTooltip();
+  bottleScroll.inert = !bottleScroll.inert;
+  deckToggle.setAttribute('aria-expanded', String(!bottleScroll.inert));
+};
 const bottleCount = $('bottle-count');
 bottleCount.prepend(bottleListIcon('currentColor'));
 
 function renderDeck() {
   bottleCount.lastElementChild.textContent = '\u00d7' + bottles.length;
   bottleCount.classList.toggle('stacked', bottles.length >= 100);
-  bottleCount.setAttribute('aria-label', bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
+  deckToggle.setAttribute('aria-label', bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
   const ids = new Set(bottles.map(bottle => bottle.id));
   const firstPaint = !deckButtons.size;
   for (const [id, item] of deckButtons) {
@@ -1857,7 +1864,7 @@ function checkReminders() {
   let index = 0;
   for (const bubble of balls) {
     if (!moves.has(bubble.id)) continue;
-    bubble.rise = {bottleId:moves.get(bubble.id), age:-Math.min(index++,6)*105};
+    bubble.rise = {bottleId:moves.get(bubble.id), fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*105};
   }
 }
 
@@ -1910,8 +1917,9 @@ function updateReminderFlights(ms) {
       const deck = bottleScroll.getBoundingClientRect();
       const icon = deckButtons.get(rise.bottleId)?.querySelector('svg')?.getBoundingClientRect();
       const center = icon && icon.left + icon.width/2;
-      const left = !icon || center < deck.left;
-      const outside = left || center > deck.right;
+      const tucked = rise.fromEdge || bottleScroll.inert;
+      const left = !tucked && (!icon || center < deck.left);
+      const outside = tucked || left || center > deck.right;
       rise.origin = {
         x:outside ? (left ? -36 : w+36) : center-canvas.left,
         y:outside ? h*.78 : icon.top-canvas.top+icon.height*.1,
@@ -2479,6 +2487,7 @@ function pos(event) {
 }
 
 function bottleAt(x, y) {
+  if (bottleScroll.inert) return null;
   const bounds = bottleScroll.getBoundingClientRect();
   if (x < bounds.left || x > bounds.right || y < bounds.top - 16 || y > bounds.bottom) return null;
   let closest = null;
@@ -2556,7 +2565,7 @@ function highlightBottle(id) {
 }
 
 function scrollDeckDuringDrag(dt) {
-  if (inside || !held?.drag) return;
+  if (inside || bottleScroll.inert || !held?.drag) return;
   const bounds = bottleScroll.getBoundingClientRect();
   const { clientX, clientY } = held;
   if (clientY < bounds.top - 18 || clientY > bounds.bottom ||

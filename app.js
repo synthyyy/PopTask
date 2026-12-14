@@ -3,7 +3,7 @@ const palette=[[239,103,115],[246,157,103],[239,195,112],[182,202,135],[119,195,
 
 for (const type of ['selectstart', 'contextmenu']) {
   document.addEventListener(type, event => {
-    if (!event.target.closest('input')) event.preventDefault();
+    if (!event.target.closest('input, textarea')) event.preventDefault();
   });
 }
 for (const type of ['gesturestart', 'gesturechange']) {
@@ -672,6 +672,14 @@ let editingTask = null;
 let suppressTaskTap = null;
 const taskEdit = $('task-edit-modal');
 const taskName = $('task-edit-name');
+const taskMemo = $('task-edit-memo');
+const taskRepeat = $('task-edit-repeat');
+
+function setRepeatSwitch(button, enabled) {
+  button.classList.toggle('on', Boolean(enabled));
+  button.setAttribute('aria-checked', String(Boolean(enabled)));
+}
+taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
 
 const taskColors = $('task-edit-form').elements['task-color'];
 function taskColor(task, index, count) {
@@ -687,13 +695,13 @@ function editCalendarTask(day, item, source) {
 async function updateArchivedTask(name, restore = false) {
   const {day, task} = editingTask;
   const {id, completedAt} = task;
-  const before = {id, completedAt, name:task.name};
+  const before = {id, completedAt, name:task.name, memo:task.memo};
   const snapshot = structuredClone({records, bottles, archiveUndo:{day, task:before}});
   const nextHistory = [...history, snapshot].slice(-100);
   const nextRecords = records.slice();
   if (restore) {
     const index = records.findIndex(item => item.id === id);
-    if (index < 0) nextRecords.unshift({id, name:task.name, status:'active', auto:false});
+    if (index < 0) nextRecords.unshift({id, name:task.name, memo:task.memo ?? '', status:'active', auto:false});
     else if (records[index].status === 'done') {
       const copy = {...records[index]};
       const destination = completedDestination(copy);
@@ -729,6 +737,9 @@ function showTaskEditor(task, source, day = null) {
   $('task-colors').closest('fieldset').hidden = Boolean(day);
   if (day) $('task-edit-title').textContent = task.archived ? 'Edit History' : 'Edit Completed Task';
   taskName.value = task?.name ?? '';
+  taskMemo.value = task?.memo ?? '';
+  setRepeatSwitch(taskRepeat, task?.auto);
+  $('task-memo-field').hidden = $('task-repeat-field').hidden = Boolean(task?.archived);
   for (const radio of taskColors) radio.checked = radio.value === task?.color;
   openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
 }
@@ -787,13 +798,16 @@ $('task-edit-form').onsubmit = event => {
     if (editingTask.task.name === name) return closeTaskEditor();
     return updateArchivedTask(name);
   }
+  const memo = taskMemo.value.trim() ? taskMemo.value : '';
+  const auto = taskRepeat.classList.contains('on');
   const selectedColor = editingTask.day ? editingTask.task.color : taskColors.value || undefined;
   if (!editingTask.task) {
-    editingTask.task = addTask(name, editingBottle, selectedColor);
+    editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto);
     editingTask.added = true;
-  } else if (editingTask.task.name !== name || editingTask.task.color !== selectedColor) {
+  } else if (editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
+             (editingTask.task.memo ?? '') !== memo || Boolean(editingTask.task.auto) !== auto) {
     save();
-    Object.assign(editingTask.task, { name, color: selectedColor });
+    Object.assign(editingTask.task, { name, color: selectedColor, memo, auto });
     sync();
   }
   closeTaskEditor();
@@ -988,13 +1002,34 @@ $('select-all').onclick = () => {
   updateSelection();
 };
 
+function appendListLabel(container, task) {
+  const title = document.createElement('span');
+  title.textContent = task.name;
+  if (task.status === 'done') {
+    title.style.textDecoration = 'line-through';
+    title.style.opacity = '.55';
+  }
+  if (!task.memo?.trim()) {
+    container.append(title);
+    return;
+  }
+  const label = document.createElement('span');
+  label.className = 'task-label';
+  const memo = document.createElement('span');
+  memo.className = 'task-memo';
+  memo.textContent = task.memo;
+  label.append(title, memo);
+  container.append(label);
+}
+
 function selectionRow(task, slot) {
   const button = document.createElement('button');
   button.className = 'task select-task';
   button.setAttribute('aria-pressed', selectedIds.has(task.id));
   const circle = document.createElement('span');
   circle.className = 'check';
-  button.append(circle, document.createTextNode(task.name));
+  button.append(circle);
+  appendListLabel(button, task);
   button.onclick = () => {
     if (!selectedIds.delete(task.id)) selectedIds.add(task.id);
     button.setAttribute('aria-pressed', selectedIds.has(task.id));
@@ -1202,7 +1237,7 @@ function makeTaskRow(task, index, count) {
   check.setAttribute('aria-label', 'Complete');
   const name = document.createElement('button');
   name.className = 'name';
-  name.textContent = task.name;
+  appendListLabel(name, task);
   if (status !== 'done') {
     check.onclick = () => change(task, 'done');
     name.onclick = () => {
@@ -1212,8 +1247,6 @@ function makeTaskRow(task, index, count) {
     check.disabled = true;
     if (status === 'done') {
       check.textContent = '✓';
-      name.style.textDecoration = 'line-through';
-      name.style.opacity = '.55';
       const restore = () => {
         if (suppressTaskTap !== task.id && taskEdit.hidden) restoreCompleted(task);
       };
@@ -1224,10 +1257,10 @@ function makeTaskRow(task, index, count) {
     }
   }
   const toggle = document.createElement('button');
-  toggle.className = 'sw' + (task.auto ? ' on' : '');
+  toggle.className = 'sw';
   toggle.innerHTML = '<i></i>';
   toggle.setAttribute('role', 'switch');
-  toggle.setAttribute('aria-checked', task.auto);
+  setRepeatSwitch(toggle, task.auto);
   toggle.setAttribute('aria-label', 'Repeat');
   let start;
   toggle.onpointerdown = event => {
@@ -1624,9 +1657,9 @@ undoButton.onclick = async () => {
   bottleFlights = [];
   sync();
 };
-function addTask(name, bottleId, color) {
+function addTask(name, bottleId, color, memo = '', auto = false) {
   save();
-  const task = { name, id: uid++, auto: false, color };
+  const task = { name, id: uid++, auto, color, memo };
   assignLocation(task, bottleId == null ? 'active' : 'jar', bottleId);
   records.unshift(task);
   sync();

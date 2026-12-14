@@ -13,6 +13,17 @@ for (const type of ['gesturestart', 'gesturechange']) {
 let lastTouchEnd;
 document.addEventListener('touchend', event => {
   if (event.touches.length || event.changedTouches.length !== 1) return;
+  // A long press can open an editor under the finger before touchend.
+  if (event.target.closest('#list') && document.querySelector('.overlay:not([hidden])')) {
+    event.preventDefault();
+    lastTouchEnd = undefined;
+    return;
+  }
+  // Select and Close share a position, and consecutive row taps are intentional.
+  if (event.target.closest('.select-bar, .select-task, #bulk-actions, #bulk-modal')) {
+    lastTouchEnd = undefined;
+    return;
+  }
   const { clientX: x, clientY: y } = event.changedTouches[0];
   const now = event.timeStamp;
   if (lastTouchEnd && now - lastTouchEnd.time < 320 &&
@@ -713,7 +724,7 @@ showGenerationTime();
 
 function checkGeneration() {
   const today = dateKey(generationMinute);
-  if (today <= lastDate || gesture || held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
+  if (today <= lastDate || selecting || gesture || held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
 
   const completed = records.filter(task => task.status === 'done');
   if (completed.length) {
@@ -777,6 +788,136 @@ function render() {
   renderList();
 }
 
+// Only active task IDs are selected, and only for the current List session.
+let selecting = false;
+const selectedIds = new Set();
+const bulkActions = $('bulk-actions');
+const bulkModal = $('bulk-modal');
+let bulkTrigger;
+
+function bulkIcon(path) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+}
+$('bulk-complete').insertAdjacentHTML('afterbegin', bulkIcon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7'));
+$('bulk-move').insertAdjacentHTML('afterbegin', bulkIcon('M4 12h15m-6-6 6 6-6 6M4 6v12'));
+$('bulk-repeat').insertAdjacentHTML('afterbegin', bulkIcon('M3 11V9a3 3 0 0 1 3-3h14l-3-3m3 3-3 3M21 13v2a3 3 0 0 1-3 3H4l3-3m-3 3 3 3'));
+$('bulk-delete').insertAdjacentHTML('afterbegin', trashIcon);
+
+function updateSelection() {
+  const count = selectedIds.size;
+  const total = $('active').childElementCount;
+  $('select-all').disabled = !total;
+  $('select-all').textContent = count && count === total ? 'Deselect All' : 'Select All';
+  $('selected-count').textContent = count + ' selected';
+  for (const button of bulkActions.children) button.disabled = !count;
+}
+
+function setSelectionMode(enabled) {
+  selecting = enabled;
+  selectedIds.clear();
+  root.classList.toggle('selecting', enabled);
+  $('select-tasks').hidden = enabled;
+  for (const node of [$('select-all'), $('selected-count'), $('exit-selection'), bulkActions]) {
+    node.hidden = !enabled;
+  }
+}
+
+function toggleSelection(enabled) {
+  if (gesture) return;
+  setSelectionMode(enabled);
+  renderList();
+  $(enabled ? 'exit-selection' : 'select-tasks').focus({ preventScroll: true });
+}
+$('select-tasks').onclick = () => toggleSelection(true);
+$('exit-selection').onclick = () => toggleSelection(false);
+$('select-all').onclick = () => {
+  const all = selectedIds.size === $('active').childElementCount;
+  selectedIds.clear();
+  for (const slot of $('active').children) {
+    if (!all) selectedIds.add(Number(slot.dataset.id));
+    slot.firstElementChild.setAttribute('aria-pressed', !all);
+  }
+  updateSelection();
+};
+
+function selectionRow(task, slot) {
+  const button = document.createElement('button');
+  button.className = 'task select-task';
+  button.setAttribute('aria-pressed', selectedIds.has(task.id));
+  const circle = document.createElement('span');
+  circle.className = 'check';
+  button.append(circle, document.createTextNode(task.name));
+  button.onclick = () => {
+    if (!selectedIds.delete(task.id)) selectedIds.add(task.id);
+    button.setAttribute('aria-pressed', selectedIds.has(task.id));
+    updateSelection();
+  };
+  slot.append(button);
+  return slot;
+}
+
+function closeBulkMenu() {
+  if (bulkModal.hidden) return;
+  hideEditor(bulkModal);
+  root.inert = false;
+  bulkTrigger.focus({ preventScroll: true });
+}
+
+function applyBulk(action, value) {
+  const tasks = records.filter(task => task.status === 'active' && selectedIds.has(task.id));
+  if (!tasks.length) return;
+  closeBulkMenu();
+  if (action === 'repeat' && tasks.every(task => task.auto === value)) {
+    toggleSelection(false);
+    return;
+  }
+  save();
+  if (action === 'repeat') {
+    for (const task of tasks) task.auto = value;
+  } else {
+    records = records.filter(task => !selectedIds.has(task.id));
+    if (action !== 'delete') {
+      for (const task of tasks) {
+        assignLocation(task, action === 'move' ? 'jar' : 'done', value);
+        records.push(task);
+      }
+    }
+  }
+  setSelectionMode(false);
+  sync();
+}
+
+function showBulkMenu(trigger, title, action, choices, message) {
+  bulkTrigger = trigger;
+  $('bulk-title').textContent = title;
+  const options = $('bulk-options');
+  options.replaceChildren();
+  if (message) {
+    const text = document.createElement('p');
+    text.textContent = message;
+    options.append(text);
+  }
+  for (const [label, value] of choices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    if (action === 'delete') button.className = 'danger';
+    button.onclick = () => applyBulk(action, value);
+    options.append(button);
+  }
+  root.inert = true;
+  openEditor(bulkModal, $('close-bulk'));
+}
+$('bulk-complete').onclick = () => applyBulk('complete');
+$('bulk-move').onclick = event => showBulkMenu(event.currentTarget, 'Move to Bottle', 'move',
+  bottles.map(bottle => [bottle.name, bottle.id]), bottles.length ? '' : 'Create a bottle first.');
+$('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, 'Repeat', 'repeat',
+  [['Repeat ON', true], ['Repeat OFF', false]]);
+$('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, 'Delete Tasks', 'delete',
+  [['Delete']], selectedIds.size === 1 ? 'Delete the selected task?' : 'Delete ' + selectedIds.size + ' selected tasks?');
+$('close-bulk').onclick = closeBulkMenu;
+bulkModal.onkeydown = event => { if (event.key === 'Escape') closeBulkMenu(); };
+
 function renderList() {
   const groups = $('list-groups');
   const drafts = new Map([...groups.querySelectorAll('.inline-entry input')]
@@ -784,6 +925,7 @@ function renderList() {
     .map(input => [input.closest('.section').id, input.value]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
+  if (selecting) updateSelection();
   groups.append(bottlesHeading);
   for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
   for (const [id, value] of drafts) {
@@ -892,6 +1034,7 @@ function makeTaskRow(task, index, count) {
   const slot = document.createElement('div');
   slot.className = 'slot';
   slot.dataset.id = task.id;
+  if (selecting && status === 'active') return selectionRow(task, slot);
   const background = document.createElement('div');
   background.className = 'trash';
   background.innerHTML = trashIcon;
@@ -930,14 +1073,29 @@ function makeTaskRow(task, index, count) {
   toggle.setAttribute('role', 'switch');
   toggle.setAttribute('aria-checked', task.auto);
   toggle.setAttribute('aria-label', 'Repeat');
-  toggle.onclick = () => { save(); task.auto = !task.auto; sync(); };
+  let start;
+  toggle.onpointerdown = event => {
+    start = { x: event.clientX, y: event.clientY, moved: !event.isPrimary };
+  };
+  toggle.onpointermove = event => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) start.moved = true;
+  };
+  toggle.onpointercancel = () => { start = null; };
+  toggle.onclick = event => {
+    event.stopPropagation();
+    if (gesture || selecting || (event.detail && (!start || start.moved))) return;
+    start = null;
+    save();
+    task.auto = !task.auto;
+    sync();
+  };
   const handle = document.createElement('button');
   handle.className = 'handle';
   handle.innerHTML = gripIcon;
   handle.setAttribute('aria-label', 'Reorder');
   handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
-    if (!event.target.closest('.check, .handle')) begin(event, row, slot, task, false);
+    if (!event.target.closest('.check, .sw, .handle')) begin(event, row, slot, task, false);
   };
   row.append(check, name, toggle, handle);
   slot.append(background, row);
@@ -1234,6 +1392,7 @@ function open(value, id = selectedBottle) {
 
 function switchTab(value) {
   if (gesture) return;
+  if (selecting && !value) toggleSelection(false);
   tab = value;
   if (value) clearCelebration();
   open(false);
@@ -1250,28 +1409,32 @@ $('back').onclick = () => open(false);
 const undoButton = $('undo');
 undoButton.innerHTML = undoIcon;
 // Some mobile browsers suppress the synthesized click after a swipe.
-let undoTouch;
-undoButton.addEventListener('touchstart', event => {
-  undoTouch = event.touches.length === 1 ? event.touches[0] : null;
-}, { passive: true });
-undoButton.addEventListener('touchmove', event => {
-  const point = event.touches[0];
-  if (undoTouch && Math.hypot(point.clientX - undoTouch.clientX, point.clientY - undoTouch.clientY) > 8) {
-    undoTouch = null;
-  }
-}, { passive: true });
-undoButton.addEventListener('touchcancel', () => { undoTouch = null; });
-undoButton.addEventListener('touchend', event => {
-  const start = undoTouch;
-  undoTouch = null;
-  const point = event.changedTouches[0];
-  if (!start || start.identifier !== point.identifier || event.touches.length || !event.cancelable ||
-      !undoButton.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
-  event.preventDefault();
-  undoButton.click();
-}, { passive: false });
+function bindTouchTap(button) {
+  let touch;
+  button.addEventListener('touchstart', event => {
+    touch = event.touches.length === 1 ? event.touches[0] : null;
+  }, { passive: true });
+  button.addEventListener('touchmove', event => {
+    const point = event.touches[0];
+    if (touch && Math.hypot(point.clientX - touch.clientX, point.clientY - touch.clientY) > 8) {
+      touch = null;
+    }
+  }, { passive: true });
+  button.addEventListener('touchcancel', () => { touch = null; });
+  button.addEventListener('touchend', event => {
+    const start = touch;
+    touch = null;
+    const point = event.changedTouches[0];
+    if (!start || start.identifier !== point.identifier || event.touches.length || !event.cancelable ||
+        !button.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
+    event.preventDefault();
+    button.click();
+  }, { passive: false });
+}
+bindTouchTap(undoButton);
+bindTouchTap($('select-tasks'));
 undoButton.onclick = () => {
-  if (gesture || !history.length) return;
+  if (selecting || gesture || !history.length) return;
   ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;

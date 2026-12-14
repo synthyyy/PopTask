@@ -788,7 +788,7 @@ function render() {
   renderList();
 }
 
-// Only active task IDs are selected, and only for the current List session.
+let selectionScrollY = 0;
 let selecting = false;
 const selectedIds = new Set();
 const bulkActions = $('bulk-actions');
@@ -805,7 +805,7 @@ $('bulk-delete').insertAdjacentHTML('afterbegin', trashIcon);
 
 function updateSelection() {
   const count = selectedIds.size;
-  const total = $('active').childElementCount;
+  const total = $('list-groups').querySelectorAll('.select-task').length;
   $('select-all').disabled = !total;
   $('select-all').textContent = count && count === total ? 'Deselect All' : 'Select All';
   $('selected-count').textContent = count + ' selected';
@@ -822,20 +822,24 @@ function setSelectionMode(enabled) {
   }
 }
 
-function toggleSelection(enabled) {
-  if (gesture) return;
+function toggleSelection(enabled, changed = false) {
+  if (gesture || selecting === enabled) return;
+  if (enabled) selectionScrollY = window.scrollY;
   setSelectionMode(enabled);
-  renderList();
+  if (changed) sync();
+  else renderList();
+  window.scrollTo(0, selectionScrollY);
   $(enabled ? 'exit-selection' : 'select-tasks').focus({ preventScroll: true });
 }
 $('select-tasks').onclick = () => toggleSelection(true);
 $('exit-selection').onclick = () => toggleSelection(false);
 $('select-all').onclick = () => {
-  const all = selectedIds.size === $('active').childElementCount;
+  const buttons = $('list-groups').querySelectorAll('.select-task');
+  const all = selectedIds.size === buttons.length;
   selectedIds.clear();
-  for (const slot of $('active').children) {
-    if (!all) selectedIds.add(Number(slot.dataset.id));
-    slot.firstElementChild.setAttribute('aria-pressed', !all);
+  for (const button of buttons) {
+    if (!all) selectedIds.add(Number(button.parentElement.dataset.id));
+    button.setAttribute('aria-pressed', !all);
   }
   updateSelection();
 };
@@ -864,27 +868,29 @@ function closeBulkMenu() {
 }
 
 function applyBulk(action, value) {
-  const tasks = records.filter(task => task.status === 'active' && selectedIds.has(task.id));
-  if (!tasks.length) return;
+  const destination = value === null ? 'active' : 'jar';
+  const tasks = records.filter(task => {
+    if (!selectedIds.has(task.id) || task.status === 'done') return false;
+    if (action === 'repeat') return task.auto !== value;
+    if (action !== 'move') return true;
+    return task.status !== destination || (destination === 'jar' && task.bottleId !== value);
+  });
   closeBulkMenu();
-  if (action === 'repeat' && tasks.every(task => task.auto === value)) {
-    toggleSelection(false);
-    return;
-  }
+  if (!tasks.length) return toggleSelection(false);
   save();
   if (action === 'repeat') {
     for (const task of tasks) task.auto = value;
   } else {
-    records = records.filter(task => !selectedIds.has(task.id));
+    const affected = new Set(tasks);
+    records = records.filter(task => !affected.has(task));
     if (action !== 'delete') {
       for (const task of tasks) {
-        assignLocation(task, action === 'move' ? 'jar' : 'done', value);
+        assignLocation(task, action === 'move' ? destination : 'done', value);
         records.push(task);
       }
     }
   }
-  setSelectionMode(false);
-  sync();
+  toggleSelection(false, true);
 }
 
 function showBulkMenu(trigger, title, action, choices, message) {
@@ -909,8 +915,8 @@ function showBulkMenu(trigger, title, action, choices, message) {
   openEditor(bulkModal, $('close-bulk'));
 }
 $('bulk-complete').onclick = () => applyBulk('complete');
-$('bulk-move').onclick = event => showBulkMenu(event.currentTarget, 'Move to Bottle', 'move',
-  bottles.map(bottle => [bottle.name, bottle.id]), bottles.length ? '' : 'Create a bottle first.');
+$('bulk-move').onclick = event => showBulkMenu(event.currentTarget, 'Move to', 'move',
+  [['Bubble', null], ...bottles.map(bottle => [bottle.name, bottle.id])]);
 $('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, 'Repeat', 'repeat',
   [['Repeat ON', true], ['Repeat OFF', false]]);
 $('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, 'Delete Tasks', 'delete',
@@ -925,13 +931,13 @@ function renderList() {
     .map(input => [input.closest('.section').id, input.value]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
-  if (selecting) updateSelection();
-  groups.append(bottlesHeading);
+  if (!selecting || bottles.length) groups.append(bottlesHeading);
   for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
   for (const [id, value] of drafts) {
     const input = $(id)?.querySelector('.inline-entry input');
     if (input) input.value = value;
   }
+  if (selecting) return updateSelection();
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup('Completed', 'done', done);
 }
@@ -953,8 +959,8 @@ function renderGroup(title, status, tasks, bottle) {
   if (bottle) group.dataset.bottleId = bottle.id;
   const titleBar = document.createElement('div');
   titleBar.className = 'sep';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
+  const toggle = document.createElement(selecting ? 'div' : 'button');
+  if (!selecting) toggle.type = 'button';
   toggle.className = 'section-toggle';
   if (bottle) {
     const label = document.createElement('span');
@@ -966,8 +972,11 @@ function renderGroup(title, status, tasks, bottle) {
     const chevron = document.createElement('span');
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
-    toggle.append(bottleListIcon(bottle.color), label, count, chevron);
+    toggle.append(bottleListIcon(bottle.color), label, count);
+    if (!selecting) {
+      toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
+      toggle.append(chevron);
+    }
   } else {
     toggle.textContent = title;
   }
@@ -979,16 +988,19 @@ function renderGroup(title, status, tasks, bottle) {
     toggle.setAttribute('aria-expanded', expanded);
     rows.hidden = !expanded;
   }
-  toggle.setAttribute('aria-controls', key);
-  toggle.onclick = () => {
-    if (bottle && !$('bottle-modal').hidden) return;
-    if (collapsed.has(key)) collapsed.delete(key);
-    else collapsed.add(key);
+  if (!selecting) {
+    toggle.setAttribute('aria-controls', key);
+    toggle.onclick = () => {
+      if (bottle && !$('bottle-modal').hidden) return;
+      if (collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+      setExpanded();
+      persist();
+    };
     setExpanded();
-    persist();
-  };
-  setExpanded();
-  if (bottle) {
+  }
+  // Selection shows every section without changing the saved collapse state.
+  if (bottle && !selecting) {
     const bar = document.createElement('div');
     bar.className = 'bottle-row';
     const handle = document.createElement('button');
@@ -1034,7 +1046,7 @@ function makeTaskRow(task, index, count) {
   const slot = document.createElement('div');
   slot.className = 'slot';
   slot.dataset.id = task.id;
-  if (selecting && status === 'active') return selectionRow(task, slot);
+  if (selecting) return selectionRow(task, slot);
   const background = document.createElement('div');
   background.className = 'trash';
   background.innerHTML = trashIcon;

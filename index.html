@@ -128,9 +128,9 @@ input{font-family:inherit;font-weight:500}
 main:not(.selecting) .select-bar{height:26px}
 #select-tasks{position:relative;border-radius:0;align-self:start;height:44px;margin-right:-2px;padding-bottom:18px;font-weight:500;line-height:1.1}
 #select-all{justify-self:start}
-#exit-selection{font-size:23px;font-weight:400}
+#exit-selection{font-weight:500}
 #selected-count{grid-column:2;font-size:14px}
-.selecting .list-settings,.selecting #list-groups>:not([data-status="active"]),.selecting .controls{display:none}
+.selecting .list-settings,.selecting #list-add-bottle,.selecting .inline-entry,.selecting .controls{display:none}
 .selecting .select-bar{position:sticky;top:env(safe-area-inset-top,0px);background:#f7f8fb;z-index:4;margin-bottom:6px}
 .select-task{width:100%;text-align:left;font-size:16px;border-radius:0;overflow-wrap:anywhere}
 .select-task .check{flex:none;border-color:#bdc7d2;display:grid;place-items:center}
@@ -148,7 +148,7 @@ main:not(.selecting) .select-bar{height:26px}
   <button id="select-tasks">Select</button>
   <button id="select-all" hidden>Select All</button>
   <span id="selected-count" aria-live="polite" hidden></span>
-  <button id="exit-selection" aria-label="Exit selection" hidden>&#215;</button>
+  <button id="exit-selection" hidden>Done</button>
 </div><div class="list-settings"><label for="generation-time">Repeat Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div><div id="list-groups">
   <div id="bottles-heading" class="sep">
     <h2>Bottles</h2>

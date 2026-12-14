@@ -2091,7 +2091,11 @@ function softenContacts(arr, rx, ry, dt, note) {
 
 // Slow only free movement. Each layout contains either Bubble or one bottle.
 function driftSpeed(count) {
-  return .25 + .75 / (1 + .1 * Math.max(0, count - 1));
+  if (count <= 5) return 1 - Math.max(0, count - 1) / 16;
+  if (count <= 8) return .75 - (count - 5) / 12;
+  if (count <= 10) return .50 - (count - 8) * .15;
+  // Approach 10% in crowded scenes without stopping entirely.
+  return .10 + .10 / (1 + (count - 10) / 4);
 }
 
 function layout(arr,t,dt,note,bottleId) {

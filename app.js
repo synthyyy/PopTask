@@ -1922,15 +1922,19 @@ function drawBubbleLabel(b, p, alpha) {
   }
 }
 
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// The same unit gradient is scaled and rotated for each reflection.
+const glow = c.createRadialGradient(0,0,0,0,0,1);
+glow.addColorStop(0, '#fff');
+glow.addColorStop(.42, 'rgba(255,255,255,.69)');
+glow.addColorStop(1, 'rgba(255,255,255,0)');
+
 function reflection(x,y,width,height,angle,opacity) {
   c.save();
   c.translate(x,y);
   c.rotate(angle);
   c.scale(width,height);
-  const glow = c.createRadialGradient(0,0,0,0,0,1);
-  glow.addColorStop(0, 'rgba(255,255,255,'+opacity+')');
-  glow.addColorStop(.42, 'rgba(255,255,255,'+opacity*.69+')');
-  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  c.globalAlpha *= opacity;
   c.fillStyle = glow;
   c.fillRect(-1,-1,2,2);
   c.restore();
@@ -1955,7 +1959,11 @@ function draw(b, note=false, alpha=1, text=true) {
   c.fill();
   c.clip();
   if (r >= 12) {
-    const sheen = c.createLinearGradient(x,y-r,x,y+r);
+    const phase = activeSceneTime*T/(8500+(b.id*997)%6300) + b.id*2.4;
+    const sway = reduceMotion.matches ? 0 : Math.sin(phase);
+    const shine = reduceMotion.matches ? 0 : Math.cos(phase);
+    const shift = .18*r*sway;
+    const sheen = c.createLinearGradient(x-shift,y-r,x+shift,y+r);
     sheen.addColorStop(0, 'rgba(255,221,166,.38)');
     sheen.addColorStop(.44, 'rgba(255,255,255,.05)');
     sheen.addColorStop(1, 'rgba(214,131,205,.26)');
@@ -1966,9 +1974,11 @@ function draw(b, note=false, alpha=1, text=true) {
     c.translate(x,y);
     c.scale(r,r);
     reflection(.12,.02,.68,.63,0,.57);
-    reflection(.48,-.61,.33,.135,.64,.91);
-    reflection(.68,-.37,.09,.045,1.05,.77);
-    reflection(-.44,.69,.47,.105,.56,.63);
+    c.translate(b.lightX || 0, b.lightY || 0);
+    c.rotate(.15*sway);
+    reflection(.42,-.55,.39+.04*shine,.24+.025*sway,.64,.79+.12*shine);
+    reflection(.65,-.36,.14,.085,1.05,.44+.13*sway);
+    reflection(-.32,.72,.52,.18+.02*shine,.42,.62-.11*shine);
     c.restore();
   }
   if (text) {
@@ -2045,13 +2055,26 @@ function layout(arr,t,dt,note,bottleId) {
     if (b.label?.name !== b.name || b.label.radius !== radius) {
       b.label = { name: b.name, radius, ...bubbleLabel(b.name, radius) };
     }
-    const phase=t*.00015+b.id*2.4;
-    const ripple=.013*Math.sin(t*.0021+b.id*1.7);
+    const pulling = held?.b===b && held.drag && !reduceMotion.matches;
+    const lag = pulling ? clamp(1-(performance.now()-held.lastMove)/150,0,1) : 0;
+    const blend = 1-Math.exp(-.16*dt);
+    b.lightX = (b.lightX || 0)*(1-blend) - (lag ? .055*blend*lag*Math.tanh(held.vx/7) : 0);
+    b.lightY = (b.lightY || 0)*(1-blend) - (lag ? .055*blend*lag*Math.tanh(held.vy/7) : 0);
+
+    // Only low harmonics: broad, smoothly curved lobes without sharp corners.
+    const seed = b.id*2.4;
+    const phase = t*.00042+seed;
+    const stretch = .062+.019*Math.sin(phase);
+    const angle = seed+.43*Math.sin(phase*.7);
+    const ripple = .016*Math.sin(t*.0015+b.id*1.7);
+    const x2 = stretch*Math.cos(angle)+ripple*Math.sin(b.id);
+    const y2 = -stretch*Math.sin(angle)+ripple*Math.cos(b.id);
+    const x3 = .018*Math.sin(seed+t*.00045);
+    const y3 = .018*Math.cos(seed+t*.00045);
     b.rest ??= b.shape.slice();
     for(let k=0;k<48;k++){
-      const a=k*T/48;
-      const v=1+(.049+.016*Math.sin(phase))*Math.cos(2*a+b.id*2.4+.24*Math.sin(phase*.7))
-        +ripple*Math.sin(2*a+b.id)+.012*Math.sin(3*a+b.id*2.4+t*.000105);
+      const d2=dirs[k*2%48], d3=dirs[k*3%48];
+      const v=1+x2*d2[0]+y2*d2[1]+x3*d3[0]+y3*d3[1];
       b.rest[k]+=(v-b.rest[k])*Math.min(1,.023*dt);
     }
     if(held?.b===b){
@@ -2093,7 +2116,7 @@ function layout(arr,t,dt,note,bottleId) {
       for(let j=i+1;j<arr.length;j++){
         const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const d=Math.hypot(dx,dy);
-        if(d>(a.r+b.r)*1.09+margin) continue;
+        if(d>(a.r+b.r)*1.12+margin) continue;
         const ux=d?dx/d:1, uy=d?dy/d:0;
         const overlap=extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
         if(overlap<=0) continue;
@@ -2120,7 +2143,7 @@ function layout(arr,t,dt,note,bottleId) {
     for (let j=i+1; j<arr.length; j++) {
       const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
       const d=Math.hypot(dx,dy);
-      if (d >= (a.r+b.r)*1.09+margin) continue;
+      if (d >= (a.r+b.r)*1.12+margin) continue;
       const ux=d?dx/d:1, uy=d?dy/d:0;
       const span=extent(a,ux,uy)+extent(b,-ux,-uy);
       if (span > 0 && d < span+margin*.8) {

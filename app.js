@@ -28,7 +28,7 @@ document.addEventListener('touchend', event => {
     return;
   }
   // Select and Close share a position, and consecutive row taps are intentional.
-  if (event.target.closest('.select-bar, .select-task, #bulk-actions, #bulk-modal')) {
+  if (event.target.closest('.select-bar, .select-task, #bulk-actions, #bulk-modal, .entry-toggle')) {
     lastTouchEnd = undefined;
     return;
   }
@@ -704,44 +704,62 @@ let editingTask = null;
 let suppressTaskTap = null;
 const taskEdit = $('task-edit-modal');
 const taskName = $('task-edit-name');
-const taskMemo = $('task-edit-memo');
-const taskRepeat = $('task-edit-repeat');
-const dueDate = $('due-date');
-const remindDays = $('remind-days');
+// Clone the pristine edit fields before any task is loaded into the editor.
+const optionTemplate = $('task-options').cloneNode(true);
 const dueFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric'});
 function dueLabel(day) {
   return day ? dueFormat.format(calendarHistory.date(day)) : '';
 }
 const dueDetailFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric', year:'numeric'});
-function refreshDueField() {
-  $('due-summary').textContent = dueLabel(dueDate.value) || 'None';
-  $('due-value').textContent = dueDate.value ? dueDetailFormat.format(calendarHistory.date(dueDate.value)) : 'None';
-  $('remind-summary').textContent = remindDays.selectedOptions[0].text.replace(/ before$/, '');
-  $('clear-due').hidden = !dueDate.value;
-  remindDays.disabled = !dueDate.value;
-}
-dueDate.oninput = dueDate.onchange = refreshDueField;
-remindDays.onchange = refreshDueField;
-$('task-due').ontoggle = event => {
-  if (!event.currentTarget.open || taskEdit.hidden) return;
-  const form = $('task-edit-form');
-  const room = event.currentTarget.getBoundingClientRect().top - form.getBoundingClientRect().top;
-  form.scrollTop += Math.max(0, Math.min(room, form.scrollHeight - form.clientHeight - form.scrollTop));
-};
-$('clear-due').onclick = () => {
-  dueDate.value = '';
-  remindDays.value = '7';
+function bindTaskOptions(form) {
+  const field = key => form.querySelector('[data-field="' + key + '"]');
+  const taskMemo = field('task-edit-memo');
+  const taskRepeat = field('task-edit-repeat');
+  const taskColors = form.elements['task-color'];
+  const dueDate = field('due-date');
+  const remindDays = field('remind-days');
+  function refreshDueField() {
+    field('due-summary').textContent = dueLabel(dueDate.value) || 'None';
+    field('due-value').textContent = dueDate.value ? dueDetailFormat.format(calendarHistory.date(dueDate.value)) : 'None';
+    field('remind-summary').textContent = remindDays.selectedOptions[0].text.replace(/ before$/, '');
+    field('clear-due').hidden = !dueDate.value;
+    remindDays.disabled = !dueDate.value;
+  }
+  dueDate.oninput = dueDate.onchange = refreshDueField;
+  remindDays.onchange = refreshDueField;
+  field('task-due').ontoggle = event => {
+    if (!event.currentTarget.open || !form.offsetHeight) return;
+    form.closest('.inline-draft')?.scrollIntoView({block:'nearest'});
+    const room = event.currentTarget.getBoundingClientRect().top - form.getBoundingClientRect().top;
+    form.scrollTop += Math.max(0, Math.min(room, form.scrollHeight - form.clientHeight - form.scrollTop));
+  };
+  field('clear-due').onclick = () => {
+    dueDate.value = '';
+    remindDays.value = '7';
+    refreshDueField();
+    dueDate.focus();
+  };
+  taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
   refreshDueField();
-  dueDate.focus();
-};
+  function values() {
+    const due = dueDate.value || undefined;
+    return {
+      memo:taskMemo.value.trim() ? taskMemo.value : '',
+      color:taskColors.value || undefined,
+      auto:taskRepeat.classList.contains('on'),
+      dueDate:due,
+      remindDays:!due ? undefined : remindDays.value === 'none' ? null : Number(remindDays.value),
+    };
+  }
+  return {taskMemo, taskRepeat, taskColors, dueDate, remindDays, refreshDueField, values};
+}
 
 function setRepeatSwitch(button, enabled) {
   button.classList.toggle('on', Boolean(enabled));
   button.setAttribute('aria-checked', String(Boolean(enabled)));
 }
-taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
-
-const taskColors = $('task-edit-form').elements['task-color'];
+const editOptions = bindTaskOptions($('task-edit-form'));
+const {taskMemo, taskRepeat, taskColors, dueDate, remindDays, refreshDueField} = editOptions;
 function taskColor(task, index, count) {
   return task.color ? task.color.slice(1).match(/../g).map(pair => parseInt(pair, 16)) : color(index, count);
 }
@@ -867,13 +885,12 @@ $('task-edit-form').onsubmit = event => {
     if (editingTask.task.name === name) return closeTaskEditor();
     return updateArchivedTask(name);
   }
-  const memo = taskMemo.value.trim() ? taskMemo.value : '';
-  const auto = editingTask.day ? Boolean(editingTask.task.auto) : taskRepeat.classList.contains('on');
-  const due = dueDate.value || undefined;
-  const days = !due ? undefined : remindDays.value === 'none' ? null : Number(remindDays.value);
+  const fields = editOptions.values();
+  const {memo, dueDate:due, remindDays:days} = fields;
+  const auto = editingTask.day ? Boolean(editingTask.task.auto) : fields.auto;
   const changedDue = !editingTask.day && (editingTask.task?.dueDate !== due || editingTask.task?.remindDays !== days);
   const schedule = changedDue ? {dueDate:due, remindDays:days, reminded:false} : {};
-  const selectedColor = editingTask.day ? editingTask.task.color : taskColors.value || undefined;
+  const selectedColor = editingTask.day ? editingTask.task.color : fields.color;
   if (!editingTask.task) {
     editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto, schedule);
     editingTask.added = true;
@@ -1253,9 +1270,9 @@ bulkModal.onkeydown = event => { if (event.key === 'Escape') closeBulkMenu(); };
 
 function renderList() {
   const groups = $('list-groups');
-  const drafts = new Map([...groups.querySelectorAll('.inline-entry input')]
-    .filter(input => input.value)
-    .map(input => [input.closest('.section').id, input.value]));
+  // Keep per-bottle drafts, including open options, through list rerenders.
+  const drafts = new Map([...groups.querySelectorAll('.inline-draft')]
+    .map(draft => [draft.closest('.section').id, draft]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
   if (!selecting || bottles.length) groups.append(bottlesHeading);
@@ -1265,9 +1282,8 @@ function renderList() {
     groups.append(card);
     for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle, card);
   }
-  for (const [id, value] of drafts) {
-    const input = $(id)?.querySelector('.inline-entry input');
-    if (input) input.value = value;
+  for (const [id, draft] of drafts) {
+    $(id)?.querySelector('.inline-draft')?.replaceWith(draft);
   }
   if (selecting) return updateSelection();
   const done = records.filter(task => task.status === 'done');
@@ -1822,15 +1838,77 @@ function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) 
   return task;
 }
 
-function submitTaskEntry(event, input, bottleId) {
-  event.preventDefault();
-  const name = input.value.trim();
-  if (!name) return;
-  input.value = '';
-  addTask(name, bottleId);
+function setupTaskEntry(form, input, holder, destination) {
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'entry-toggle';
+  toggle.setAttribute('aria-label', 'Task details');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>';
+  form.append(toggle);
+  let panel, options;
+  function expand(open) {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.classList.toggle('has-options',Object.values(options.values()).some(Boolean));
+    if (open) {
+      updateEditorViewport();
+      if (holder !== footer) holder.scrollIntoView({block:'nearest'});
+    }
+  }
+  function submit(event) {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) {
+      input.focus();
+      return;
+    }
+    if (panel && !panel.checkValidity()) {
+      expand(true);
+      panel.reportValidity();
+      return;
+    }
+    const {memo,color,auto,dueDate,remindDays} = options?.values() ?? {};
+    const schedule = dueDate ? {dueDate,remindDays,reminded:false} : {};
+    input.value = '';
+    if (panel) {
+      panel.remove();
+      panel = options = null;
+      toggle.setAttribute('aria-expanded','false');
+      toggle.removeAttribute('aria-controls');
+      toggle.classList.remove('has-options');
+    }
+    addTask(name,destination(),color,memo,auto,schedule);
+    if (dueDate) checkReminders();
+  }
+  form.onsubmit = submit;
+  toggle.onclick = () => {
+    if (!panel) {
+      panel = document.createElement('form');
+      panel.className = 'entry-options bottle-form';
+      panel.id = holder === footer ? 'new-task-options' : 'new-task-options-' + destination();
+      panel.setAttribute('aria-label','Task details');
+      panel.hidden = true;
+      const fields = optionTemplate.cloneNode(true);
+      for (const el of fields.querySelectorAll('[id]')) el.id = panel.id + '-' + el.id;
+      for (const label of fields.querySelectorAll('label[for]')) label.htmlFor = panel.id + '-' + label.htmlFor;
+      panel.append(...fields.children);
+      holder.prepend(panel);
+      toggle.setAttribute('aria-controls',panel.id);
+      options = bindTaskOptions(panel);
+      panel.onsubmit = submit;
+      panel.onkeydown = event => {
+        if (event.key === 'Escape') {
+          expand(false);
+          toggle.focus({preventScroll:true});
+        }
+      };
+    }
+    expand(panel.hidden);
+  };
 }
 
-$('task-entry').onsubmit = event => submitTaskEntry(event, $('input'), inside ? selectedBottle : null);
+setupTaskEntry($('task-entry'), $('input'), footer, () => inside ? selectedBottle : null);
 
 function bottleEntry(bottle) {
   const form = document.createElement('form');
@@ -1845,14 +1923,17 @@ function bottleEntry(bottle) {
   button.textContent = '+';
   button.setAttribute('aria-label', 'Add task');
   form.append(input, button);
-  form.onsubmit = event => submitTaskEntry(event, input, bottle.id);
-  return form;
+  const holder = document.createElement('div');
+  holder.className = 'inline-draft';
+  holder.append(form);
+  setupTaskEntry(form,input,holder,() => bottle.id);
+  return holder;
 }
 
 // Reminders follow the local calendar, independently of the Repeat cutoff.
 function checkReminders() {
   if (document.hidden || resetInFlight || root.inert || selecting || gesture || held ||
-      !taskEdit.hidden || !$('bottle-modal').hidden || document.activeElement?.matches('.inline-entry input')) return;
+      !taskEdit.hidden || !$('bottle-modal').hidden || document.activeElement?.matches('.inline-entry input, .inline-draft .entry-options *')) return;
   const today = calendarHistory.key(new Date());
   if (today === checkedReminderDay) return;
   checkedReminderDay = today;
@@ -2850,7 +2931,8 @@ if ('serviceWorker' in navigator) {
     // Wait for drafts, dialogs and storage transactions before replacing this page.
     const busy = root.inert || resetInFlight || selecting || gesture || held || taskDrag ||
       document.querySelector('dialog[open], .overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
-      $('input').value || [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
+      $('input').value || document.querySelector('.entry-options:not([hidden]), .entry-toggle.has-options') ||
+      [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
     if (busy) {
       reloadTimer = setTimeout(applyUpdate, 1000);
       return;

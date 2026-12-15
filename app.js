@@ -198,9 +198,32 @@ function completedDestination(task) {
   return bottle ? { status: 'jar', bottleId: bottle.id } : { status: 'active' };
 }
 
-function restoreCompleted(task) {
+function restoreCompleted(task, slot) {
   const { status, bottleId } = completedDestination(task);
+  const sizes = rememberRows();
+  const group = slot.closest('.list-group');
+  const next = slot.nextElementSibling?.dataset.id;
+  const height = slot.offsetHeight;
+  const groupHeight = group.offsetHeight;
   change(task, status, bottleId);
+  if (!sizes) return;
+  revealRestoredRows(sizes);
+
+  // Retain only an inert visual copy while the new task state is already live.
+  const done = $('done');
+  const exit = done ? slot : group;
+  exit.inert = true;
+  exit.style.overflow = 'hidden';
+  slot.removeAttribute('data-id');
+  if (done) {
+    const before = next && done.querySelector('[data-id="' + next + '"]');
+    done.insertBefore(slot, before || null);
+  } else {
+    for (const el of group.querySelectorAll('[id]')) el.removeAttribute('id');
+    $('list-groups').append(group);
+  }
+  exit.animate({height:[(done ? height : groupHeight)+'px','0px'],opacity:[1,0]},
+    {duration:250,easing:easeOut,fill:'forwards'}).onfinish = () => exit.remove();
 }
 
 function resetCompleted() {
@@ -440,7 +463,7 @@ function fitEntrySheet(sheet) {
 }
 function updateEditorViewport() {
   const sheet = document.querySelector('.entry-sheet[open]');
-  if (sheet) fitEntrySheet(sheet);
+  if (sheet && !sheet.classList.contains('dismissing')) fitEntrySheet(sheet);
   const style = document.documentElement.style;
   if (viewport) {
     style.setProperty('--view-height', viewport.height + 'px');
@@ -568,7 +591,10 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
   $('bottle-tasks').hidden = !bubbleTasks && (!bottle || tab !== 'bubble');
-  if (!$('bottle-tasks').hidden) renderBottleTasks(0);
+  if (!$('bottle-tasks').hidden) {
+    renderBottleTasks(0);
+    if (bottle) setupTaskEntry($('add-bottle-task'), () => bottle.id, null, () => renderBottleTasks(0));
+  }
   openEditor($('bottle-modal'), bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
   if (bubbleTasks) {
     // The stage freezes behind the editor. Remove the source bubble from that frame.
@@ -678,8 +704,6 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
   });
   bottleTaskList.scrollTop = scrollTop;
 }
-
-$('add-bottle-task').onclick = event => showTaskEditor(null, event.currentTarget);
 
 function positionBottleTask() {
   const g = taskDrag;
@@ -1506,7 +1530,7 @@ function rememberRows() {
   }
   return sizes;
 }
-function revealUndoRows(sizes) {
+function revealRestoredRows(sizes) {
   if (!sizes) return;
   for (const row of $('list-groups').querySelectorAll('.slot[data-id]:not([hidden])')) {
     const before = sizes.get(row.parentElement.id + ':' + row.dataset.id) ?? 0;
@@ -1681,7 +1705,7 @@ function makeTaskRow(task, index, count) {
     if (status === 'done') {
       check.textContent = '✓';
       const restore = () => {
-        if (suppressTaskTap !== task.id && taskEdit.hidden) restoreCompleted(task);
+        if (suppressTaskTap !== task.id && taskEdit.hidden) restoreCompleted(task,slot);
       };
       name.onclick = event => { event.stopPropagation(); restore(); };
       row.onclick = event => {
@@ -2153,7 +2177,7 @@ undoButton.onclick = async () => {
   waves = [];
   bottleFlights = [];
   sync();
-  revealUndoRows(rowSizes);
+  revealRestoredRows(rowSizes);
 };
 function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) {
   save();
@@ -2197,18 +2221,36 @@ function sizeEntryMemo(memo) {
   memo.style.height = memo.scrollHeight + memo.offsetHeight - memo.clientHeight + 'px';
 }
 
-function setupTaskEntry(toggle, destination, input) {
+function setupTaskEntry(toggle, destination, input, onAdded) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
   let sheet, panel, options, sheetName;
+  const timing = {duration:280, easing:'cubic-bezier(0.22, 1, 0.36, 1)'};
   function dismiss() {
-    if (!sheet?.open) return;
+    if (!sheet?.open || panel.inert) return;
     if (input) input.value = sheetName.value;
     toggle.setAttribute('aria-expanded','false');
     toggle.classList.toggle('has-options',(!input && !!sheetName.value) || Object.values(options.values()).some(Boolean));
-    sheet.close();
-    sheet.remove();
-    toggle.focus({preventScroll:true});
+    const dialog = sheet;
+    const content = panel;
+    let slide;
+    function finish() {
+      dialog.close();
+      dialog.remove();
+      slide?.cancel();
+      dialog.style.removeProperty('--view-height');
+      content.inert = false;
+      if (toggle.isConnected) toggle.focus({preventScroll:true});
+      checkReminders();
+    }
+    if (reduceMotion.matches || !content.animate) return finish();
+    const start = getComputedStyle(content).transform;
+    // Keep the same panel height while dismissing the software keyboard.
+    dialog.style.setProperty('--view-height', dialog.getBoundingClientRect().height + 'px');
+    dialog.classList.add('dismissing');
+    content.inert = true;
+    slide = content.animate({transform:[start,'translateY(100%)']},{...timing,fill:'forwards'});
+    slide.onfinish = finish;
   }
   function show() {
     if (input) sheetName.value = input.value;
@@ -2216,12 +2258,17 @@ function setupTaskEntry(toggle, destination, input) {
     fitEntrySheet(sheet);
     document.body.append(sheet);
     toggle.setAttribute('aria-expanded','true');
+    sheet.classList.remove('dismissing');
     sheet.showModal();
     sizeEntryMemo(options.taskMemo);
     panel.scrollTop = 0;
+    if (!reduceMotion.matches && panel.animate) {
+      panel.animate({transform:['translateY(100%)','none']},timing);
+    }
   }
   function submit(event) {
     event.preventDefault();
+    if (panel?.inert) return;
     const source = sheet?.open ? sheetName : input;
     const name = source.value.trim();
     if (!name) {
@@ -2240,6 +2287,7 @@ function setupTaskEntry(toggle, destination, input) {
     sheet = panel = options = sheetName = null;
     toggle.classList.remove('has-options');
     addTask(name,destination(),color,memo,auto,schedule);
+    onAdded?.();
     if (dueDate) checkReminders();
   }
   if (input) input.form.onsubmit = submit;
@@ -2599,8 +2647,8 @@ function draw(b, note=false, alpha=1, text=true) {
   }
   if (b.edit) {
     c.globalAlpha = alpha;
-    c.translate(x-8,y-8);
-    c.scale(2/3,2/3);
+    c.translate(x-9,y-9);
+    c.scale(.75,.75);
     c.strokeStyle = '#536d8a';
     c.lineWidth = 2;
     c.lineCap = c.lineJoin = 'round';

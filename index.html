@@ -314,8 +314,8 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 .short .entry-options .close-editor{position:absolute;right:16px;top:2px}
 .short .entry-options .entry-heading{padding-right:38px}
 @media(prefers-reduced-motion:no-preference){
-  .entry-sheet[open] .entry-options{animation:entry-rise .22s ease-out}
-  @keyframes entry-rise{from{transform:translateY(100%)}to{transform:translateY(0)}}
+  .entry-sheet::backdrop{transition:background-color .28s cubic-bezier(.22,1,.36,1)}
+  .entry-sheet.dismissing::backdrop{background-color:transparent}
 }
 </style><main id="root"><div class="view-bar"><nav class="tabs" aria-label="Views">
   <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">

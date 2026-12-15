@@ -152,6 +152,7 @@ button:focus:not(:focus-visible){outline:none}
 .drag-preview{position:fixed;pointer-events:none;z-index:8;opacity:.94;box-shadow:0 5px 16px #34465f33;border-radius:11px;background:white}
 #bottles-heading,.list-group[data-status="done"] .sep{margin:4px 0;gap:0;min-height:32px}
 .list-group[data-status="done"] .sep{gap:5px;padding-right:4px}
+#reset-completed{margin-right:49px}
 #list-groups .sep::after{display:none}
 #list-groups .sep h2{margin:0 auto 0 0;color:#75859a;font-size:14px;font-weight:500}
 #list-groups .handle svg{width:19px;height:20px}
@@ -190,7 +191,8 @@ input{font-family:inherit;font-weight:500}
 .task-entry button[type=submit]::before,.task-entry button[type=submit]::after{content:"";grid-area:1/1;width:24px;height:3px;background:currentColor;border-radius:2px}
 .task-entry button[type=submit]::after{transform:rotate(90deg)}
 
-.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 4px 0}
+.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 93px 44px;gap:5px;padding:4px 4px 4px 0}
+.select-bar #select-tasks{justify-self:start}
 .select-bar button{background:transparent;padding:0;height:44px;font-size:14px;font-weight:600}
 #select-tasks,#list-edit,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
 #list{position:relative;padding-top:calc(var(--list-bar-height) + 16px)}

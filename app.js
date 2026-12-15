@@ -134,12 +134,14 @@ function adjacentBottle() {
 }
 const editBottle = $('edit-bottle');
 const editTasks = $('edit-tasks');
+const EDIT_RADIUS = 20;
+editTasks.style.width = editTasks.style.height = 2 * EDIT_RADIUS + 'px';
 let editBubble = null;
 function syncEditBubble() {
   if (!balls.length) editBubble = null;
   else if (!editBubble) {
-    const grey = [127,156,185];
-    editBubble = {id: 101, edit: true, x:w-26, y:27, r:17, col:grey, target:grey, shape:Array(48).fill(1)};
+    const grey = [157,179,201];
+    editBubble = {id: 101, edit: true, x:w-34, y:34, r:EDIT_RADIUS, col:grey, target:grey, shape:Array(48).fill(1)};
   }
   editTasks.hidden = !editBubble || inside;
 }
@@ -521,7 +523,7 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
       c.save();
       path(x,y,r+1,shape);
       c.clip();
-      c.clearRect(x-22,y-22,44,44);
+      c.clearRect(x-2*r,y-2*r,4*r,4*r);
       c.restore();
     }
     animateTaskList(false);
@@ -705,7 +707,7 @@ function animateTaskList(closing) {
   const dy = listOrigin.top + listOrigin.height/2 - rect.top - rect.height/2;
   const timing = {duration:600, easing:'cubic-bezier(.3,0,.18,1)', direction:closing ? 'reverse' : 'normal'};
   const motion = bottleForm.animate([
-    {transform:'translate('+dx+'px,'+dy+'px) scale('+(34/rect.width)+','+(34/rect.height)+')',borderRadius:'50%',backgroundColor:'#d7e4f1'},
+    {transform:'translate('+dx+'px,'+dy+'px) scale('+(listOrigin.width/rect.width)+','+(listOrigin.height/rect.height)+')',borderRadius:'50%',backgroundColor:'#d7e4f1'},
     {transform:'none',borderRadius:'22px',backgroundColor:'white'}
   ],timing);
   listMotion.push(motion, $('bottle-modal').animate([{backgroundColor:'transparent',backdropFilter:'blur(0px)'},{backgroundColor:'#34465f44',backdropFilter:'blur(3px)'}],timing));
@@ -2356,7 +2358,7 @@ const penPath = new Path2D(editBottle.querySelector('path').getAttribute('d'));
 function drawEditBubble() {
   if (!editBubble || inside || zoom > .05) return;
   const {x,y} = editBubble;
-  editTasks.style.transform = 'translate('+(x-17)+'px,'+(y-17)+'px)';
+  editTasks.style.transform = 'translate('+(x-editBubble.r)+'px,'+(y-editBubble.r)+'px)';
   draw(editBubble);
 }
 function draw(b, note=false, alpha=1, text=true) {
@@ -2373,7 +2375,7 @@ function draw(b, note=false, alpha=1, text=true) {
   film.addColorStop(.75, 'rgba('+rgb+',.24)');
   film.addColorStop(.94, 'rgba('+rgb+',.41)');
   film.addColorStop(1, 'rgba('+rgb+',.49)');
-  c.globalAlpha = alpha;
+  c.globalAlpha = b.edit ? alpha * .77 : alpha;
   c.fillStyle = film;
   c.fill();
   c.clip();
@@ -2399,6 +2401,7 @@ function draw(b, note=false, alpha=1, text=true) {
     c.restore();
   }
   if (b.edit) {
+    c.globalAlpha = alpha;
     c.translate(x-8,y-8);
     c.scale(2/3,2/3);
     c.strokeStyle = '#536d8a';
@@ -2524,7 +2527,7 @@ function layout(arr,t,dt,note,bottleId) {
   const count = arr.length;
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   arr.forEach((b,i)=>{
-    const target = b.edit ? 17 : base*weights[i];
+    const target = b.edit ? EDIT_RADIUS : base*weights[i];
     b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;
     b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
@@ -2572,8 +2575,12 @@ function layout(arr,t,dt,note,bottleId) {
     }
     // Accumulate time so adding or removing tasks does not jump to a new phase.
     b.driftTime = (b.driftTime ?? 0) + driftStep * 16.7;
-    if (note) driftInBottle(b,b.driftTime,driftStep,rx,ry,bottleId);
-    else driftBubble(b,b.driftTime,driftStep,b.edit ? count-1 : i,count);
+    if (b.edit) {
+      const phase = reduceMotion.matches ? 0 : t * .00065;
+      b.x = w - EDIT_RADIUS - 14 + Math.sin(phase) * 7;
+      b.y = EDIT_RADIUS + 14 + Math.sin(phase * 1.31) * 6;
+    } else if (note) driftInBottle(b,b.driftTime,driftStep,rx,ry,bottleId);
+    else driftBubble(b,b.driftTime,driftStep,i,count);
   });
   softenContacts(arr,rx,ry,dt,note);
   if (note) arr.forEach(bottleOutline);
@@ -2589,6 +2596,8 @@ function layout(arr,t,dt,note,bottleId) {
       for(let j=i+1;j<arr.length;j++){
         const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const d=Math.hypot(dx,dy);
+        // The edit control is last in the collision list and stays on its own path.
+        if (b.edit && held?.b === a) continue;
         if(d>(a.r+b.r)*1.12+margin) continue;
         const hit=note && bottleContact(a,b,dx,dy);
         if (note && !hit) continue;
@@ -2599,7 +2608,7 @@ function layout(arr,t,dt,note,bottleId) {
         if (note && pass === 0 && held?.b !== a && held?.b !== b) {
           bouncePair(a,b,ux,uy);
         }
-        const share=held?.b===a ? 0 : held?.b===b ? 1 : .5;
+        const share=held?.b===a ? 0 : b.edit || held?.b===b ? 1 : .5;
         a.x-=ux*rx*overlap*share;
         a.y-=uy*ry*overlap*share;
         b.x+=ux*rx*overlap*(1-share);

@@ -743,11 +743,14 @@ function bindTaskOptions(form) {
   const field = key => form.querySelector('[data-field="' + key + '"]');
   const taskMemo = field('task-edit-memo');
   const taskRepeat = field('task-edit-repeat');
+  const repeatSelect = taskRepeat instanceof HTMLSelectElement;
   const taskColors = form.elements['task-color'];
   const dueDate = field('due-date');
   const remindDays = field('remind-days');
   function refreshDueField() {
-    field('due-summary').textContent = dueLabel(dueDate.value) || 'None';
+    const summary = field('due-summary');
+    if (summary) summary.textContent = dueLabel(dueDate.value) || 'None';
+    else remindDays.closest('.due-control').hidden = !dueDate.value;
     field('due-value').textContent = dueDate.value ? dueDetailFormat.format(calendarHistory.date(dueDate.value)) : 'None';
     field('remind-summary').textContent = remindDays.selectedOptions[0].text.replace(/ before$/, '');
     field('clear-due').hidden = !dueDate.value;
@@ -766,14 +769,14 @@ function bindTaskOptions(form) {
     refreshDueField();
     dueDate.focus();
   };
-  taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
+  if (!repeatSelect) taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
   refreshDueField();
   function values() {
     const due = dueDate.value || undefined;
     return {
       memo:taskMemo.value.trim() ? taskMemo.value : '',
       color:taskColors.value || undefined,
-      auto:taskRepeat.classList.contains('on'),
+      auto:repeatSelect ? taskRepeat.value === 'daily' : taskRepeat.classList.contains('on'),
       dueDate:due,
       remindDays:!due ? undefined : remindDays.value === 'none' ? null : Number(remindDays.value),
     };
@@ -1875,6 +1878,24 @@ function setupQuickEntry(form, input) {
   setupTaskEntry(toggle, () => inside ? selectedBottle : null, input);
 }
 
+function styleEntryFields(fields) {
+  const icon = path => '<svg class="entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="' + path + '"/></svg>';
+  const memo = fields.querySelector('[data-field="task-memo-field"]');
+  memo.querySelector('label').remove();
+  memo.insertAdjacentHTML('afterbegin', icon('M6 3h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 10h8m-8 5h5'));
+  const colors = fields.querySelector('fieldset');
+  colors.querySelector('legend').insertAdjacentHTML('afterbegin', icon('M12 3a9 9 0 1 0 0 18c3 0-2-6 3-6h3c5 0 3-12-6-12ZM7 11h.5M11 7h.5M16 9h.5M8 15h.5'));
+  const repeat = fields.querySelector('[data-field="task-repeat-field"]');
+  repeat.querySelector('label').insertAdjacentHTML('afterbegin', icon('M3 11a9 9 0 0 1 16-5l1 2m0-5v5h-5M21 13A9 9 0 0 1 5 18l-1-2m0 5v-5h5'));
+  const sw = repeat.querySelector('button');
+  sw.outerHTML = '<select id="' + sw.id + '" data-field="task-edit-repeat"><option value="none">None</option><option value="daily">Daily</option></select>';
+  const details = fields.querySelector('details');
+  const date = document.createElement('div');
+  date.dataset.field = 'task-due';
+  date.append(...details.querySelectorAll('.due-control'));
+  details.replaceWith(date);
+}
+
 function setupTaskEntry(toggle, destination, input) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
@@ -1932,14 +1953,15 @@ function setupTaskEntry(toggle, destination, input) {
       panel.autofocus = true;
       panel.id = input ? 'new-task-options' : 'new-task-options-' + destination();
       sheet.append(panel);
-      panel.innerHTML = '<div class="entry-heading"><input placeholder="Task name" aria-label="Task name" autocomplete="off" enterkeyhint="done">' +
-        '<button class="close-editor" type="button" aria-label="Close">&times;</button></div>';
+      panel.innerHTML = '<button class="close-editor" type="button" aria-label="Close">&times;</button>' +
+        '<div class="entry-heading"><svg class="entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1Zm10-10 4 4"/></svg>' +
+        '<input placeholder="Task name" aria-label="Task name" autocomplete="off" enterkeyhint="done"></div>';
       sheetName = panel.querySelector('input');
       panel.querySelector('.close-editor').onclick = dismiss;
       const fields = optionTemplate.cloneNode(true);
       for (const el of fields.querySelectorAll('[id]')) el.id = panel.id + '-' + el.id;
       for (const label of fields.querySelectorAll('label[for]')) label.htmlFor = panel.id + '-' + label.htmlFor;
-      fields.querySelector('[data-field="task-memo-field"] label').remove();
+      styleEntryFields(fields);
       panel.append(...fields.children);
       panel.insertAdjacentHTML('beforeend','<button type="submit" class="entry-add">&#65291; Add task</button>');
       options = bindTaskOptions(panel);

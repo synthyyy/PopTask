@@ -192,9 +192,8 @@ input{font-family:inherit;font-weight:500}
 .select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 4px 0}
 .select-bar button{background:transparent;padding:0;height:44px;font-size:14px;font-weight:600}
 #select-tasks,#list-edit,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
-#select-tasks{position:relative}
-#select-tasks .auto-heading{position:absolute;bottom:-1px}
-#root:not(.list-editing) :is(#select-tasks,#list-edit) svg{transform:translateY(-5px)}
+.select-bar{position:relative;padding-bottom:14px}
+.select-bar .auto-heading{position:absolute;bottom:1px;right:53px;width:44px;text-align:center}
 #list-edit,.reset-clock,#select-tasks{color:#34465f}
 .select-bar .clock-chevron{width:16px;height:16px}
 .select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -204,7 +203,9 @@ input{font-family:inherit;font-weight:500}
 .row-pencil{display:grid;place-items:center;color:#34465f;flex:none}
 .task .row-pencil{width:44px;height:44px;margin-inline:-5px}
 .section-toggle .row-pencil{display:flex;justify-content:center;width:8px;margin-right:2px}
-.list-editing .auto-heading,.selecting #list-edit{display:none}
+.list-editing .reset-clock,.list-editing #select-tasks,.list-editing .auto-heading,.selecting .auto-heading,.selecting #list-edit{display:none}
+.list-editing #list-edit{grid-column:3}
+.list-editing #edit-hint{text-align:left}
 .list-editing .task .check{pointer-events:none}
 .list-editing .task.pending .check{opacity:1}
 .list-editing .task{cursor:pointer}
@@ -361,8 +362,8 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   </div>
   <button id="select-tasks" aria-label="Select tasks">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 5 2 2 4-4M11 5h11M2 12l2 2 4-4m3 2h11M2 19l2 2 4-4m3 2h11"/></svg>
-    <span class="auto-heading" aria-hidden="true">Repeat</span>
   </button>
+  <span class="auto-heading" aria-hidden="true">Repeat</span>
   <button id="list-edit" type="button" aria-label="Edit items" aria-pressed="false"></button>
   <button id="select-all" hidden>Select All</button>
   <span id="selected-count" aria-live="polite" hidden></span>

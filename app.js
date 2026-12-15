@@ -1641,7 +1641,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   rows.id = key;
   let fold;
   function setExpanded(animate = false) {
-    const expanded = !collapsed.has(key);
+    const expanded = listEditing || !collapsed.has(key);
     if (!listEditing) toggle.setAttribute('aria-expanded', expanded);
     if (!animate || reduceMotion.matches || !rows.animate) {
       rows.hidden = !expanded;
@@ -1671,7 +1671,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     };
     setExpanded();
   }
-  // Selection shows every section without changing the saved collapse state.
+  // Selection and editing show every section without changing saved folds.
   if (bottle && !selecting) {
     const bar = document.createElement('div');
     bar.className = 'bottle-row';

@@ -124,6 +124,9 @@ const bottleTooltip = $('bottle-tooltip');
 let bottleTooltipTimeout;
 let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
+let bottleSwipe = null;
+let bottlePull = 0;
+const editBottle = $('edit-bottle');
 let editingBottle = null;
 let bottleEditorTrigger = null;
 const deckButtons = new Map();
@@ -669,8 +672,8 @@ function closeBottleEditor() {
 
 const bottlesHeading = $('bottles-heading');
 $('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
-$('edit-bottle').onclick = event => {
-  if (held || gesture) return;
+editBottle.onclick = event => {
+  if (held || gesture || bottleSwipe) return;
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   showBottleEditor(bottle, event.currentTarget, {bubbleTasks: !inside});
 };
@@ -1782,8 +1785,12 @@ function open(value, id = selectedBottle) {
   held = null;
   highlightBottle(null);
   bottleScroll.classList.remove('dragging');
-  $('back').hidden = !value;
-  $('edit-bottle').setAttribute('aria-label', value ? 'Edit bottle' : 'Edit Bubble tasks');
+  bottleSwipe = null;
+  if (value || tab !== 'bubble') bottlePull = 0;
+  editBottle.classList.toggle('cap-edit', value);
+  editBottle.removeAttribute('style');
+  if (value) editBottle.style.visibility = 'hidden';
+  editBottle.setAttribute('aria-label', value ? 'Edit bottle' : 'Edit Bubble tasks');
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
   const input = $('input');
@@ -1815,7 +1822,10 @@ function switchTab(value) {
 $('bubble').onclick = () => switchTab('bubble');
 $('listtab').onclick = () => switchTab('list');
 $('calendartab').onclick = () => switchTab('calendar');
-$('back').onclick = () => open(false);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.target.closest('.overlay, dialog') && inside && !held && !root.inert &&
+      !document.querySelector('dialog[open], .overlay:not([hidden])')) open(false);
+});
 const undoButton = $('undo');
 undoButton.innerHTML = undoIcon;
 // Some mobile browsers suppress the synthesized click after a swipe.
@@ -2601,13 +2611,20 @@ function crossesCap(from, to) {
 }
 
 let capLabel;
-function drawBottleCap(g, bottle) {
+function drawBottleCap(g, bottle, scale) {
   const cap = bottleCap(g);
   const age = bottleFlights.at(-1)?.age;
   const lift = age === undefined ? 0 : Math.sin(Math.PI * Math.min(age / 460, 1));
   c.save();
   c.translate(cap.x + cap.width / 2, cap.y + cap.height / 2 - lift * 18);
   c.rotate(lift * -.10);
+  if (inside) {
+    editBottle.style.visibility = zoom > .85 ? 'visible' : 'hidden';
+    editBottle.style.color = bottle.color;
+    editBottle.style.transform = 'translate(' + (w/2 + (cap.x + cap.width/2 - w/2)*scale - 22) + 'px,' +
+      (bottlePull + (cap.y + cap.height/2 - lift*18)*scale - 22) + 'px) rotate(' + (-.10*lift) +
+      'rad) scale(' + scale + ') translateX(' + (cap.width/2 - 22) + 'px)';
+  }
   c.beginPath();
   c.roundRect(-cap.width / 2, -cap.height / 2, cap.width, cap.height, 4);
   c.fillStyle = '#f7f8fb';
@@ -2619,22 +2636,29 @@ function drawBottleCap(g, bottle) {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = '600 16px system-ui';
-    const width = Math.floor((w - 12)*.54 - 14);
+    const width = Math.max(1, Math.floor((w - 12)*.54 - 80));
     if (capLabel?.name !== bottle.name || capLabel.width !== width) {
       measure.font = c.font;
       const text = ellipsize(visibleText(bottle.name, width), width);
       capLabel = { name: bottle.name, width, text };
     }
-    if (cap.width >= width + 12) c.fillText(capLabel.text, 0, 0);
+    if (cap.width >= width + 76) c.fillText(capLabel.text, 0, 0);
   }
   c.restore();
 }
 
-function bottle() {
+function bottle(dt) {
+  if (!bottleSwipe) {
+    bottlePull *= Math.pow(.80, dt);
+    if (bottlePull < .3) bottlePull = 0;
+  }
   const selected = bottles.find(item => item.id === selectedBottle);
   if (!selected || zoom === 0) return;
   const g = geo();
+  const scale = 1 - Math.min(.42, bottlePull / h * 1.3);
   c.save();
+  c.translate(w/2 * (1-scale), bottlePull);
+  c.scale(scale,scale);
   bottlePath(g);
   c.fillStyle = selected.color + '20';
   c.fill();
@@ -2648,7 +2672,7 @@ function bottle() {
   c.strokeStyle = selected.color;
   c.lineWidth = 1.5;
   c.stroke();
-  drawBottleCap(g, selected);
+  drawBottleCap(g, selected, scale);
   c.restore();
 }
 
@@ -2821,8 +2845,17 @@ function finishPop(b) {
   }
 }
 
+// Only touches starting outside bubbles can dismiss the bottle.
+function moveBottleSwipe(event) {
+  const swipe = bottleSwipe;
+  const dy = event.clientY - swipe.y;
+  const dx = Math.abs(event.clientX - swipe.x);
+  if (!swipe.axis && Math.hypot(dx,dy) > 7) swipe.axis = dy > dx ? 'down' : 'ignore';
+  if (swipe.axis === 'down') bottlePull = clamp(dy, 0, h * .65);
+}
+
 cv.onpointerdown = event => {
-  if (gesture || held || Math.abs(zoom - Number(inside)) > .08) return;
+  if (gesture || held || bottleSwipe || bottlePull > 3 || Math.abs(zoom - Number(inside)) > .08) return;
   const point = pos(event);
   const bubble = [...(inside ? notes : balls)].reverse().find(item => {
     const visible = screen(item, inside);
@@ -2832,7 +2865,10 @@ cv.onpointerdown = event => {
     return Math.hypot(dx, dy) < visible.r * item.shape[Math.floor(angle)];
   });
   if (!bubble) {
-    waves.push({ ...point, r: 3, age: 0 });
+    if (inside && event.button === 0) {
+      bottleSwipe = {id:event.pointerId, x:event.clientX, y:event.clientY, point};
+      cv.setPointerCapture(event.pointerId);
+    } else waves.push({ ...point, r: 3, age: 0 });
     return;
   }
   hideBottleTooltip();
@@ -2845,6 +2881,7 @@ cv.onpointerdown = event => {
   cv.setPointerCapture(event.pointerId);
 };
 cv.onpointermove = event => {
+  if (bottleSwipe?.id === event.pointerId) return moveBottleSwipe(event);
   if (held?.id !== event.pointerId) return;
   const point = pos(event);
   if (inside && crossesCap(held, point)) held.reachedCap = true;
@@ -2860,6 +2897,14 @@ cv.onpointermove = event => {
   }
 };
 cv.onpointerup = event => {
+  if (bottleSwipe?.id === event.pointerId) {
+    moveBottleSwipe(event);
+    const swipe = bottleSwipe;
+    bottleSwipe = null;
+    if (bottlePull >= clamp(h * .16, 56, 110)) open(false);
+    else if (!swipe.axis) waves.push({...swipe.point, r:3, age:0});
+    return;
+  }
   if (held?.id !== event.pointerId) return;
   const drag = held, point = pos(event);
   const dx = point.x - drag.sx, dy = point.y - drag.sy;
@@ -2887,7 +2932,10 @@ cv.onpointerup = event => {
     waves.push({ ...point, r: 3, age: 0 });
   }
 };
-cv.onpointercancel = cv.onlostpointercapture = endCanvasDrag;
+cv.onpointercancel = cv.onlostpointercapture = event => {
+  if (bottleSwipe?.id === event.pointerId) bottleSwipe = null;
+  if (held?.id === event.pointerId) endCanvasDrag();
+};
 cv.oncontextmenu = event => event.preventDefault();
 
 
@@ -2986,7 +3034,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle();drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

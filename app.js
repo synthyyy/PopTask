@@ -462,15 +462,19 @@ function fitEntrySheet(sheet) {
   if (restoring && sheet.open) sizeEntryMemo(sheet.querySelector('textarea'));
 }
 function updateEditorViewport() {
-  const sheet = document.querySelector('.entry-sheet[open]');
-  if (sheet && !sheet.classList.contains('dismissing')) fitEntrySheet(sheet);
+  // Fixed layers use the CSS viewport unless a keyboard actually obscures it.
   const style = document.documentElement.style;
-  if (viewport) {
+  const covered = viewport ? document.documentElement.clientHeight - viewport.height : 0;
+  if (covered > 90 && viewport.height > 0) {
+    const bottom = covered - clamp(viewport.offsetTop, 0, covered);
+    style.setProperty('--keyboard-bottom', bottom + 'px');
     style.setProperty('--view-height', viewport.height + 'px');
-    style.setProperty('--view-width', viewport.width + 'px');
-    style.setProperty('--view-top', viewport.offsetTop + 'px');
-    style.setProperty('--view-left', viewport.offsetLeft + 'px');
+  } else {
+    style.removeProperty('--keyboard-bottom');
+    style.removeProperty('--view-height');
   }
+  const sheet = document.querySelector('.entry-sheet[open]:not(.dismissing)');
+  if (sheet) fitEntrySheet(sheet);
 }
 function scheduleEditorViewport() {
   cancelAnimationFrame(viewportFrame);
@@ -505,7 +509,8 @@ function slideEditor(overlay, closing, after) {
   const shade = getComputedStyle(overlay);
   const tint = {backgroundColor:shade.backgroundColor, backdropFilter:shade.backdropFilter};
   const clear = {backgroundColor:'transparent', backdropFilter:'blur(0px)'};
-  const down = 'translateY(' + (overlay.clientHeight + form.offsetHeight)/2 + 'px)';
+  // Centered editors travel from the viewport bottom to their existing grid position.
+  const down = 'translateY(calc(50% + var(--view-height, 100dvh) / 2))';
   const timing = {duration:closing ? 250 : 280, easing:easeOut};
   const running = editorMotions.get(overlay);
   if (running) {
@@ -513,7 +518,7 @@ function slideEditor(overlay, closing, after) {
     running.slide.cancel();
     running.shade.cancel();
   }
-  const slide = form.animate({transform:closing ? [current,down] : [down,'none']},timing);
+  const slide = form.animate({transform:closing ? [current,down] : [down,'translateY(0)']},timing);
   const fade = overlay.animate(closing ? [tint,clear] : [clear,tint],timing);
   editorMotions.set(overlay,{slide,shade:fade,after});
   if (closing) form.inert = true;
@@ -2312,11 +2317,16 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
     document.body.append(sheet);
     toggle.setAttribute('aria-expanded','true');
     sheet.classList.remove('dismissing');
+    const animate = !reduceMotion.matches && panel.animate;
+    if (animate) panel.style.transform = 'translateY(100%)';
     sheet.showModal();
     sizeEntryMemo(options.taskMemo);
     panel.scrollTop = 0;
-    if (!reduceMotion.matches && panel.animate) {
-      panel.animate({transform:['translateY(100%)','none']},timing);
+    if (animate) {
+      // Resolve the dialog's final height before using it as the translation distance.
+      panel.getBoundingClientRect();
+      panel.animate({transform:['translateY(100%)','translateY(0)']},timing);
+      panel.style.removeProperty('transform');
     }
   }
   function submit(event) {

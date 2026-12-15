@@ -2287,6 +2287,66 @@ function sizeEntryMemo(memo) {
   memo.style.height = memo.scrollHeight + memo.offsetHeight - memo.clientHeight + 'px';
 }
 
+function bindSheetSwipe(panel, dismiss) {
+  const handle = panel.querySelector('.close-editor');
+  let start, distance = 0, suppressTap = false;
+  function begin(point) {
+    suppressTap = false;
+    start = {x:point.clientX, y:point.clientY};
+  }
+  function move(point) {
+    if (!start || panel.inert) return;
+    const dy = point.clientY - start.y;
+    const dx = Math.abs(point.clientX - start.x);
+    if (!suppressTap) {
+      if (Math.max(dx, Math.abs(dy)) < 6) return;
+      if (dy <= dx) { start = null; return; }
+      suppressTap = true;
+      for (const animation of panel.getAnimations()) animation.cancel();
+    }
+    distance = Math.max(0, dy);
+    panel.style.transform = 'translateY(' + distance + 'px)';
+    return true;
+  }
+  function end(cancelled) {
+    if (!start) return;
+    start = null;
+    if (!suppressTap || panel.inert) return;
+    if (!cancelled && distance >= Math.min(90, panel.offsetHeight * .22)) {
+      dismiss();
+    } else {
+      const from = panel.style.transform;
+      panel.style.removeProperty('transform');
+      if (!reduceMotion.matches) panel.animate({transform:[from,'translateY(0)']},{duration:200,easing:easeOut});
+    }
+  }
+  handle.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    handle.setPointerCapture(event.pointerId);
+    begin(event);
+  };
+  handle.onpointermove = event => { if (handle.hasPointerCapture(event.pointerId)) move(event); };
+  handle.onpointerup = event => { if (event.isPrimary) end(false); };
+  handle.onlostpointercapture = () => end(true);
+  handle.onclick = event => { if (!event.detail || !suppressTap) dismiss(); };
+
+  // Outside the handle, let fields and scrolled content retain native gestures.
+  panel.addEventListener('touchstart', event => {
+    if (event.touches.length !== 1) return end(true);
+    if (panel.scrollTop > 0 || event.target.closest('button,input,textarea,select,label')) return;
+    begin(event.touches[0]);
+  }, {passive:true});
+  panel.addEventListener('touchmove', event => {
+    if (event.target === handle || !start) return;
+    if (!event.cancelable) return end(true);
+    if (move(event.touches[0])) event.preventDefault();
+  }, {passive:false});
+  panel.ontouchend = event => {
+    if (event.target !== handle) end(false);
+  };
+  panel.ontouchcancel = () => end(true);
+}
+
 function setupTaskEntry(toggle, destination, input, onAdded) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
@@ -2304,6 +2364,7 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
       dialog.close();
       dialog.remove();
       slide?.cancel();
+      content.style.removeProperty('transform');
       dialog.style.removeProperty('--view-height');
       content.inert = false;
       if (toggle.isConnected) toggle.focus({preventScroll:true});
@@ -2375,11 +2436,11 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
       panel.autofocus = true;
       panel.id = input ? 'new-task-options' : 'new-task-options-' + destination();
       sheet.append(panel);
-      panel.innerHTML = '<button class="close-editor" type="button" aria-label="Close">&times;</button>' +
+      panel.innerHTML = '<button class="close-editor" type="button" aria-label="Close"></button>' +
         '<div class="entry-heading"><svg class="entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1Zm10-10 4 4"/></svg>' +
         '<input placeholder="Task name" aria-label="Task name" autocomplete="off" enterkeyhint="done"></div>';
       sheetName = panel.querySelector('input');
-      panel.querySelector('.close-editor').onclick = dismiss;
+      bindSheetSwipe(panel, dismiss);
       const fields = optionTemplate.cloneNode(true);
       for (const el of fields.querySelectorAll('[id]')) el.id = panel.id + '-' + el.id;
       for (const label of fields.querySelectorAll('label[for]')) label.htmlFor = panel.id + '-' + label.htmlFor;

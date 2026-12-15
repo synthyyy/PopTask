@@ -113,7 +113,13 @@ function loadState() {
   };
 }
 
-let { preferences = {effects:true, slow:false}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { preferences = {}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+const BUBBLE_SPEED = {still:0, slow:.5, normal:1, fast:2};
+preferences = {
+  effects:true, speed:preferences.slow ? 'slow' : 'normal',
+  size:'priority', colorMode:'multi', tint:'#6499b7', ...preferences,
+};
+delete preferences.slow;
 lastDate ??= dateKey(generationMinute);
 reportDay ??= lastDate;
 const collapsed = new Set(collapsedGroups);
@@ -1212,6 +1218,20 @@ async function checkGeneration() {
     resetInFlight = false;
   }
 }
+function bubbleColor(task, index, count) {
+  if (preferences.colorMode === 'single') {
+    const tint = preferences.tint.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+    const rank = index / Math.max(1, count - 1);
+    // Shade the chosen hue toward black, then tint it toward white.
+    return tint.map(channel => Math.round(rank < .35
+      ? channel * (.65 + rank)
+      : channel + (255 - channel) * (rank - .35)));
+  }
+  const rgb = taskColor(task, index, count);
+  const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
+  return rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
+}
+
 function reconcileBubbles(previous, tasks, note) {
   const byId = new Map(previous.map(bubble => [bubble.id, bubble]));
   return tasks.map((task, index) => {
@@ -1223,9 +1243,7 @@ function reconcileBubbles(previous, tasks, note) {
     };
     bubble.name = task.name;
     bubble.due = dueLabel(task.dueDate);
-    const rgb = taskColor(task, index, tasks.length);
-    const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
-    bubble.target = rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
+    bubble.target = bubbleColor(task, index, tasks.length);
     bubble.col ??= bubble.target.slice();
     return bubble;
   });
@@ -2409,7 +2427,37 @@ function setupSettings() {
     render();
   }
   bindSwitch($('effects-enabled'), 'effects');
-  bindSwitch($('slow-bubbles'), 'slow');
+  addSwatches('single');
+  const palette = $('single-palette');
+  const swatches = [...palette.querySelectorAll('input')];
+  const selects = {speed:$('bubble-speed'), size:$('bubble-size'), colorMode:$('bubble-color')};
+  function renderOptions() {
+    for (const [key, control] of Object.entries(selects)) control.value = preferences[key];
+    palette.hidden = preferences.colorMode !== 'single';
+    for (const radio of swatches) radio.checked = radio.value === preferences.tint;
+  }
+  function update(key, value) {
+    const previous = preferences[key];
+    preferences[key] = value;
+    error.hidden = persist();
+    if (!error.hidden) preferences[key] = previous;
+    else if (key === 'colorMode' || key === 'tint') {
+      // Refresh only the bubble colors, leaving task colors and undo history intact.
+      const tasks = new Map(records.map(task => [task.id, task]));
+      function recolor(group) {
+        group.forEach((b, index) => {
+          b.target = bubbleColor(tasks.get(b.id), index, group.length);
+          b.col = b.target.slice();
+        });
+      }
+      recolor(balls);
+      for (const scene of bottleScenes.values()) recolor(scene.bubbles);
+    }
+    renderOptions();
+  }
+  for (const [key, control] of Object.entries(selects)) control.onchange = () => update(key, control.value);
+  for (const radio of swatches) radio.onchange = () => update('tint', radio.value);
+  renderOptions();
   dialog.remove();
   const dismiss = () => {
     toggle.setAttribute('aria-expanded','false');
@@ -2798,10 +2846,11 @@ function draw(b, note=false, alpha=1, text=true) {
   if (r >= 12) {
     const {sway,shine} = lightPhase(b.id);
     const shift = .18*r*sway;
+    const single = !b.edit && preferences.colorMode === 'single';
     const sheen = c.createLinearGradient(x-shift,y-r,x+shift,y+r);
-    sheen.addColorStop(0, 'rgba(255,221,166,.38)');
+    sheen.addColorStop(0, single ? 'rgba(255,255,255,.22)' : 'rgba(255,221,166,.38)');
     sheen.addColorStop(.44, 'rgba(255,255,255,.05)');
-    sheen.addColorStop(1, 'rgba(214,131,205,.26)');
+    sheen.addColorStop(1, single ? 'rgba('+rgb+',.26)' : 'rgba(214,131,205,.26)');
     c.fillStyle = sheen;
     c.fill();
     // Soft reflections in local bubble coordinates, clipped to the live outline.
@@ -2960,8 +3009,9 @@ function layout(arr,t,dt,note,bottleId) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
-  const driftStep = dt * driftSpeed(arr.length) * (preferences.slow ? .5 : 1);
-  const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
+  const driftStep = dt * driftSpeed(arr.length) * BUBBLE_SPEED[preferences.speed];
+  const spread = preferences.size === 'equal' ? 0 : note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE;
+  const weights = arr.map((_,i)=>1-spread*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const space = note ? null : activeSpace(dt);
   const base = note
@@ -3013,6 +3063,7 @@ function layout(arr,t,dt,note,bottleId) {
       return;
     }
     if (!note && !b.edit) b.y *= space.stretch;
+    if (!driftStep) b.glide = null;
     if (b.glide) {
       b.x += b.glide.x * rx * dt;
       b.y += b.glide.y * ry * dt;
@@ -3594,7 +3645,7 @@ function updateBottleScenes(ms, dt) {
     const miniatureVisible = zoom < 1 && rect && rect.right >= bounds.left && rect.left <= bounds.right;
     const expanded = zoom > 0 && (id === selectedBottle || id === neighborId);
     if (!miniatureVisible && !expanded) continue;
-    scene.time += ms;
+    scene.time += ms * BUBBLE_SPEED[preferences.speed];
     layout(scene.bubbles, scene.time, dt, true, id);
     if (!miniatureVisible) continue;
 
@@ -3612,7 +3663,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms*BUBBLE_SPEED[preferences.speed];layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

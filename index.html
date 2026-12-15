@@ -268,7 +268,7 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 #calendar-days [aria-current=date] span::after{content:'';position:absolute;bottom:10%;width:4px;height:4px;border-radius:50%;background:#34465f}
 #calendar-days .future{color:#a8b5c5}
 #calendar-days .future.recorded{color:#526984}
-#calendar-days .recorded span{background:#dcecff}
+#calendar-days .recorded span{background:#bddbfa}
 .calendar-grid{padding-bottom:14px}
 .day-detail{border-top:1px solid #e1e6ec;padding:14px 0}
 #calendar h3{margin:12px 0 8px;font-size:15px}
@@ -349,6 +349,12 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 #settings-title{font-size:20px;margin:0 0 10px}
 #settings .entry-options{color:#34465f;padding-inline:20px}
 .setting-row{display:flex;align-items:center;justify-content:space-between;min-height:56px;border-top:1px solid #e7ebf0;font-size:16px}
+#settings select{font:inherit;color:inherit;background:#f1f5fa;border:0;border-radius:10px;padding:8px;min-height:40px;width:46%}
+#settings .setting-row{gap:8px}
+#settings .bottle-colors{width:100%;margin:4px 0}
+#settings .bottle-colors input{width:26px}
+#settings .bottle-colors label{height:44px}
+#settings .color-hint{color:#657991;font-size:13px;margin:4px 0 8px}
 .setting-row .sw{margin:0}
 .setting-row i{transition:transform .18s ease}
 </style><main id="root"><div class="view-bar">
@@ -430,8 +436,25 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
     <div class="setting-row"><span id="effects-label">Celebration effects</span>
       <button type="button" class="sw" role="switch" aria-labelledby="effects-label" id="effects-enabled"><i></i></button>
     </div>
-    <div class="setting-row"><span id="slow-label">Slower bubbles</span>
-      <button type="button" class="sw" role="switch" aria-labelledby="slow-label" id="slow-bubbles"><i></i></button>
+    <label class="setting-row">Bubble speed
+      <select id="bubble-speed">
+        <option value="still">Still</option><option value="slow">Slow</option>
+        <option value="normal">Normal</option><option value="fast">Fast</option>
+      </select>
+    </label>
+    <label class="setting-row">Bubble size
+      <select id="bubble-size">
+        <option value="priority">By priority</option><option value="equal">Equal</option>
+      </select>
+    </label>
+    <label class="setting-row">Bubble color
+      <select id="bubble-color">
+        <option value="multi">Multicolor</option><option value="single">Single color</option>
+      </select>
+    </label>
+    <div id="single-palette" hidden>
+      <div id="single-colors" class="bottle-colors" role="radiogroup" aria-label="Bubble color"></div>
+      <p class="color-hint">Darker bubbles have higher priority.</p>
     </div>
     <p role="status" hidden>Could not save settings.</p>
   </section>

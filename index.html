@@ -17,11 +17,12 @@
 .list-settings h2{margin:0 4px 0 0}
 .reset-clock{position:relative;display:flex;align-items:center;gap:4px;height:44px;padding-inline:9px;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums;isolation:isolate}
 .reset-clock::before{content:"";position:absolute;inset:8px 0;z-index:-1;border-radius:14px;background:#e8edf3;transition:background-color .18s ease}
-.reset-clock:active::before{background:#d9e2ed}
+.reset-clock,.reset-clock input{-webkit-tap-highlight-color:transparent}
+.reset-clock:active::before,.reset-clock:focus-within::before{background:#d9e2ed}
 #bottles-total{margin-left:5px;font-variant-numeric:tabular-nums}
 .reset-clock input{position:absolute;inset:0;margin:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
-.reset-clock input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
-.keyboard-nav .reset-clock:focus-within{outline:2px solid #617994;border-radius:8px}
+.reset-clock input::-webkit-calendar-picker-indicator{-webkit-tap-highlight-color:transparent;position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
+.keyboard-nav .reset-clock:focus-within::before{outline:2px solid #617994;outline-offset:2px}
 #edit-hint{flex:1;text-align:center;color:#75859a;font-size:12px;line-height:1.25}
 .auto-heading{font-size:10px;line-height:12px;font-weight:500;color:#75859a}
 
@@ -209,7 +210,6 @@ input{font-family:inherit;font-weight:500}
 #open-settings,#list-edit,.reset-clock,#select-tasks,#list-add-bottle{color:#75859a}
 
 .app-header .reset-clock svg{width:16px;height:16px}
-.app-header .reset-clock .clock-chevron{width:13px;height:13px}
 :is(#open-settings,.select-bar button,.reset-clock,#list-add-bottle){transition:background-color .18s ease,scale .18s ease}
 :is(#open-settings,.select-bar button,#list-add-bottle):active{background-color:#34465f12;transition-duration:.08s}
 @media(prefers-reduced-motion:no-preference){
@@ -357,7 +357,6 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4m14-1v1a4 4 0 0 1-4 4H3"/></svg>
       <span>Repeat</span>
       <span id="reset-clock-value" aria-hidden="true"></span>
-      <svg class="clock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       <input id="generation-time" aria-label="Repeat time" type="time" step="60" required>
     </label>
   <button type="button" id="open-settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings">

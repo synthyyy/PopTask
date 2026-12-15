@@ -1945,7 +1945,7 @@ function setupTaskEntry(form, input, holder, destination) {
       memo.rows = 1;
       memo.oninput = () => {
         memo.style.height = 'auto';
-        memo.style.height = memo.scrollHeight + 'px';
+        memo.style.height = memo.scrollHeight + memo.offsetHeight - memo.clientHeight + 'px';
       };
       panel.onsubmit = submit;
     }

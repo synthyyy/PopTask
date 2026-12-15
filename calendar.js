@@ -3,8 +3,6 @@
 function createCalendar(getLive, editTask, wrapRow) {
   const byId = id => document.getElementById(id);
   const {key, date, totals} = calendarHistory;
-  const monthFormat = new Intl.DateTimeFormat('en-US', {month:'long',year:'numeric'});
-  const fullFormat = new Intl.DateTimeFormat('en-US', {dateStyle:'long'});
   const days = byId('calendar-days');
   const list = byId('calendar-completed');
   let today, selected, live, monthVersion = 0, detailVersion = 0;
@@ -26,7 +24,7 @@ function createCalendar(getLive, editTask, wrapRow) {
     if (!result.count) {
       const empty = document.createElement('p');
       empty.className = 'empty';
-      empty.textContent = error ? 'History unavailable' : result.total ? 'No completed tasks' : 'No records';
+      empty.textContent = error ? tr('History unavailable') : result.total ? tr('No completed tasks') : tr('No records');
       list.append(empty);
       return;
     }
@@ -34,7 +32,7 @@ function createCalendar(getLive, editTask, wrapRow) {
       const row = document.createElement('button');
       row.type = 'button';
       row.dataset.id = task.id;
-      row.setAttribute('aria-label', 'Edit completed task: ' + task.name);
+      row.setAttribute('aria-label', tr('Edit completed task: ') + task.name);
       const day = selected;
       row.onclick = () => editTask(day, task, row);
       row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/></svg>';
@@ -47,7 +45,7 @@ function createCalendar(getLive, editTask, wrapRow) {
     const version = ++detailVersion;
     selected = day;
     list.inert = true;
-    byId('calendar-date').textContent = fullFormat.format(date(day));
+    byId('calendar-date').textContent = uiDate(date(day), 'full');
     for (const cell of days.children) cell.setAttribute('aria-pressed', cell.dataset.day === day);
     try {
       const result = await calendarHistory.details(day, live);
@@ -66,13 +64,13 @@ function createCalendar(getLive, editTask, wrapRow) {
     const prefix = selected.slice(0,7);
     const first = date(prefix+'-01');
     const size = new Date(first.getFullYear(), first.getMonth()+1, 0).getDate();
-    byId('calendar-month').textContent = monthFormat.format(first);
+    byId('calendar-month').textContent = uiDate(first, 'month');
     const fragment = document.createDocumentFragment();
     for (let number=1; number<=size; number++) {
       const day = prefix+'-'+String(number).padStart(2,'0');
       const button = document.createElement('button');
       button.dataset.day = day;
-      button.setAttribute('aria-label', fullFormat.format(date(day)));
+      button.setAttribute('aria-label', uiDate(date(day), 'full'));
       if (number === 1) button.style.gridColumnStart = first.getDay()+1;
       if (day === today) button.setAttribute('aria-current', 'date');
       if (day > today) button.className = 'future';
@@ -95,7 +93,7 @@ function createCalendar(getLive, editTask, wrapRow) {
       const row = rows.get(button.dataset.day);
       if (!row?.count) continue;
       button.classList.add('recorded');
-      button.setAttribute('aria-label', button.getAttribute('aria-label') + ', completed tasks: ' + row.count);
+      button.setAttribute('aria-label', button.getAttribute('aria-label') + (isJapanese() ? '、完了' + row.count + '件' : ', completed tasks: ' + row.count));
     }
     await detail;
   }

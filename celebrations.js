@@ -228,7 +228,7 @@ const celebrations = (() => {
   }
 
   function goldenCelebration(overlay, message, reduced) {
-    message.style.color = '#995b08';
+    message.style.color = document.documentElement.classList.contains('dark') ? '#ffd889' : '#995b08';
     if (reduced) return;
     const colors = ['#ffca42', '#ef9e23', '#ffe697', '#bd7924'];
     const width = overlay.clientWidth, height = overlay.clientHeight;
@@ -324,7 +324,7 @@ const celebrations = (() => {
     stop();
     const message = document.createElement('div');
     message.className = 'celebration-message';
-    message.textContent = 'Congratulations!';
+    message.textContent = tr('Congratulations!');
     message.style.animationDuration = effect.duration + 'ms';
     message.style.zIndex = '1';
     if (effect.mount) effect.mount(overlay, message, motion.matches);

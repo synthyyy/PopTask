@@ -116,10 +116,15 @@ function loadState() {
 let { preferences = {}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 const BUBBLE_SPEED = {still:0, slow:.5, normal:1, fast:2};
 preferences = {
-  effects:true, speed:preferences.slow ? 'slow' : 'normal',
+  dark:false, language:'en', effects:true, speed:preferences.slow ? 'slow' : 'normal',
   size:'priority', colorMode:'multi', tint:'#6499b7', ...preferences,
 };
 delete preferences.slow;
+function applyAppearance() {
+  document.documentElement.classList.toggle('dark', preferences.dark);
+  document.querySelector('meta[name="theme-color"]').content = preferences.dark ? '#101925' : '#f7f8fb';
+}
+applyAppearance();
 lastDate ??= dateKey(generationMinute);
 reportDay ??= lastDate;
 const collapsed = new Set(collapsedGroups);
@@ -356,7 +361,7 @@ function deckBottleSvg(contents = '') {
   return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
     '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
     contents +
-    '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+    '<rect x="23" y="5" width="54" height="11" rx="4" fill="var(--page,#f7f8fb)" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
 }
 $('add-bottle').innerHTML = deckBottleSvg();
 
@@ -413,7 +418,7 @@ bottleCount.innerHTML = deckBottleSvg() + '<span class="bottle-badge"></span>';
 
 function renderDeck() {
   bottleCount.lastElementChild.textContent = bottles.length;
-  deckToggle.setAttribute('aria-label', bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
+  deckToggle.setAttribute('aria-label', isJapanese() ? 'ボトル' + bottles.length + '個' : bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
   const ids = new Set(bottles.map(bottle => bottle.id));
   const firstPaint = !deckButtons.size;
   for (const [id, item] of deckButtons) {
@@ -425,7 +430,7 @@ function renderDeck() {
   for (const [index, bottle] of bottles.entries()) {
     const item = deckButtons.get(bottle.id) ?? buildDeckButton(bottle.id);
     const scene = bottleScenes.get(bottle.id);
-    item.setAttribute('aria-label', bottle.name + ', ' + scene.bubbles.length + ' tasks');
+    item.setAttribute('aria-label', bottle.name + (isJapanese() ? '、タスク' + scene.bubbles.length + '件' : ', ' + scene.bubbles.length + ' tasks'));
     item.style.color = bottle.color;
     const badge = item.querySelector('.bottle-badge');
     badge.textContent = scene.bubbles.length;
@@ -563,8 +568,8 @@ bottleDeleteButton.insertAdjacentHTML('afterbegin', trashIcon);
 function showBottleDeleteChoices(show) {
   bottleDeleteChoices.hidden = !show;
   bottleEditorFields.hidden = show;
-  $('bottle-title').textContent = show ? 'Delete Bottle'
-    : editingBottle === null ? 'New Bottle' : 'Edit Bottle';
+  $('bottle-title').textContent = show ? tr('Delete Bottle')
+    : editingBottle === null ? tr('New Bottle') : tr('Edit Bottle');
 }
 $('delete-bottle-contents').insertAdjacentHTML('afterbegin', trashIcon);
 function addSwatches(type) {
@@ -595,7 +600,7 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
   editingBottle = bottle?.id ?? null;
   bottleDeleteButton.hidden = !bottle;
   showBottleDeleteChoices(deleting);
-  if (bubbleTasks) $('bottle-title').textContent = 'Edit Tasks';
+  if (bubbleTasks) $('bottle-title').textContent = tr('Edit Tasks');
   bottleEditorTrigger = trigger;
   $('bottle-name').value = bottle?.name ?? '';
   for (const radio of bottleForm.elements['bottle-color']) {
@@ -701,7 +706,7 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
     handle.type = 'button';
     handle.className = 'handle';
     handle.innerHTML = gripIcon;
-    handle.setAttribute('aria-label', 'Reorder ' + task.name);
+    handle.setAttribute('aria-label', tr('Reorder ') + task.name);
     handle.onpointerdown = event => {
       if (taskDrag || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
@@ -796,8 +801,8 @@ function animateTaskList(closing) {
   const dy = listOrigin.top + listOrigin.height/2 - rect.top - rect.height/2;
   const timing = {duration:600, easing:'cubic-bezier(.3,0,.18,1)', direction:closing ? 'reverse' : 'normal'};
   const motion = bottleForm.animate([
-    {transform:'translate('+dx+'px,'+dy+'px) scale('+(listOrigin.width/rect.width)+','+(listOrigin.height/rect.height)+')',borderRadius:'50%',backgroundColor:'#d7e4f1'},
-    {transform:'none',borderRadius:'22px',backgroundColor:'white'}
+    {transform:'translate('+dx+'px,'+dy+'px) scale('+(listOrigin.width/rect.width)+','+(listOrigin.height/rect.height)+')',borderRadius:'50%',backgroundColor:preferences.dark ? '#354b66' : '#d7e4f1'},
+    {transform:'none',borderRadius:'22px',backgroundColor:preferences.dark ? '#1e2a3b' : 'white'}
   ],timing);
   listMotion.push(motion, $('bottle-modal').animate([{backgroundColor:'transparent',backdropFilter:'blur(0px)'},{backgroundColor:'#34465f44',backdropFilter:'blur(3px)'}],timing));
   for (const child of bottleForm.children) {
@@ -916,11 +921,9 @@ const taskEdit = $('task-edit-modal');
 const taskName = $('task-edit-name');
 // Clone the pristine edit fields before any task is loaded into the editor.
 const optionTemplate = $('task-options').cloneNode(true);
-const dueFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric'});
 function dueLabel(day) {
-  return day ? dueFormat.format(calendarHistory.date(day)) : '';
+  return day ? uiDate(calendarHistory.date(day), 'short') : '';
 }
-const dueDetailFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric', year:'numeric'});
 function bindTaskOptions(form) {
   const field = key => form.querySelector('[data-field="' + key + '"]');
   const taskMemo = field('task-edit-memo');
@@ -931,9 +934,9 @@ function bindTaskOptions(form) {
   const remindDays = field('remind-days');
   function refreshDueField() {
     const summary = field('due-summary');
-    if (summary) summary.textContent = dueLabel(dueDate.value) || 'None';
+    if (summary) summary.textContent = dueLabel(dueDate.value) || tr('None');
     else remindDays.closest('.due-control').hidden = !dueDate.value;
-    field('due-value').textContent = dueDate.value ? dueDetailFormat.format(calendarHistory.date(dueDate.value)) : 'None';
+    field('due-value').textContent = dueDate.value ? uiDate(calendarHistory.date(dueDate.value), 'detail') : tr('None');
     field('remind-summary').textContent = remindDays.selectedOptions[0].text.replace(/ before$/, '');
     field('clear-due').hidden = !dueDate.value;
     remindDays.disabled = !dueDate.value;
@@ -1012,7 +1015,7 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
     if (editor === editingTask) closeTaskEditor();
   } catch {
     persist();
-    window.alert('Could not save changes. Please try again.');
+    window.alert(tr('Could not save changes. Please try again.'));
   } finally {
     surface.inert = false;
   }
@@ -1024,12 +1027,12 @@ function showTaskEditor(task, source, day = null) {
   finishPendingClose($('bottle-modal'));
   const inBottle = !$('bottle-modal').hidden;
   if (inBottle) $('bottle-modal').inert = true;
-  $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
+  $('task-edit-title').textContent = task ? tr('Edit Task') : tr('Add Task');
   deleteTaskEdit.hidden = !task;
   $('restore-task-edit').hidden = !task?.archived;
   editingTask = { task, source, inBottle, day };
   $('task-colors').closest('fieldset').hidden = Boolean(day);
-  if (day) $('task-edit-title').textContent = task.archived ? 'Edit History' : 'Edit Completed Task';
+  if (day) $('task-edit-title').textContent = task.archived ? tr('Edit History') : tr('Edit Completed Task');
   taskName.value = task?.name ?? '';
   taskMemo.value = task?.memo ?? '';
   setRepeatSwitch(taskRepeat, task?.auto);
@@ -1082,7 +1085,7 @@ function deleteEditedTask(editor) {
   if (day) {
     const archived = task.archived;
     if (!archived && !records.some(t => t.id === task.id && t.status === 'done')) return;
-    if (!confirm(archived ? 'Delete this task from the selected day?' : 'Delete this task from Completed and Calendar?')) return;
+    if (!confirm(archived ? tr('Delete this task from the selected day?') : tr('Delete this task from Completed and Calendar?'))) return;
     if (archived) return updateArchivedTask(null, false, editor);
   }
   remove(task);
@@ -1352,7 +1355,7 @@ function setListEditing(enabled) {
   listEditing = enabled;
   root.classList.toggle('list-editing', enabled);
   listEditButton.setAttribute('aria-pressed', String(enabled));
-  listEditButton.setAttribute('aria-label', enabled ? 'Done editing' : 'Edit items');
+  listEditButton.setAttribute('aria-label', enabled ? tr('Done editing') : tr('Edit items'));
   listEditButton.innerHTML = enabled ? bulkIcon('m4 12 5 5L20 6') : listPen;
   $('edit-hint').hidden = !enabled;
 }
@@ -1379,8 +1382,8 @@ function updateSelection() {
   const count = selectedIds.size;
   const total = $('list-groups').querySelectorAll('.select-task').length;
   $('select-all').disabled = !total;
-  $('select-all').textContent = count && count === total ? 'Deselect All' : 'Select All';
-  $('selected-count').textContent = count + ' selected';
+  $('select-all').textContent = count && count === total ? tr('Deselect All') : tr('Select All');
+  $('selected-count').textContent = isJapanese() ? count + '件選択中' : count + ' selected';
   for (const button of bulkActions.children) button.disabled = !count;
 }
 
@@ -1520,12 +1523,12 @@ function showBulkMenu(trigger, title, action, choices, message) {
   openEditor(bulkModal, $('close-bulk'));
 }
 $('bulk-complete').onclick = () => applyBulk('complete');
-$('bulk-move').onclick = event => showBulkMenu(event.currentTarget, 'Move to', 'move',
-  [['Bubble', null], ...bottles.map(bottle => [bottle.name, bottle.id])]);
-$('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, 'Repeat', 'repeat',
-  [['Repeat ON', true], ['Repeat OFF', false]]);
-$('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, 'Delete Tasks', 'delete',
-  [['Delete']], selectedIds.size === 1 ? 'Delete the selected task?' : 'Delete ' + selectedIds.size + ' selected tasks?');
+$('bulk-move').onclick = event => showBulkMenu(event.currentTarget, tr('Move to'), 'move',
+  [[tr('Bubble'), null], ...bottles.map(bottle => [bottle.name, bottle.id])]);
+$('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, tr('Repeat'), 'repeat',
+  [[tr('Repeat ON'), true], [tr('Repeat OFF'), false]]);
+$('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, tr('Delete Tasks'), 'delete',
+  [[tr('Delete')]], selectedIds.size === 1 ? tr('Delete the selected task?') : isJapanese() ? '選択した' + selectedIds.size + '件を削除しますか？' : 'Delete ' + selectedIds.size + ' selected tasks?');
 $('close-bulk').onclick = closeBulkMenu;
 bulkModal.onkeydown = event => { if (event.key === 'Escape') closeBulkMenu(); };
 
@@ -1613,7 +1616,7 @@ function renderList() {
   }
   if (selecting) { leavingRows.clear(); return updateSelection(); }
   const done = records.filter(task => task.status === 'done');
-  if (done.length) renderGroup('Completed', 'done', done);
+  if (done.length) renderGroup(tr('Completed'), 'done', done);
   restoreLeavingRows();
 }
 
@@ -1623,7 +1626,7 @@ function bindBottleGestures(button, bottle, bar) {
   background.innerHTML = trashIcon;
   bar.before(background);
   button.onpointerdown = event => begin(event, bar, null, null, false, bottle);
-  button.setAttribute('aria-description', 'Long press to edit or swipe left to delete');
+  button.setAttribute('aria-description', tr('Long press to edit or swipe left to delete'));
 }
 
 function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
@@ -1649,8 +1652,8 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     chevron.setAttribute('aria-hidden', 'true');
     toggle.append(bottleListIcon(bottle.color), label, count);
     if (!selecting) {
-      toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
-      if (listEditing) toggle.setAttribute('aria-label', 'Edit bottle: ' + title);
+      toggle.setAttribute('aria-label', title + (isJapanese() ? '、タスク' + tasks.length + '件' : ', ' + tasks.length + ' tasks'));
+      if (listEditing) toggle.setAttribute('aria-label', tr('Edit bottle: ') + title);
       toggle.append(listEditing ? rowPencil() : chevron);
     }
   } else {
@@ -1699,7 +1702,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     handle.type = 'button';
     handle.className = 'handle';
     handle.innerHTML = gripIcon;
-    handle.setAttribute('aria-label', 'Reorder bottle: ' + title);
+    handle.setAttribute('aria-label', tr('Reorder bottle: ') + title);
     handle.onpointerdown = event => {
       if (!event.isPrimary || event.button !== 0 || gesture) return;
       event.preventDefault();
@@ -1713,13 +1716,13 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     const trash = document.createElement('button');
     trash.type = 'button';
     trash.id = 'clear-completed';
-    trash.setAttribute('aria-label', 'Delete all completed tasks');
+    trash.setAttribute('aria-label', tr('Delete all completed tasks'));
     trash.innerHTML = trashIcon;
     trash.onclick = clearCompleted;
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.id = 'reset-completed';
-    reset.setAttribute('aria-label', 'Restore all completed tasks');
+    reset.setAttribute('aria-label', tr('Restore all completed tasks'));
     reset.innerHTML = resetIcon;
     reset.onclick = resetCompleted;
     titleBar.append(reset, trash);
@@ -1733,7 +1736,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   if (status === 'active') {
     const heading = document.createElement('span');
     heading.className = 'auto-heading';
-    heading.textContent = 'Repeat';
+    heading.textContent = tr('Repeat');
     group.append(heading);
   }
   parent.append(group);
@@ -1745,7 +1748,7 @@ function repeatSwitch(task) {
   toggle.innerHTML = '<i></i>';
   toggle.setAttribute('role', 'switch');
   setRepeatSwitch(toggle, task.auto);
-  toggle.setAttribute('aria-label', 'Repeat');
+  toggle.setAttribute('aria-label', tr('Repeat'));
   let start;
   toggle.onpointerdown = event => {
     start = { x: event.clientX, y: event.clientY, moved: !event.isPrimary };
@@ -1779,7 +1782,7 @@ function makeTaskRow(task, index, count) {
   const check = document.createElement('button');
   check.className = 'check';
   check.style.borderColor = css(taskColor(task, index, count));
-  check.setAttribute('aria-label', 'Complete');
+  check.setAttribute('aria-label', tr('Complete'));
   const name = document.createElement('button');
   name.className = 'name';
   appendListLabel(name, task);
@@ -1787,7 +1790,7 @@ function makeTaskRow(task, index, count) {
     check.disabled = true;
     check.setAttribute('aria-hidden','true');
     if (status === 'done') check.textContent = '\u2713';
-    name.setAttribute('aria-label','Edit task: ' + task.name);
+    name.setAttribute('aria-label',tr('Edit task: ') + task.name);
     row.onclick = event => {
       if (!gesture && taskEdit.hidden && !event.target.closest('.handle')) showTaskEditor(task, name);
     };
@@ -1813,7 +1816,7 @@ function makeTaskRow(task, index, count) {
   const handle = document.createElement('button');
   handle.className = 'handle';
   handle.innerHTML = gripIcon;
-  handle.setAttribute('aria-label', 'Reorder');
+  handle.setAttribute('aria-label', tr('Reorder'));
   handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
     if (!listEditing && !event.target.closest('.check, .sw, .handle')) begin(event, row, slot, task, false);
@@ -2123,11 +2126,11 @@ function open(value, id = selectedBottle) {
   editBottle.classList.toggle('cap-edit', value);
   editBottle.removeAttribute('style');
   if (value) editBottle.style.visibility = 'hidden';
-  editBottle.setAttribute('aria-label', value ? 'Edit bottle' : 'Edit Bubble tasks');
+  editBottle.setAttribute('aria-label', tr(value ? 'Edit bottle' : 'Edit Bubble tasks'));
   $('bottle-deck').setAttribute('aria-hidden', value);
   $('bottle-deck').inert = value;
   const input = $('input');
-  input.placeholder = 'Add a task';
+  input.placeholder = tr('Add a task');
   input.setAttribute('aria-label', input.placeholder);
 }
 
@@ -2164,7 +2167,7 @@ const undoButton = $('undo');
 const backIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
 function updateUndoButton() {
   const back = inside && !bottleSession.has(history.at(-1));
-  const label = back ? 'Back to Bubble' : 'Undo';
+  const label = back ? tr('Back to Bubble') : tr('Undo');
   if (!undoButton.firstElementChild || undoButton.getAttribute('aria-label') !== label) {
     undoButton.innerHTML = back ? backIcon : undoIcon;
     undoButton.setAttribute('aria-label', label);
@@ -2243,7 +2246,7 @@ undoButton.onclick = async () => {
     try {
       await calendarHistory.restoreEntry(archived.day, archived.task);
     } catch {
-      window.alert('Could not undo this change. Please try again.');
+      window.alert(tr('Could not undo this change. Please try again.'));
       return;
     } finally {
       root.inert = false;
@@ -2276,7 +2279,7 @@ function setupQuickEntry(form, input) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'entry-toggle';
-  toggle.setAttribute('aria-label', 'Task details');
+  toggle.setAttribute('aria-label', tr('Task details'));
   toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>';
   form.append(toggle);
   setupTaskEntry(toggle, () => inside ? selectedBottle : null, input);
@@ -2422,15 +2425,24 @@ function setupSettings() {
       error.hidden = persist();
       if (!error.hidden) preferences[key] = !preferences[key];
       render();
+      if (key === 'dark') applyAppearance();
       if (!preferences.effects) celebrations.stop();
     };
     render();
   }
+  bindSwitch($('dark-mode'), 'dark');
   bindSwitch($('effects-enabled'), 'effects');
   addSwatches('single');
   const palette = $('single-palette');
   const swatches = [...palette.querySelectorAll('input')];
-  const selects = {speed:$('bubble-speed'), size:$('bubble-size'), colorMode:$('bubble-color')};
+  const selects = {language:$('language'), speed:$('bubble-speed'), size:$('bubble-size'), colorMode:$('bubble-color')};
+  const localize = bindLabels(document.body);
+  function applyLanguage() {
+    document.documentElement.lang = preferences.language;
+    localize();
+    editOptions.refreshDueField();
+  }
+  applyLanguage();
   function renderOptions() {
     for (const [key, control] of Object.entries(selects)) control.value = preferences[key];
     palette.hidden = preferences.colorMode !== 'single';
@@ -2441,6 +2453,13 @@ function setupSettings() {
     preferences[key] = value;
     error.hidden = persist();
     if (!error.hidden) preferences[key] = previous;
+    else if (key === 'language') {
+      applyLanguage();
+      sync(false);
+      for (const button of document.querySelectorAll('.inline-entry')) button.textContent = tr('＋ Add a task');
+      editBottle.setAttribute('aria-label', tr(inside ? 'Edit bottle' : 'Edit Bubble tasks'));
+      listEditButton.setAttribute('aria-label', listEditing ? tr('Done editing') : tr('Edit items'));
+    }
     else if (key === 'colorMode' || key === 'tint') {
       // Refresh only the bubble colors, leaving task colors and undo history intact.
       const tasks = new Map(records.map(task => [task.id, task]));
@@ -2473,7 +2492,7 @@ setupSettings();
 function setupTaskEntry(toggle, destination, input, onAdded) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
-  let sheet, panel, options, sheetName;
+  let sheet, panel, options, sheetName, localize;
   function dismiss() {
     if (!sheet?.open || panel.inert) return;
     if (input) input.value = sheetName.value;
@@ -2482,6 +2501,9 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
     closeSheet(sheet, panel, toggle);
   }
   function show() {
+    localize();
+    options.refreshDueField();
+    sheet.setAttribute('aria-label', tr('Task details'));
     if (input) sheetName.value = input.value;
     openSheet(sheet, panel, toggle, options.taskMemo);
   }
@@ -2514,7 +2536,6 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
     if (!sheet) {
       sheet = document.createElement('dialog');
       sheet.className = 'entry-sheet';
-      sheet.setAttribute('aria-label','Task details');
       sheet.oncancel = event => { event.preventDefault(); dismiss(); };
       sheet.onclick = event => { if (event.target === sheet) dismiss(); };
       panel = document.createElement('form');
@@ -2538,6 +2559,7 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
       const memo = options.taskMemo;
       memo.placeholder = 'Memo';
       memo.setAttribute('aria-label','Memo');
+      localize = bindLabels(panel);
       memo.rows = 1;
       memo.oninput = () => sizeEntryMemo(memo);
       panel.onsubmit = submit;
@@ -2552,7 +2574,7 @@ function bottleEntry(bottle) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'inline-entry';
-  button.textContent = '\uFF0B Add a task';
+  button.textContent = tr('＋ Add a task');
   setupTaskEntry(button, () => bottle.id);
   return button;
 }
@@ -2781,7 +2803,7 @@ function drawBubbleLabel(b, p, alpha) {
   c.font = labelFont(size);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillStyle = '#34465f';
+  c.fillStyle = preferences.dark ? '#f1f6ff' : '#34465f';
   c.globalAlpha = alpha * clamp((p.r / Math.max(1, label.radius) - .7) / .3, 0, 1);
   for (let i = 0; i < lines.length; i++) {
     c.fillText(lines[i], p.x, p.y + (i-(lines.length-1)/2)*step - (label.due ? 7 : 0));
@@ -2789,7 +2811,7 @@ function drawBubbleLabel(b, p, alpha) {
   if (label.due) {
     const y = Math.min(label.radius*.71, (lines.length-1)*step/2 + size*.65 + 2);
     c.font = labelFont(Math.min(12, Math.max(10,size-4)));
-    c.fillStyle = '#61758d';
+    c.fillStyle = preferences.dark ? '#ccdaeb' : '#61758d';
     const safeWidth = 2*Math.sqrt(Math.max(1,(label.radius*.87)**2 - (y+4)**2));
     c.fillText(label.due,p.x,p.y+y,Math.max(label.radius,safeWidth));
   }
@@ -2807,7 +2829,7 @@ function reflection(x,y,width,height,angle,opacity) {
   c.translate(x,y);
   c.rotate(angle);
   c.scale(width,height);
-  c.globalAlpha *= opacity;
+  c.globalAlpha *= opacity * (preferences.dark ? .48 : 1);
   c.fillStyle = glow;
   c.fillRect(-1,-1,2,2);
   c.restore();
@@ -2851,6 +2873,7 @@ function draw(b, note=false, alpha=1, text=true) {
     sheen.addColorStop(0, single ? 'rgba(255,255,255,.22)' : 'rgba(255,221,166,.38)');
     sheen.addColorStop(.44, 'rgba(255,255,255,.05)');
     sheen.addColorStop(1, single ? 'rgba('+rgb+',.26)' : 'rgba(214,131,205,.26)');
+    if (preferences.dark) c.globalAlpha *= .52;
     c.fillStyle = sheen;
     c.fill();
     // Soft reflections in local bubble coordinates, clipped to the live outline.
@@ -2869,7 +2892,7 @@ function draw(b, note=false, alpha=1, text=true) {
     c.globalAlpha = alpha;
     c.translate(x-9,y-9);
     c.scale(.75,.75);
-    c.strokeStyle = '#536d8a';
+    c.strokeStyle = preferences.dark ? '#d7e6fd' : '#536d8a';
     c.lineWidth = 2;
     c.lineCap = c.lineJoin = 'round';
     c.stroke(penPath);
@@ -3230,12 +3253,12 @@ function drawBottleCap(g, bottle, scale) {
   }
   c.beginPath();
   c.roundRect(-cap.width / 2, -cap.height / 2, cap.width, cap.height, 4);
-  c.fillStyle = '#f7f8fb';
+  c.fillStyle = preferences.dark ? '#101925' : '#f7f8fb';
   c.fill();
   c.stroke();
   if (zoom > .75) {
     c.globalAlpha = (zoom - .75) * 4;
-    c.fillStyle = '#34465f';
+    c.fillStyle = preferences.dark ? '#f1f6ff' : '#34465f';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = '600 16px system-ui';
@@ -3663,7 +3686,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms*BUBBLE_SPEED[preferences.speed];layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText('All clear',w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms*BUBBLE_SPEED[preferences.speed];layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

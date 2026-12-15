@@ -317,6 +317,7 @@ const deckToggle = $('toggle-bottles');
 const deckKey = STORAGE_KEY + ':deck-closed';
 function setDeckClosed(closed) {
   bottleScroll.inert = closed;
+  if (!closed) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
   deckToggle.setAttribute('aria-expanded', String(!closed));
 }
 try { setDeckClosed(localStorage.getItem(deckKey) === '1'); } catch {}
@@ -327,7 +328,7 @@ deckToggle.onclick = () => {
   try { localStorage.setItem(deckKey, bottleScroll.inert ? '1' : '0'); } catch {}
 };
 const bottleCount = $('bottle-count');
-bottleCount.prepend(bottleListIcon('currentColor'));
+
 
 function renderDeck() {
   bottleCount.lastElementChild.textContent = '\u00d7' + bottles.length;

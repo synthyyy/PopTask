@@ -24,18 +24,17 @@
 @media(prefers-reduced-motion:no-preference){
   .glass-light{transform-box:fill-box;transform-origin:center;animation:bottle-light 6s ease-in-out infinite alternate}
 }
-.bottle-deck{--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:15px;position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:21px;height:108px;pointer-events:none}
+.bottle-deck{--deck-center:calc(3px + (var(--bottle-item-width) - 4px) * 91 / 116);--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:15px;position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:21px;height:108px;pointer-events:none}
 .bottle-deck[aria-hidden=true]{pointer-events:none}
 .bottle-deck[aria-hidden=true] button,.bottle-deck[aria-hidden=true] .bottle-scroll{pointer-events:none}
 .deck-window{flex:1;min-width:0;max-width:calc(4 * var(--bottle-item-width) + 3 * var(--bottle-gap) + 4px);margin-left:auto;overflow:clip}
 .bottle-scroll{transition:transform .32s ease-in-out,visibility 0s;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll[inert]{transform:translateX(100%);visibility:hidden;transition-delay:0s,.32s;pointer-events:none}
-#toggle-bottles{position:absolute;right:0;bottom:42px;width:52px;height:44px;padding:0;display:flex;align-items:center;justify-content:space-between;color:#617994;pointer-events:auto;background:transparent;border:0}
-/* Match the center of the 58:91 bottle above the track's 3px bottom padding. */
-#toggle-bottles{--arrow-offset:calc(42px + 22px - 3px - (var(--bottle-item-width) - 4px) * 91 / 116)}
-#toggle-bottles::before{content:"";position:absolute;left:0;top:var(--arrow-offset);width:18px;height:44px}
-#toggle-bottles>svg{position:relative;top:var(--arrow-offset);width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;transition:transform .2s}
-#toggle-bottles[aria-expanded=false]{bottom:0;--arrow-offset:-1px}
+#toggle-bottles,#add-bottle{height:44px;pointer-events:auto;padding:0;background:transparent;border:0;color:#617994;display:flex;align-items:center;justify-content:center}
+#toggle-bottles{position:absolute;right:34px;bottom:calc(var(--deck-center) - 22px);width:28px}
+#toggle-bottles>svg{width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;transition:transform .2s}
+#toggle-bottles[aria-expanded=true] #bottle-count{display:none}
+#toggle-bottles[aria-expanded=false]{right:0;width:62px;gap:5.5px;padding-left:5.5px}
 #toggle-bottles[aria-expanded=false]+#add-bottle{visibility:hidden;pointer-events:none}
 #toggle-bottles[aria-expanded=false]>svg{transform:rotate(180deg)}
 @media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#toggle-bottles>svg{transition:none}}
@@ -52,10 +51,10 @@
 .bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-item svg{transition:transform .2s ease-out;transform-origin:center bottom;display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target svg{transform:scale(1.12)}
-#bottle-count{position:relative;top:-1px;width:34px;display:flex;align-items:center;justify-content:center;gap:2px;color:#617994;font-size:12px;font-weight:500;line-height:1.2;white-space:nowrap;pointer-events:none}
+#bottle-count{width:34px;display:flex;align-items:center;justify-content:center;gap:2px;color:#617994;font-size:12px;font-weight:500;line-height:1.2;white-space:nowrap;pointer-events:none}
 #bottle-count svg{width:11px;height:16px;stroke:currentColor;stroke-width:8;stroke-linejoin:round}
 #bottle-count.stacked{flex-direction:column;font-size:11px}
-#add-bottle{pointer-events:auto;width:34px;height:34px;flex:none;margin-bottom:5px;padding:0;font-size:20px}
+#add-bottle{width:34px;flex:none;margin-bottom:calc(var(--deck-center) - 22px)}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}
 #bottle-form.bubble-editor #bottle-task-list{max-height:clamp(96px,calc(var(--view-height,100dvh) - 112px),480px);margin-bottom:0}
 .bubble-editor #bottle-task-list:empty::before{content:'All clear';display:block;padding:12px;text-align:center;color:#89aaa0}
@@ -297,7 +296,13 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 <button id="toggle-bottles" type="button" aria-expanded="true" aria-controls="bottle-scroll">
   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
   <span id="bottle-count" aria-hidden="true"><span></span></span>
-</button><button id="add-bottle" type="button" aria-label="New Bottle">＋</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
+</button><button id="add-bottle" type="button" aria-label="New Bottle">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <path d="M6 6h7v2l3 3v9q0 1.5-1.5 1.5h-10Q3 21.5 3 20v-9l3-3Z" fill="currentColor" fill-opacity=".12"/>
+    <rect x="5.5" y="3" width="8" height="3" rx="1"/>
+    <path d="M19.5 2v6m-3-3h6"/>
+  </svg>
+</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
   <div class="list-settings"><label for="generation-time">Reset Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div>
   <button id="select-tasks" aria-label="Select tasks">

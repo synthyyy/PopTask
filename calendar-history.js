@@ -44,7 +44,7 @@ const calendarHistory = (() => {
   function totals(items) {
     let count = 0;
     for (const value of items.values()) if (value) count++;
-    return {count, total:items.size, rate:items.size ? count/items.size : null};
+    return {count, total:items.size};
   }
 
   // Month reads never fetch completed names. Membership is needed only for

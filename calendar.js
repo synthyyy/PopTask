@@ -9,7 +9,6 @@ function createCalendar(getLive, editTask, wrapRow) {
   const list = byId('calendar-completed');
   let today, selected, live, monthVersion = 0, detailVersion = 0;
   const visible = () => !byId('calendar').hidden;
-  const percent = rate => Math.round(rate*100) + '%';
 
   function clock() {
     const now = new Date();
@@ -22,10 +21,6 @@ function createCalendar(getLive, editTask, wrapRow) {
   }
 
   function showDetails(result, error = false) {
-    byId('calendar-percent').textContent = result.total ? percent(result.rate) : '';
-    byId('calendar-progress').hidden = !result.total;
-    byId('calendar-fill').style.width = (result.rate || 0)*100 + '%';
-    byId('calendar-count').textContent = result.count + '/' + result.total;
     list.inert = false;
     list.replaceChildren();
     if (!result.count) {
@@ -50,11 +45,6 @@ function createCalendar(getLive, editTask, wrapRow) {
 
   async function select(day) {
     const version = ++detailVersion;
-    if (list.dataset.day !== day) {
-      list.dataset.day = day;
-      list.scrollTop = 0;
-      list.parentElement.scrollTop = 0;
-    }
     selected = day;
     list.inert = true;
     byId('calendar-date').textContent = fullFormat.format(date(day));
@@ -103,10 +93,9 @@ function createCalendar(getLive, editTask, wrapRow) {
     if (version !== monthVersion || !visible()) return;
     for (const button of days.children) {
       const row = rows.get(button.dataset.day);
-      if (!row?.total) continue;
+      if (!row?.count) continue;
       button.classList.add('recorded');
-      button.style.setProperty('--intensity', .09 + .83*row.rate);
-      button.setAttribute('aria-label', button.getAttribute('aria-label') + ', ' + percent(row.rate));
+      button.setAttribute('aria-label', button.getAttribute('aria-label') + ', completed tasks: ' + row.count);
     }
     await detail;
   }
@@ -120,5 +109,5 @@ function createCalendar(getLive, editTask, wrapRow) {
   byId('prev-month').onclick = () => navigate(-1);
   byId('next-month').onclick = () => navigate(1);
   clock();
-  return {clock, refresh, show() { selected = today; return refresh(); }};
+  return {clock, refresh, show() { byId('calendar').scrollTop = 0; selected = today; return refresh(); }};
 }

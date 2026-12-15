@@ -254,51 +254,34 @@ main::before{content:"";height:var(--tabs-bottom)}
 .tabs .selected{color:#34465f}
 .tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows:auto minmax(0,1fr)}
-#calendar{display:flex;flex-direction:column;min-height:0;min-width:0;padding-bottom:env(safe-area-inset-bottom)}
+#calendar{overflow-y:auto;min-height:0;min-width:0;padding-bottom:env(safe-area-inset-bottom)}
 #calendar h2,#calendar h3{margin:0;font-weight:600;font-size:17px}
-.month-nav,.day-detail header{display:flex;align-items:center;justify-content:space-between}
+.month-nav{display:flex;align-items:center;justify-content:space-between}
 .month-nav{margin:12px 0 6px}
 .month-nav button{display:grid;place-items:center;background:none;width:44px;height:44px}
 .month-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .weekdays,#calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .weekdays{font-size:12px;color:#71849a;margin-bottom:5px}
 #calendar-days button{padding:0;background:none;display:grid;place-items:center;min-height:44px;font-size:15px;font-variant-numeric:tabular-nums}
-#calendar-days span{display:grid;place-items:center;position:relative;width:clamp(32px,9.6vw,40px);aspect-ratio:1;border-radius:50%;background:rgba(119,155,196,var(--intensity,0))}
+#calendar-days span{display:grid;place-items:center;position:relative;width:clamp(32px,9.6vw,40px);aspect-ratio:1;border-radius:50%}
 #calendar-days [aria-pressed=true] span{box-shadow:inset 0 0 0 1.4px #34465f}
 #calendar-days [aria-current=date] span::after{content:'';position:absolute;bottom:10%;width:4px;height:4px;border-radius:50%;background:#34465f}
 #calendar-days .future{color:#a8b5c5}
 #calendar-days .future.recorded{color:#526984}
-.calendar-key{display:flex;align-items:center;justify-content:center;gap:7px;font-size:12px;color:#71849a;margin:13px 0 21px}
-.calendar-key i{width:13px;height:13px;border-radius:50%;background:#779bc4}
-.calendar-key i:nth-child(1){opacity:.09}
-.calendar-key i:nth-child(2){opacity:.2975}
-.calendar-key i:nth-child(3){opacity:.505}
-.calendar-key i:nth-child(4){opacity:.7125}
-.calendar-key i:nth-child(5){opacity:.92}
-.day-detail{border-top:1px solid #e1e6ec;padding:18px 0}
-.day-detail strong{font-size:18px;font-weight:600}
-.day-detail .progress{margin:10px 0 20px}
-
-#calendar h3{margin:18px 0 9px;font-size:15px}
-.calendar-grid{overflow-y:auto;flex:0 1 auto}
-.day-detail{display:flex;flex-direction:column;flex:1 0 200px;min-height:0}
-.day-detail>header,.day-detail>.progress,.day-detail>h3{flex:none}
-#calendar-completed{background:white;border-radius:14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+#calendar-days .recorded span{background:#dcecff}
+.calendar-grid{padding-bottom:14px}
+.day-detail{border-top:1px solid #e1e6ec;padding:14px 0}
+#calendar h3{margin:12px 0 8px;font-size:15px}
+#calendar-completed{background:white;border-radius:14px;overflow:clip}
 @media(max-height:700px){
   .month-nav{margin:3px 0}
-  .calendar-key{margin:5px 0 8px}
-  .day-detail{flex-basis:165px;padding:8px 0}
-  .day-detail .progress{margin:4px 0}
+  .calendar-grid{padding-bottom:8px}
+  .day-detail{padding:8px 0}
   #calendar h3{margin:6px 0}
-  .day-detail .progress{min-height:20px}
 }
 @media(max-height:600px){
   #calendar-days button{min-height:36px}
   #calendar-days span{width:32px}
-}
-@media(max-height:550px){
-  .day-detail{flex-basis:42%;overflow-y:auto}
-  #calendar-completed{flex:none;overflow:hidden}
 }
 #restore-task-edit{background:transparent;padding-inline:10px}
 #calendar-completed .editor-slot{overflow:hidden}
@@ -426,11 +409,9 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   </div>
   <div class="weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
   <div id="calendar-days" aria-labelledby="calendar-month" role="group"></div>
-  <div class="calendar-key" aria-label="Completion rate">0%<i></i><i></i><i></i><i></i><i></i>100%</div>
   </div>
   <section class="day-detail" aria-labelledby="calendar-date">
-    <header><h2 id="calendar-date"></h2><strong id="calendar-percent"></strong></header>
-    <div class="progress" id="calendar-progress"><div class="track"><div id="calendar-fill"></div></div><span id="calendar-count"></span></div>
+    <h2 id="calendar-date"></h2>
     <h3>Completed</h3>
     <div id="calendar-completed" aria-live="polite"></div>
   </section>

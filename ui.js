@@ -15,7 +15,6 @@ const japanese = {
   'Bubble speed':'バブルの速度','Still':'動かない','Slow':'遅い','Normal':'普通','Fast':'速い',
   'Bubble size':'バブルの大きさ','By priority':'優先度に応じる','Equal':'すべて同じ',
   'Bubble color':'バブルの色','Multicolor':'複数色','Single color':'単色',
-  'Darker bubbles have higher priority.':'優先度が高いほど濃い色で表示します。',
   'Could not save settings.':'設定を保存できませんでした。',
   'Show a badge on the app icon?':'アプリアイコンに件数を表示しますか？',
   'Allow notifications to show the number of tasks in Bubble. Tasks in bottles are excluded. No notifications will be sent.':'通知を許可すると、ボトル内を除くバブルのタスク数を表示できます。通知は送信されません。',

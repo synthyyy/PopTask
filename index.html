@@ -237,6 +237,7 @@ input{font-family:inherit;font-weight:500}
 .select-task[aria-pressed=true] .check::after{content:"";width:5px;height:10px;border:solid white;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
 #bulk-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
 #bulk-actions button{display:grid;justify-items:center;align-content:center;gap:4px;min-height:54px;padding:0;font-size:12px;background:transparent}
+#bulk-complete{white-space:nowrap}
 #bulk-actions svg{width:22px;height:22px}
 #bulk-delete{color:var(--danger,#a15a60)}
 #bulk-options button{overflow-wrap:anywhere;text-align:left}
@@ -354,7 +355,6 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 #settings .bottle-colors{width:100%;margin:4px 0}
 #settings .bottle-colors input{width:26px}
 #settings .bottle-colors label{height:44px}
-#settings .color-hint{color:var(--subtle,#657991);font-size:13px;margin:4px 0 8px}
 .setting-row .sw{margin:0}
 .setting-row i{transition:transform .18s ease}
 
@@ -491,7 +491,6 @@ html:lang(ja) .reset-clock{font-size:12px}
     </label>
     <div id="single-palette" hidden>
       <div id="single-colors" class="bottle-colors" role="radiogroup" aria-label="Bubble color"></div>
-      <p class="color-hint">Darker bubbles have higher priority.</p>
     </div>
     <p role="status" hidden>Could not save settings.</p>
   </section>

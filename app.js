@@ -1223,12 +1223,7 @@ async function checkGeneration() {
 }
 function bubbleColor(task, index, count) {
   if (preferences.colorMode === 'single') {
-    const tint = preferences.tint.slice(1).match(/../g).map(pair => parseInt(pair, 16));
-    const rank = index / Math.max(1, count - 1);
-    // Shade the chosen hue toward black, then tint it toward white.
-    return tint.map(channel => Math.round(rank < .35
-      ? channel * (.65 + rank)
-      : channel + (255 - channel) * (rank - .35)));
+    return preferences.tint.slice(1).match(/../g).map(pair => parseInt(pair, 16));
   }
   const rgb = taskColor(task, index, count);
   const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
@@ -1373,7 +1368,9 @@ let bulkTrigger;
 function bulkIcon(path) {
   return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
 }
-$('bulk-complete').insertAdjacentHTML('afterbegin', bulkIcon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7'));
+const bulkComplete = $('bulk-complete');
+const completeIcon = bulkIcon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7');
+const restoreIcon = bulkIcon('M3 11a9 9 0 1 1 3 8M3 5v6h6');
 $('bulk-move').insertAdjacentHTML('afterbegin', bulkIcon('M4 12h15m-6-6 6 6-6 6M4 6v12'));
 $('bulk-repeat').insertAdjacentHTML('afterbegin', bulkIcon('M3 11V9a3 3 0 0 1 3-3h14l-3-3m3 3-3 3M21 13v2a3 3 0 0 1-3 3H4l3-3m-3 3 3 3'));
 $('bulk-delete').insertAdjacentHTML('afterbegin', trashIcon);
@@ -1385,6 +1382,12 @@ function updateSelection() {
   $('select-all').textContent = count && count === total ? tr('Deselect All') : tr('Select All');
   $('selected-count').textContent = isJapanese() ? count + '件選択中' : count + ' selected';
   for (const button of bulkActions.children) button.disabled = !count;
+  const done = records.filter(task => selectedIds.has(task.id) && task.status === 'done').length;
+  const restore = count > 0 && done === count;
+  bulkComplete.disabled = !count || (done > 0 && done < count);
+  bulkComplete.dataset.action = restore ? 'restore' : 'complete';
+  bulkComplete.innerHTML = restore ? restoreIcon : completeIcon;
+  bulkComplete.append(tr(restore ? 'Restore' : 'Complete'));
 }
 
 function setSelectionMode(enabled) {
@@ -1478,7 +1481,9 @@ function closeBulkMenu() {
 function applyBulk(action, value) {
   const destination = value === null ? 'active' : 'jar';
   const tasks = records.filter(task => {
-    if (!selectedIds.has(task.id) || task.status === 'done') return false;
+    if (!selectedIds.has(task.id)) return false;
+    if (action === 'complete') return task.status !== 'done';
+    if (action === 'restore') return task.status === 'done';
     if (action === 'repeat') return task.auto !== value;
     if (action !== 'move') return true;
     return task.status !== destination || (destination === 'jar' && task.bottleId !== value);
@@ -1486,7 +1491,12 @@ function applyBulk(action, value) {
   closeBulkMenu();
   if (!tasks.length) return toggleSelection(false);
   save();
-  if (action === 'repeat') {
+  if (action === 'restore') {
+    for (const task of tasks) {
+      const {status, bottleId} = completedDestination(task);
+      assignLocation(task, status, bottleId);
+    }
+  } else if (action === 'repeat') {
     for (const task of tasks) task.auto = value;
   } else {
     const affected = new Set(tasks);
@@ -1522,7 +1532,9 @@ function showBulkMenu(trigger, title, action, choices, message) {
   root.inert = true;
   openEditor(bulkModal, $('close-bulk'));
 }
-$('bulk-complete').onclick = () => applyBulk('complete');
+bulkComplete.onclick = () => {
+  if (!bulkComplete.disabled) applyBulk(bulkComplete.dataset.action);
+};
 $('bulk-move').onclick = event => showBulkMenu(event.currentTarget, tr('Move to'), 'move',
   [[tr('Bubble'), null], ...bottles.map(bottle => [bottle.name, bottle.id])]);
 $('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, tr('Repeat'), 'repeat',
@@ -1614,9 +1626,9 @@ function renderList() {
   for (const [id, draft] of drafts) {
     $(id)?.querySelector('.inline-entry')?.replaceWith(draft);
   }
-  if (selecting) { leavingRows.clear(); return updateSelection(); }
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup(tr('Completed'), 'done', done);
+  if (selecting) { leavingRows.clear(); return updateSelection(); }
   restoreLeavingRows();
 }
 
@@ -1712,7 +1724,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     titleBar.append(bar);
     if (!listEditing) bindBottleGestures(toggle, bottle, bar);
   } else titleBar.append(toggle);
-  if (status === 'done') {
+  if (status === 'done' && !selecting) {
     const trash = document.createElement('button');
     trash.type = 'button';
     trash.id = 'clear-completed';

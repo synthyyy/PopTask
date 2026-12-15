@@ -55,6 +55,7 @@
 #bottle-count .bottle-badge{background:#617994}
 #add-bottle{pointer-events:auto;position:relative;width:var(--bottle-item-width);height:auto;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
 #add-bottle::after{content:"";position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
+#edit-tasks{position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;padding:0;background:transparent;touch-action:none}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}
 #edit-bottle.cap-edit{inset:0 auto auto 0;background:transparent;border:0}
 #edit-bottle.cap-edit svg{width:19px;height:19px}
@@ -322,7 +323,7 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   <button id="calendartab" aria-label="Calendar" aria-pressed="false" aria-controls="calendar">
     <svg viewBox="0 0 52 52" aria-hidden="true"><rect x="6" y="9" width="40" height="37" rx="6"/><path d="M16 5v8M36 5v8M6 19h40"/><text id="calendar-icon-day" x="26" y="39" text-anchor="middle" fill="currentColor" stroke="none" font-size="18" font-weight="600"></text></svg>
   </button>
-</nav></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="edit-bottle" type="button" aria-label="Edit Bubble tasks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z"/></svg></button><div class="bottle-deck" id="bottle-deck"><div class="deck-window"><div class="bottle-scroll" id="bottle-scroll"><div class="deck-strip"><div class="bottle-track" id="bottle-track"></div><button id="add-bottle" type="button" aria-label="New Bottle"></button></div></div></div>
+</nav></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="edit-tasks" type="button" aria-label="Edit Tasks" aria-haspopup="dialog" hidden></button><button hidden id="edit-bottle" type="button" aria-label="Edit Bubble tasks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z"/></svg></button><div class="bottle-deck" id="bottle-deck"><div class="deck-window"><div class="bottle-scroll" id="bottle-scroll"><div class="deck-strip"><div class="bottle-track" id="bottle-track"></div><button id="add-bottle" type="button" aria-label="New Bottle"></button></div></div></div>
 <button id="toggle-bottles" type="button" aria-expanded="true" aria-controls="bottle-scroll">
   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
   <span id="bottle-count" aria-hidden="true"></span>

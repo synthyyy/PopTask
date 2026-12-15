@@ -190,12 +190,12 @@ input{font-family:inherit;font-weight:500}
 .task-entry button[type=submit]::before,.task-entry button[type=submit]::after{content:"";grid-area:1/1;width:24px;height:3px;background:currentColor;border-radius:2px}
 .task-entry button[type=submit]::after{transform:rotate(90deg)}
 
-.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 20px 0}
+.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 4px 0}
 .select-bar button{background:transparent;padding:0;height:44px;font-size:14px;font-weight:600}
 #select-tasks,#list-edit,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
-#list{padding-top:var(--list-bar-height)}
+#list{position:relative;padding-top:calc(var(--list-bar-height) + 16px)}
 .select-bar{top:var(--tabs-bottom);height:var(--list-bar-height);z-index:5}
-.select-bar .auto-heading{position:absolute;bottom:1px;right:53px;width:44px;text-align:center}
+#list .auto-heading{position:absolute;top:calc(var(--list-bar-height) + 3px);right:53px;width:44px;text-align:center}
 #list-edit,.reset-clock,#select-tasks{color:#34465f}
 .select-bar .clock-chevron{width:16px;height:16px}
 .select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -227,13 +227,12 @@ input{font-family:inherit;font-weight:500}
 #bulk-options p{margin:4px 0;font-size:16px;text-align:left;color:#667389}
 
 html{--tabs-inset:max(14px,env(safe-area-inset-top,0px));--tab-height:calc(14px * 1.35 + 20px);--tabs-bottom:calc(var(--tabs-inset) + var(--tab-height) + 8px);scroll-padding-top:var(--tabs-bottom)}
-html{--list-bar-height:68px}
+html{--list-bar-height:52px}
 html:has(#list:not([hidden])){scroll-padding-top:calc(var(--tabs-bottom) + var(--list-bar-height))}
 main::before{content:"";height:var(--tabs-bottom)}
 .view-bar,.select-bar{position:fixed;inset-inline:0;margin-inline:auto;max-width:600px;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));background:#f7f8fb}
 .view-bar{top:0;z-index:6;padding-top:var(--tabs-inset)}
 .select-bar{padding-right:calc(max(14px,env(safe-area-inset-right)) + 4px)}
-.select-bar .auto-heading{right:calc(max(14px,env(safe-area-inset-right)) + 53px)}
 .tabs button{display:grid;place-items:center;color:#8194aa;height:var(--tab-height);min-width:0;padding:0}
 .tabs .selected{color:#34465f}
 .tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
@@ -371,14 +370,15 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   <button id="select-tasks" aria-label="Select tasks">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 5 2 2 4-4M11 5h11M2 12l2 2 4-4m3 2h11M2 19l2 2 4-4m3 2h11"/></svg>
   </button>
-  <span class="auto-heading" aria-hidden="true">Repeat</span>
   <button id="list-edit" type="button" aria-label="Edit items" aria-pressed="false"></button>
   <button id="select-all" hidden>Select All</button>
   <span id="selected-count" aria-live="polite" hidden></span>
   <button id="exit-selection" aria-label="Done" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
   </button>
-</div><div id="list-groups">
+</div>
+<span class="auto-heading" aria-hidden="true">Repeat</span>
+<div id="list-groups">
   <div id="bottles-heading" class="sep">
     <h2>Bottles</h2>
     <button id="list-add-bottle" type="button" aria-label="New Bottle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>

@@ -151,6 +151,7 @@ button:focus:not(:focus-visible){outline:none}
 .drag-source>.task,.drag-source>.trash{visibility:hidden}
 .drag-preview{position:fixed;pointer-events:none;z-index:8;opacity:.94;box-shadow:0 5px 16px #34465f33;border-radius:11px;background:white}
 #bottles-heading,.list-group[data-status="done"] .sep{margin:4px 0;gap:0;min-height:32px}
+.list-group[data-status="done"] .sep{gap:5px;padding-right:4px}
 #list-groups .sep::after{display:none}
 #list-groups .sep h2{margin:0 auto 0 0;color:#75859a;font-size:14px;font-weight:500}
 #list-groups .handle svg{width:19px;height:20px}
@@ -189,10 +190,11 @@ input{font-family:inherit;font-weight:500}
 .task-entry button[type=submit]::before,.task-entry button[type=submit]::after{content:"";grid-area:1/1;width:24px;height:3px;background:currentColor;border-radius:2px}
 .task-entry button[type=submit]::after{transform:rotate(90deg)}
 
-.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 4px 0}
+.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 20px 0}
 .select-bar button{background:transparent;padding:0;height:44px;font-size:14px;font-weight:600}
 #select-tasks,#list-edit,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
-.select-bar{position:relative;padding-bottom:14px}
+#list{padding-top:var(--list-bar-height)}
+.select-bar{top:var(--tabs-bottom);height:var(--list-bar-height);z-index:5}
 .select-bar .auto-heading{position:absolute;bottom:1px;right:53px;width:44px;text-align:center}
 #list-edit,.reset-clock,#select-tasks{color:#34465f}
 .select-bar .clock-chevron{width:16px;height:16px}
@@ -211,7 +213,7 @@ input{font-family:inherit;font-weight:500}
 .list-editing .task{cursor:pointer}
 @media(max-width:360px){#edit-hint{font-size:11px}}
 .selecting .list-settings,.selecting #list-add-bottle,.selecting .inline-entry,.selecting .controls{display:none}
-.selecting .select-bar{grid-template-columns:minmax(max-content,1fr) auto minmax(44px,1fr);position:sticky;top:var(--tabs-bottom);background:#f7f8fb;z-index:4}
+.selecting .select-bar{grid-template-columns:minmax(max-content,1fr) auto minmax(44px,1fr)}
 .select-task{width:100%;text-align:left;font-size:16px;border-radius:0;overflow-wrap:anywhere}
 .select-task .check{flex:none;border-color:#bdc7d2;display:grid;place-items:center}
 .select-task[aria-pressed=true] .check{border-color:#34465f;background:#34465f}
@@ -225,7 +227,13 @@ input{font-family:inherit;font-weight:500}
 #bulk-options p{margin:4px 0;font-size:16px;text-align:left;color:#667389}
 
 html{--tabs-inset:max(14px,env(safe-area-inset-top,0px));--tab-height:calc(14px * 1.35 + 20px);--tabs-bottom:calc(var(--tabs-inset) + var(--tab-height) + 8px);scroll-padding-top:var(--tabs-bottom)}
-.view-bar{position:sticky;top:0;z-index:6;padding-top:var(--tabs-inset);background:#f7f8fb;align-self:start}
+html{--list-bar-height:68px}
+html:has(#list:not([hidden])){scroll-padding-top:calc(var(--tabs-bottom) + var(--list-bar-height))}
+main::before{content:"";height:var(--tabs-bottom)}
+.view-bar,.select-bar{position:fixed;inset-inline:0;margin-inline:auto;max-width:600px;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));background:#f7f8fb}
+.view-bar{top:0;z-index:6;padding-top:var(--tabs-inset)}
+.select-bar{padding-right:calc(max(14px,env(safe-area-inset-right)) + 4px)}
+.select-bar .auto-heading{right:calc(max(14px,env(safe-area-inset-right)) + 53px)}
 .tabs button{display:grid;place-items:center;color:#8194aa;height:var(--tab-height);min-width:0;padding:0}
 .tabs .selected{color:#34465f}
 .tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}

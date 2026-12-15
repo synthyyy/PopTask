@@ -269,11 +269,14 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 .entry-toggle{display:grid;place-items:center;flex:none;background:transparent;color:#8194aa}
 .entry-toggle svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;fill:none}
 .entry-toggle[aria-expanded=true],.entry-toggle.has-options{color:#34465f}
-html:has(.entry-sheet[open]){overflow:hidden}
-.entry-sheet{position:fixed;inset:var(--view-top,0px) auto auto var(--view-left,0px);margin:0;border:0;padding:0;width:var(--view-width,100%);height:var(--view-height,100dvh);max-width:none;max-height:none;background:transparent;overflow:hidden;overscroll-behavior:contain}
-.entry-sheet[open]{display:flex;align-items:flex-end;justify-content:center}
+html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;overscroll-behavior:none}
+.entry-sheet{position:fixed;inset:var(--view-top,0px) auto auto var(--view-left,0px);margin:0;border:0;padding:0;width:min(100%,var(--view-width,100%));height:var(--view-height,100dvh);max-width:100%;max-height:none;background:transparent;overflow:hidden;overscroll-behavior:contain}
+.entry-sheet[open]{touch-action:pan-y;display:flex;align-items:flex-end;justify-content:center}
 .entry-sheet::backdrop{background:#24375240}
-.entry-options{--space:clamp(10px,2.3dvh,20px);outline:none;width:min(100%,480px);max-height:calc(100% - 10px);background:white;border-radius:24px 24px 0 0;padding:4px 16px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
+.entry-options{min-width:0;max-width:100%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:none;--space:clamp(10px,2.3dvh,20px);outline:none;width:min(100%,480px);max-height:calc(100% - 10px);background:white;border-radius:24px 24px 0 0;padding:4px 16px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
+.entry-options :is(input,select,textarea){min-width:0;max-width:100%;font-size:16px}
+.entry-options .bottle-colors label{min-width:0}
+.entry-options [data-field="task-edit-memo"]{overflow-x:hidden;overflow-wrap:anywhere}
 .entry-options .close-editor{display:block;margin:0 -10px 6px auto;color:#8796ae;font:400 24px/1 system-ui}
 .entry-options .entry-icon{flex:none;width:18px;height:18px;fill:none;stroke:#8796ae;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .entry-options :is(.entry-heading,[data-field="task-memo-field"],legend,label[for]){display:flex;align-items:center;gap:9px;margin:0}
@@ -292,6 +295,17 @@ html:has(.entry-sheet[open]){overflow:hidden}
 .entry-options .due-control{padding:0;border:0;margin:0;gap:9px;color:#586578}
 .entry-options .due-control>svg{color:#8796ae;width:18px}
 .entry-add{width:100%;min-height:48px;color:white;background:#34465f;border-radius:12px;font-size:17px;font-weight:500}
+/* Budget for the close button, six fields including Remind, and Add task. */
+.entry-sheet.keyboard{--rows:8;--row:clamp(32px,calc((var(--view-height) - 32px) / var(--rows)),44px);--gap:clamp(0px,calc((var(--view-height) - var(--rows) * var(--row) - 20px) / 12),12px)}
+.entry-sheet.keyboard .entry-options{--space:var(--gap);position:relative;max-height:100%;padding-block:2px 6px}
+.keyboard .entry-options .close-editor{height:var(--row);margin-bottom:var(--gap)}
+.keyboard .entry-options .entry-heading input:not([type="radio"]),.keyboard .entry-options [data-field="task-edit-memo"]{min-height:var(--row);height:var(--row);max-height:var(--row);padding-block:calc((var(--row) - 24px) / 2)}
+.keyboard .entry-options :is(fieldset,[data-field="task-repeat-field"],[data-field="task-due"]){padding-block:var(--gap)}
+.keyboard .entry-options :is(legend,.bottle-colors label,.due-control,[data-field="clear-due"],[data-field="task-edit-repeat"],.entry-add){height:var(--row);min-height:0;padding-block:0}
+.keyboard .entry-options .entry-add{margin-top:var(--gap)}
+.entry-sheet.short{--rows:7}
+.short .entry-options .close-editor{position:absolute;right:16px;top:2px}
+.short .entry-options .entry-heading{padding-right:38px}
 @media(prefers-reduced-motion:no-preference){
   .entry-sheet[open] .entry-options{animation:entry-rise .22s ease-out}
   @keyframes entry-rise{from{transform:translateY(100%)}to{transform:translateY(0)}}

@@ -400,7 +400,17 @@ function renderDeck() {
 const viewport = window.visualViewport;
 let editorScroll = null;
 let viewportFrame = 0;
+function fitEntrySheet(sheet) {
+  const height = viewport?.height ?? innerHeight;
+  const keyboard = Math.max(innerHeight, document.documentElement.clientHeight) - height > 90;
+  const restoring = !keyboard && sheet.classList.contains('keyboard');
+  sheet.classList.toggle('keyboard', keyboard);
+  sheet.classList.toggle('short', keyboard && height < 288);
+  if (restoring && sheet.open) sizeEntryMemo(sheet.querySelector('textarea'));
+}
 function updateEditorViewport() {
+  const sheet = document.querySelector('.entry-sheet[open]');
+  if (sheet) fitEntrySheet(sheet);
   const style = document.documentElement.style;
   if (viewport) {
     style.setProperty('--view-height', viewport.height + 'px');
@@ -1896,6 +1906,11 @@ function styleEntryFields(fields) {
   details.replaceWith(date);
 }
 
+function sizeEntryMemo(memo) {
+  memo.style.height = 'auto';
+  memo.style.height = memo.scrollHeight + memo.offsetHeight - memo.clientHeight + 'px';
+}
+
 function setupTaskEntry(toggle, destination, input) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
@@ -1912,9 +1927,11 @@ function setupTaskEntry(toggle, destination, input) {
   function show() {
     if (input) sheetName.value = input.value;
     updateEditorViewport();
+    fitEntrySheet(sheet);
     document.body.append(sheet);
     toggle.setAttribute('aria-expanded','true');
     sheet.showModal();
+    sizeEntryMemo(options.taskMemo);
     panel.scrollTop = 0;
   }
   function submit(event) {
@@ -1969,10 +1986,7 @@ function setupTaskEntry(toggle, destination, input) {
       memo.placeholder = 'Memo';
       memo.setAttribute('aria-label','Memo');
       memo.rows = 1;
-      memo.oninput = () => {
-        memo.style.height = 'auto';
-        memo.style.height = memo.scrollHeight + memo.offsetHeight - memo.clientHeight + 'px';
-      };
+      memo.oninput = () => sizeEntryMemo(memo);
       panel.onsubmit = submit;
     }
     show();

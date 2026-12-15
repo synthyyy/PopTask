@@ -293,14 +293,19 @@ function bottleListIcon(color) {
   return icon;
 }
 
+function deckBottleSvg(contents = '') {
+  return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
+    contents +
+    '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+}
+$('add-bottle').innerHTML = deckBottleSvg();
+
 function buildDeckButton(bottleId) {
   const item = document.createElement('button');
   item.type = 'button';
   item.className = 'bottle-item';
-  item.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
-    '<path d="' + BOTTLE_OUTLINE + '" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
-    '<g class="mini-notes"></g>' + miniatureGradient('deck-'+bottleId) +
-    '<rect x="23" y="5" width="54" height="11" rx="4" fill="#f7f8fb" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+  item.innerHTML = deckBottleSvg('<g class="mini-notes"></g>' + miniatureGradient('deck-'+bottleId));
   const badge = document.createElement('span');
   badge.className = 'bottle-badge';
   item.append(badge);
@@ -315,15 +320,31 @@ function buildDeckButton(bottleId) {
 
 const deckToggle = $('toggle-bottles');
 const deckKey = STORAGE_KEY + ':deck-closed';
+const deckPositionKey = STORAGE_KEY + ':deck-position';
+function saveDeckPosition() {
+  if (!bottleScroll.clientWidth || bottleScroll.inert) return;
+  const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
+  const slot = range > 0 ? Math.round(bottleScroll.scrollLeft / range * (bottles.length - 3)) : 0;
+  try { localStorage.setItem(deckPositionKey, String(slot)); } catch {}
+}
+function restoreDeckPosition() {
+  let slot;
+  try { slot = localStorage.getItem(deckPositionKey); } catch {}
+  const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
+  bottleScroll.scrollLeft = slot == null ? range : range * Number(slot) / Math.max(1, bottles.length - 3);
+}
+bottleScroll.addEventListener('scrollend', saveDeckPosition);
+window.addEventListener('pagehide', saveDeckPosition);
 function setDeckClosed(closed) {
   bottleScroll.inert = closed;
-  if (!closed) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
+
   deckToggle.setAttribute('aria-expanded', String(!closed));
 }
 try { setDeckClosed(localStorage.getItem(deckKey) === '1'); } catch {}
 deckToggle.onclick = () => {
   if (inside || held || gesture || deckGesture) return;
   hideBottleTooltip();
+  saveDeckPosition();
   setDeckClosed(!bottleScroll.inert);
   try { localStorage.setItem(deckKey, bottleScroll.inert ? '1' : '0'); } catch {}
 };
@@ -372,7 +393,7 @@ function renderDeck() {
     }
     for (const svg of entries.values()) svg.remove();
   }
-  if (firstPaint) bottleScroll.scrollLeft = bottleScroll.scrollWidth;
+  if (firstPaint) restoreDeckPosition();
 }
 
 // iOS pans the visual viewport independently of the fixed layout viewport.

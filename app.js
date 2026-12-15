@@ -42,7 +42,8 @@ document.addEventListener('touchend', event => {
   }
   lastTouchEnd = { x, y, time: now };
 }, { passive: false });
-const DEFAULT_GENERATION_MINUTE = 0;
+const DEFAULT_GENERATION_MINUTE = 4 * 60;
+const LEGACY_GENERATION_MINUTE = 0;
 const BOTTLE_COLORS = [
   ['Blue gray', '#8394a5'],
   ['Pink', '#c67f91'],
@@ -88,7 +89,7 @@ function loadState() {
       const saved = JSON.parse(raw);
       // Older versions could mark the day before its newly configured cutoff arrived.
       const now = new Date();
-      const cutoffDay = dateKey(saved.generationMinute ?? DEFAULT_GENERATION_MINUTE, now);
+      const cutoffDay = dateKey(saved.generationMinute ?? LEGACY_GENERATION_MINUTE, now);
       const lastDate = !saved.generationScheduleVersion &&
         saved.lastDate === dateKey(0, now) && saved.lastDate > cutoffDay
         ? cutoffDay
@@ -114,7 +115,7 @@ function loadState() {
   };
 }
 
-let { records, bottles, uid, nextBottleId = 1, generationMinute = DEFAULT_GENERATION_MINUTE, lastDate, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { preferences = {effects:true, slow:false}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 lastDate ??= dateKey(generationMinute);
 const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
@@ -159,7 +160,7 @@ function persist(overrides = {}) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1,
-      history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
+      preferences, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
       scheduleRevision, ...overrides,
     }));
     return true;
@@ -474,7 +475,7 @@ function updateEditorViewport() {
     style.removeProperty('--view-height');
   }
   const sheet = document.querySelector('.entry-sheet[open]:not(.dismissing)');
-  if (sheet) fitEntrySheet(sheet);
+  if (sheet && sheet.id !== 'settings') fitEntrySheet(sheet);
 }
 function scheduleEditorViewport() {
   cancelAnimationFrame(viewportFrame);
@@ -2347,56 +2348,95 @@ function bindSheetSwipe(panel, dismiss) {
   panel.ontouchcancel = () => end(true);
 }
 
+const sheetTiming = {duration:280, easing:'cubic-bezier(0.22, 1, 0.36, 1)'};
+function closeSheet(dialog, content, toggle) {
+  if (!dialog.open || content.inert) return;
+  let slide;
+  function finish() {
+    dialog.close();
+    dialog.remove();
+    slide?.cancel();
+    content.style.removeProperty('transform');
+    dialog.style.removeProperty('--view-height');
+    content.inert = false;
+    if (toggle.isConnected) toggle.focus({preventScroll:true});
+    checkReminders();
+  }
+  if (reduceMotion.matches || !content.animate) return finish();
+  const start = getComputedStyle(content).transform;
+  // Keep the same panel height while dismissing the software keyboard.
+  dialog.style.setProperty('--view-height', dialog.getBoundingClientRect().height + 'px');
+  dialog.classList.add('dismissing');
+  content.inert = true;
+  slide = content.animate({transform:[start,'translateY(100%)']},{...sheetTiming,fill:'forwards'});
+  slide.onfinish = finish;
+}
+function openSheet(sheet, panel, toggle, memo) {
+  updateEditorViewport();
+  if (memo) fitEntrySheet(sheet);
+  document.body.append(sheet);
+  toggle.setAttribute('aria-expanded','true');
+  sheet.classList.remove('dismissing');
+  const animate = !reduceMotion.matches && panel.animate;
+  if (animate) panel.style.transform = 'translateY(100%)';
+  sheet.showModal();
+  if (memo) sizeEntryMemo(memo);
+  panel.scrollTop = 0;
+  if (animate) {
+    // Resolve the dialog's final height before using it as the translation distance.
+    panel.getBoundingClientRect();
+    panel.animate({transform:['translateY(100%)','translateY(0)']},sheetTiming);
+    panel.style.removeProperty('transform');
+  }
+}
+
+function setupSettings() {
+  const dialog = $('settings');
+  const panel = dialog.querySelector('.entry-options');
+  const toggle = $('open-settings');
+  const error = dialog.querySelector('[role=status]');
+  function bindSwitch(button, key) {
+    function render() {
+      button.classList.toggle('on', preferences[key]);
+      button.setAttribute('aria-checked', String(preferences[key]));
+    }
+    button.onclick = () => {
+      preferences[key] = !preferences[key];
+      error.hidden = persist();
+      if (!error.hidden) preferences[key] = !preferences[key];
+      render();
+      if (!preferences.effects) celebrations.stop();
+    };
+    render();
+  }
+  bindSwitch($('effects-enabled'), 'effects');
+  bindSwitch($('slow-bubbles'), 'slow');
+  dialog.remove();
+  const dismiss = () => {
+    toggle.setAttribute('aria-expanded','false');
+    closeSheet(dialog, panel, toggle);
+  };
+  bindSheetSwipe(panel, dismiss);
+  dialog.oncancel = event => { event.preventDefault(); dismiss(); };
+  dialog.onclick = event => { if (event.target === dialog) dismiss(); };
+  toggle.onclick = () => openSheet(dialog, panel, toggle);
+}
+setupSettings();
+
 function setupTaskEntry(toggle, destination, input, onAdded) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
   let sheet, panel, options, sheetName;
-  const timing = {duration:280, easing:'cubic-bezier(0.22, 1, 0.36, 1)'};
   function dismiss() {
     if (!sheet?.open || panel.inert) return;
     if (input) input.value = sheetName.value;
     toggle.setAttribute('aria-expanded','false');
     toggle.classList.toggle('has-options',(!input && !!sheetName.value) || Object.values(options.values()).some(Boolean));
-    const dialog = sheet;
-    const content = panel;
-    let slide;
-    function finish() {
-      dialog.close();
-      dialog.remove();
-      slide?.cancel();
-      content.style.removeProperty('transform');
-      dialog.style.removeProperty('--view-height');
-      content.inert = false;
-      if (toggle.isConnected) toggle.focus({preventScroll:true});
-      checkReminders();
-    }
-    if (reduceMotion.matches || !content.animate) return finish();
-    const start = getComputedStyle(content).transform;
-    // Keep the same panel height while dismissing the software keyboard.
-    dialog.style.setProperty('--view-height', dialog.getBoundingClientRect().height + 'px');
-    dialog.classList.add('dismissing');
-    content.inert = true;
-    slide = content.animate({transform:[start,'translateY(100%)']},{...timing,fill:'forwards'});
-    slide.onfinish = finish;
+    closeSheet(sheet, panel, toggle);
   }
   function show() {
     if (input) sheetName.value = input.value;
-    updateEditorViewport();
-    fitEntrySheet(sheet);
-    document.body.append(sheet);
-    toggle.setAttribute('aria-expanded','true');
-    sheet.classList.remove('dismissing');
-    const animate = !reduceMotion.matches && panel.animate;
-    if (animate) panel.style.transform = 'translateY(100%)';
-    sheet.showModal();
-    sizeEntryMemo(options.taskMemo);
-    panel.scrollTop = 0;
-    if (animate) {
-      // Resolve the dialog's final height before using it as the translation distance.
-      panel.getBoundingClientRect();
-      panel.animate({transform:['translateY(100%)','translateY(0)']},timing);
-      panel.style.removeProperty('transform');
-    }
+    openSheet(sheet, panel, toggle, options.taskMemo);
   }
   function submit(event) {
     event.preventDefault();
@@ -2893,7 +2933,7 @@ function layout(arr,t,dt,note,bottleId) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
-  const driftStep = dt * driftSpeed(arr.length);
+  const driftStep = dt * driftSpeed(arr.length) * (preferences.slow ? .5 : 1);
   const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const base = note
@@ -3330,7 +3370,7 @@ function finishPop(b) {
     bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
       life:1,size:1.6+Math.random()*2.2,color:css(b.col)});
   }
-  if (b.finishing) {
+  if (b.finishing && preferences.effects) {
     const rect = cv.getBoundingClientRect();
     celebrations.play({x:rect.left+b.x,y:rect.top+b.y});
   }

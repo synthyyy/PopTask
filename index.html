@@ -205,22 +205,22 @@ input{font-family:inherit;font-weight:500}
 #active:not(:empty){padding-top:16px}
 .auto-heading{position:absolute;top:5px;right:53px;width:44px;text-align:center;pointer-events:none}
 #active:empty + .auto-heading{display:none}
-#list-edit,.reset-clock,#select-tasks,#list-add-bottle{color:#75859a}
-.select-bar .reset-clock svg{width:16px;height:16px}
-.select-bar .reset-clock .clock-chevron{width:13px;height:13px}
-:is(.select-bar button,.reset-clock,#list-add-bottle){transition:background-color .18s ease,scale .18s ease}
-:is(.select-bar button,#list-add-bottle):active{background-color:#34465f12;transition-duration:.08s}
+#open-settings,#list-edit,.reset-clock,#select-tasks,#list-add-bottle{color:#75859a}
+
+.app-header .reset-clock .clock-chevron{width:13px;height:13px}
+:is(#open-settings,.select-bar button,.reset-clock,#list-add-bottle){transition:background-color .18s ease,scale .18s ease}
+:is(#open-settings,.select-bar button,#list-add-bottle):active{background-color:#34465f12;transition-duration:.08s}
 @media(prefers-reduced-motion:no-preference){
-  :is(.select-bar button,.reset-clock,#list-add-bottle):active{scale:.95}
+  :is(#open-settings,.select-bar button,.reset-clock,#list-add-bottle):active{scale:.95}
 }
-.select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.app-header svg,.select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #list-edit[aria-pressed=true] svg,#exit-selection svg{box-sizing:content-box;padding:5px;border-radius:10px;background:#34465f;color:white}
 #select-all{justify-self:start;white-space:nowrap}
 #selected-count{text-align:center;font-size:14px}
 .row-pencil{display:grid;place-items:center;color:#34465f;flex:none}
 .task .row-pencil{width:44px;height:44px;margin-inline:-5px}
 .section-toggle .row-pencil{display:flex;justify-content:center;width:8px;margin-right:2px}
-.list-editing .list-settings h2,.list-editing .reset-clock,.list-editing #select-tasks,.list-editing .auto-heading,.selecting .auto-heading,.selecting #list-edit{display:none}
+.list-editing .list-settings h2,.list-editing #select-tasks,.list-editing .auto-heading,.selecting .auto-heading,.selecting #list-edit{display:none}
 .list-editing #list-edit{grid-column:3}
 .list-editing #edit-hint{text-align:left}
 .list-editing .task .check{pointer-events:none}
@@ -241,7 +241,7 @@ input{font-family:inherit;font-weight:500}
 #bulk-options .danger{color:#a15a60;background:#f4e9eb}
 #bulk-options p{margin:4px 0;font-size:16px;text-align:left;color:#667389}
 
-html{--tabs-inset:max(14px,env(safe-area-inset-top,0px));--tab-height:calc(14px * 1.35 + 20px);--tabs-bottom:calc(var(--tabs-inset) + var(--tab-height) + 8px);scroll-padding-top:var(--tabs-bottom)}
+html{--tabs-inset:env(safe-area-inset-top,0px);--header-height:44px;--tab-height:calc(14px * 1.35 + 20px);--tabs-bottom:calc(var(--tabs-inset) + var(--header-height) + var(--tab-height) + 8px);scroll-padding-top:var(--tabs-bottom)}
 html{--list-bar-height:52px}
 html:has(#list:not([hidden])){scroll-padding-top:calc(var(--tabs-bottom) + var(--list-bar-height))}
 main::before{content:"";height:var(--tabs-bottom)}
@@ -357,7 +357,28 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   .entry-sheet::backdrop{transition:background-color .28s cubic-bezier(.22,1,.36,1)}
   .entry-sheet.dismissing::backdrop{background-color:transparent}
 }
-</style><main id="root"><div class="view-bar"><nav class="tabs" aria-label="Views">
+
+.app-header{display:flex;align-items:center;justify-content:space-between;height:var(--header-height)}
+#open-settings{display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;margin-right:4px}
+#open-settings:active{background:#34465f12}
+#settings-title{font-size:20px;margin:0 0 10px}
+#settings .entry-options{color:#34465f;padding-inline:20px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;min-height:56px;border-top:1px solid #e7ebf0;font-size:16px}
+.setting-row .sw{margin:0}
+.setting-row i{transition:transform .18s ease}
+</style><main id="root"><div class="view-bar">
+<header class="app-header">
+    <label class="reset-clock">
+      <span>Reset</span>
+      <span id="reset-clock-value" aria-hidden="true"></span>
+      <svg class="clock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      <input id="generation-time" aria-label="Reset Time" type="time" step="60" required>
+    </label>
+  <button type="button" id="open-settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.65 2.55 2.1 1.22 2.55-.7 2 3.46-1.88 1.87v3.2l1.88 1.87-2 3.46-2.55-.7-2.1 1.22L14 22h-4l-.65-2.55-2.1-1.22-2.55.7-2-3.46 1.88-1.87v-3.2L2.7 8.53l2-3.46 2.55.7 2.1-1.22Z"/><circle cx="12" cy="12" r="3.4"/></svg>
+  </button>
+</header>
+<nav class="tabs" aria-label="Views">
   <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">
     <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="18" cy="29" r="14"/><circle cx="38" cy="12" r="8"/></svg>
   </button>
@@ -375,12 +396,7 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 <div class="select-bar">
   <div class="list-settings">
     <h2>Tasks</h2>
-    <label class="reset-clock">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4m14-1v1a4 4 0 0 1-4 4H3"/></svg>
-      <span id="reset-clock-value" aria-hidden="true"></span>
-      <svg class="clock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      <input id="generation-time" aria-label="Reset Time" type="time" step="60" required>
-    </label>
+
     <span id="edit-hint" hidden>Tap an item to edit</span>
   </div>
   <button id="select-tasks" aria-label="Select tasks">
@@ -424,6 +440,19 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   <button id="bulk-delete" disabled>Delete</button>
 </div>
 </div></main>
+<dialog id="settings" class="entry-sheet" aria-labelledby="settings-title">
+  <section class="entry-options" tabindex="-1" autofocus>
+    <button class="close-editor" type="button" aria-label="Close"></button>
+    <h2 id="settings-title">Settings</h2>
+    <div class="setting-row"><span id="effects-label">Celebration effects</span>
+      <button type="button" class="sw" role="switch" aria-labelledby="effects-label" id="effects-enabled"><i></i></button>
+    </div>
+    <div class="setting-row"><span id="slow-label">Slower bubbles</span>
+      <button type="button" class="sw" role="switch" aria-labelledby="slow-label" id="slow-bubbles"><i></i></button>
+    </div>
+    <p role="status" hidden>Could not save settings.</p>
+  </section>
+</dialog>
 <dialog id="badge-permission" class="dialog" aria-labelledby="badge-title" aria-describedby="badge-description">
   <strong id="badge-title">Show a badge on the app icon?</strong>
   <p id="badge-description">Allow notifications to show the number of tasks in Bubble. Tasks in bottles are excluded. No notifications will be sent.</p>

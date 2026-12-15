@@ -53,7 +53,7 @@ const BOTTLE_COLORS = [
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
 const BOTTLE_HEIGHT = 108;
-const COMPLETE_HOLD_MS = 50;
+const COMPLETE_HOLD_MS = 35;
 const BOTTLE_DELETE_SWIPE_PX = 120;
 const ACTIVE_BUBBLE_SCALE = 1.14;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
@@ -3215,7 +3215,7 @@ function endCanvasDrag() {
 
 const POP_SHRINK_MS = 65;
 const POP_DURATION_MS = 180;
-const POP_MIN_SCALE = .91;
+const POP_MIN_SCALE = .83;
 const POP_BURST_SCALE = 1.12;
 
 function popScale(age) {

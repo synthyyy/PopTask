@@ -28,7 +28,7 @@ document.addEventListener('touchend', event => {
     return;
   }
   // Select and Close share a position, and consecutive row taps are intentional.
-  if (event.target.closest('.select-bar, .select-task, #bulk-actions, #bulk-modal, .entry-toggle')) {
+  if (event.target.closest('.select-bar, .select-task, #bulk-actions, #bulk-modal, .inline-entry, .entry-toggle')) {
     lastTouchEnd = undefined;
     return;
   }
@@ -1298,7 +1298,7 @@ bulkModal.onkeydown = event => { if (event.key === 'Escape') closeBulkMenu(); };
 function renderList() {
   const groups = $('list-groups');
   // Keep per-bottle drafts, including open options, through list rerenders.
-  const drafts = new Map([...groups.querySelectorAll('.inline-draft')]
+  const drafts = new Map([...groups.querySelectorAll('.inline-entry')]
     .map(draft => [draft.closest('.section').id, draft]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
@@ -1310,7 +1310,7 @@ function renderList() {
     for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle, card);
   }
   for (const [id, draft] of drafts) {
-    $(id)?.querySelector('.inline-draft')?.replaceWith(draft);
+    $(id)?.querySelector('.inline-entry')?.replaceWith(draft);
   }
   if (selecting) return updateSelection();
   const done = records.filter(task => task.status === 'done');
@@ -1865,27 +1865,31 @@ function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) 
   return task;
 }
 
-function setupTaskEntry(form, input, holder, destination) {
+function setupQuickEntry(form, input) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'entry-toggle';
   toggle.setAttribute('aria-label', 'Task details');
-  toggle.setAttribute('aria-expanded', 'false');
   toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>';
   form.append(toggle);
+  setupTaskEntry(toggle, () => inside ? selectedBottle : null, input);
+}
+
+function setupTaskEntry(toggle, destination, input) {
+  toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
   let sheet, panel, options, sheetName;
   function dismiss() {
     if (!sheet?.open) return;
-    input.value = sheetName.value;
+    if (input) input.value = sheetName.value;
     toggle.setAttribute('aria-expanded','false');
-    toggle.classList.toggle('has-options',Object.values(options.values()).some(Boolean));
+    toggle.classList.toggle('has-options',(!input && !!sheetName.value) || Object.values(options.values()).some(Boolean));
     sheet.close();
     sheet.remove();
     toggle.focus({preventScroll:true});
   }
   function show() {
-    sheetName.value = input.value;
+    if (input) sheetName.value = input.value;
     updateEditorViewport();
     document.body.append(sheet);
     toggle.setAttribute('aria-expanded','true');
@@ -1908,13 +1912,13 @@ function setupTaskEntry(form, input, holder, destination) {
     const {memo,color,auto,dueDate,remindDays} = options?.values() ?? {};
     const schedule = dueDate ? {dueDate,remindDays,reminded:false} : {};
     dismiss();
-    input.value = '';
+    if (input) input.value = '';
     sheet = panel = options = sheetName = null;
     toggle.classList.remove('has-options');
     addTask(name,destination(),color,memo,auto,schedule);
     if (dueDate) checkReminders();
   }
-  form.onsubmit = submit;
+  if (input) input.form.onsubmit = submit;
   toggle.onclick = () => {
     if (!sheet) {
       sheet = document.createElement('dialog');
@@ -1926,7 +1930,7 @@ function setupTaskEntry(form, input, holder, destination) {
       panel.className = 'entry-options bottle-form';
       panel.tabIndex = -1;
       panel.autofocus = true;
-      panel.id = holder === footer ? 'new-task-options' : 'new-task-options-' + destination();
+      panel.id = input ? 'new-task-options' : 'new-task-options-' + destination();
       sheet.append(panel);
       panel.innerHTML = '<div class="entry-heading"><input placeholder="Task name" aria-label="Task name" autocomplete="off" enterkeyhint="done">' +
         '<button class="close-editor" type="button" aria-label="Close">&times;</button></div>';
@@ -1953,32 +1957,21 @@ function setupTaskEntry(form, input, holder, destination) {
   };
 }
 
-setupTaskEntry($('task-entry'), $('input'), footer, () => inside ? selectedBottle : null);
+setupQuickEntry($('task-entry'), $('input'));
 
 function bottleEntry(bottle) {
-  const form = document.createElement('form');
-  form.className = 'inline-entry';
-  const input = document.createElement('input');
-  input.placeholder = '\uFF0B Add a task';
-  input.enterKeyHint = 'done';
-  input.autocomplete = 'off';
-  input.setAttribute('aria-label', 'Add a task to ' + bottle.name);
   const button = document.createElement('button');
-  button.type = 'submit';
-  button.textContent = '+';
-  button.setAttribute('aria-label', 'Add task');
-  form.append(input, button);
-  const holder = document.createElement('div');
-  holder.className = 'inline-draft';
-  holder.append(form);
-  setupTaskEntry(form,input,holder,() => bottle.id);
-  return holder;
+  button.type = 'button';
+  button.className = 'inline-entry';
+  button.textContent = '\uFF0B Add a task';
+  setupTaskEntry(button, () => bottle.id);
+  return button;
 }
 
 // Reminders follow the local calendar, independently of the Repeat cutoff.
 function checkReminders() {
   if (document.hidden || resetInFlight || root.inert || selecting || gesture || held ||
-      !taskEdit.hidden || !$('bottle-modal').hidden || document.querySelector('.entry-sheet[open], .inline-entry input:focus')) return;
+      !taskEdit.hidden || !$('bottle-modal').hidden || document.querySelector('.entry-sheet[open]')) return;
   const today = calendarHistory.key(new Date());
   if (today === checkedReminderDay) return;
   checkedReminderDay = today;
@@ -2976,8 +2969,7 @@ if ('serviceWorker' in navigator) {
     // Wait for drafts, dialogs and storage transactions before replacing this page.
     const busy = root.inert || resetInFlight || selecting || gesture || held || taskDrag ||
       document.querySelector('dialog[open], .overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
-      $('input').value || document.querySelector('.entry-toggle.has-options') ||
-      [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
+      $('input').value || document.querySelector('.entry-toggle.has-options, .inline-entry.has-options');
     if (busy) {
       reloadTimer = setTimeout(applyUpdate, 1000);
       return;

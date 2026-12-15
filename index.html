@@ -128,15 +128,11 @@
 .list-group[data-status="jar"] .sep{margin:0;position:relative;overflow:hidden;gap:0}
 .slot+.slot::after,.inline-entry::before{content:"";position:absolute;top:0;left:14px;right:14px;height:1px;background:#e1e6ec;pointer-events:none}
 .task .handle{width:44px;height:44px}
-.inline-entry{position:relative;display:flex;align-items:center;padding:3px 4px 3px 14px;min-height:50px;color:#617994}
-.inline-entry input{width:0;flex:1;border:0;background:transparent;font:inherit;font-size:16px;color:#34465f;padding:10px 0;scroll-margin-bottom:110px;user-select:text;-webkit-user-select:text;outline:none}
-.inline-entry input::placeholder{color:#617994;opacity:1}
-.inline-entry button{width:44px;height:44px;background:transparent;font-size:22px;padding:0}
-.inline-entry input:placeholder-shown+button[type=submit]{display:none}
-button,.inline-entry,.inline-entry input{-webkit-tap-highlight-color:transparent}
+.inline-entry{position:relative;display:flex;align-items:center;width:100%;padding:3px 14px;min-height:50px;color:#617994;background:transparent;font-size:16px}
+button{-webkit-tap-highlight-color:transparent}
 button:focus:not(:focus-visible){outline:none}
-.inline-entry:focus-within,.inline-entry:active{background:#f5f8fb}
-.keyboard-nav .inline-entry input:focus-visible{outline:2px solid #617994;outline-offset:1px}
+.inline-entry:focus-visible,.inline-entry:active{background:#f5f8fb}
+.keyboard-nav .inline-entry:focus-visible{outline:2px solid #617994;outline-offset:-2px}
 .task-dragging #active:empty::before{content:"Bubble";display:block;text-align:center;line-height:50px;color:#71849a}
 .list-group.drop-target::after{content:"";position:absolute;inset:0;background:#34567c17;border-radius:inherit;box-shadow:inset 0 0 0 1px #617da44d;pointer-events:none;z-index:1}
 .list-group .insert-before::before,.list-group .insert-after::before{content:"";position:absolute;left:10px;right:10px;height:3px;border-radius:2px;background:#587da6;z-index:2;pointer-events:none}
@@ -270,10 +266,9 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 .task-entry{position:relative}
 #input{padding-right:43px}
 .task-entry .entry-toggle{position:absolute;right:52px;top:0}
-.entry-toggle,.inline-entry .entry-toggle{display:grid;place-items:center;flex:none;background:transparent;color:#8194aa}
+.entry-toggle{display:grid;place-items:center;flex:none;background:transparent;color:#8194aa}
 .entry-toggle svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;fill:none}
 .entry-toggle[aria-expanded=true],.entry-toggle.has-options{color:#34465f}
-.inline-entry button[type=submit]{order:1}
 html:has(.entry-sheet[open]){overflow:hidden}
 .entry-sheet{position:fixed;inset:var(--view-top,0px) auto auto var(--view-left,0px);margin:0;border:0;padding:0;width:var(--view-width,100%);height:var(--view-height,100dvh);max-width:none;max-height:none;background:transparent;overflow:hidden;overscroll-behavior:contain}
 .entry-sheet[open]{display:flex;align-items:flex-end;justify-content:center}

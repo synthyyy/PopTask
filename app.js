@@ -1259,7 +1259,12 @@ function renderList() {
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
   if (!selecting || bottles.length) groups.append(bottlesHeading);
-  for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle);
+  if (bottles.length) {
+    const card = document.createElement('div');
+    card.className = 'bottle-list';
+    groups.append(card);
+    for (const bottle of bottles) renderGroup(bottle.name, 'jar', bottleTasks(bottle.id), bottle, card);
+  }
   for (const [id, value] of drafts) {
     const input = $(id)?.querySelector('.inline-entry input');
     if (input) input.value = value;
@@ -1278,7 +1283,7 @@ function bindBottleGestures(button, bottle, bar) {
   button.setAttribute('aria-description', 'Long press to edit or swipe left to delete');
 }
 
-function renderGroup(title, status, tasks, bottle) {
+function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   const key = bottle ? 'jar-' + bottle.id : status;
   const group = document.createElement('section');
   group.className = 'list-group';
@@ -1365,7 +1370,7 @@ function renderGroup(title, status, tasks, bottle) {
   if (bottle) rows.append(bottleEntry(bottle));
   if (status !== 'active') group.append(titleBar);
   group.append(rows);
-  $('list-groups').append(group);
+  parent.append(group);
 }
 
 function makeTaskRow(task, index, count) {
@@ -1656,6 +1661,7 @@ root.addEventListener('pointermove', event => {
       return;
     }
     g.horizontal = true;
+    g.row.parentElement.classList.add('swiping');
     root.setPointerCapture(event.pointerId);
   }
   g.row.style.transform = 'translateX(' + Math.min(0, dx) + 'px)';
@@ -1674,6 +1680,7 @@ function finish(event, cancel) {
     return;
   }
   clearTimeout(g.longPress);
+  if (g.horizontal) g.row.parentElement.classList.remove('swiping');
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {

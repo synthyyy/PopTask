@@ -17,7 +17,7 @@
 .list-settings input{justify-self:start;min-height:36px;min-width:min(88px,100%);max-width:100%;padding:4px 8px;border:1px solid #dce2ec;border-radius:8px;background:white;color:#34465f;font:16px system-ui;text-align:center}
 .auto-heading{width:44px;text-align:center;margin-left:auto;color:#8796a8}
 #donehead::after{order:1}
-#reset-completed{order:2;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:3;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:#f2e6e9}
+#reset-completed{background:transparent;order:2;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:3;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:transparent}
 .celebration-message{top:50%;transform:translateY(-50%)}
 
 @keyframes bottle-light{from{transform:rotate(-6deg);opacity:.65}to{transform:rotate(6deg);opacity:1}}
@@ -120,7 +120,9 @@
 .section-toggle::before{content:'▾';color:var(--section-color,#8796a8)}
 .section-toggle[aria-expanded=false]::before{content:'▸'}
 .list-group{min-width:0;position:relative;border-radius:14px}
-.list-group[data-status="jar"]{margin-top:12px;overflow:hidden;background:white;--row-bg:#f0f3f7}
+.bottle-list{overflow:hidden;border-radius:14px;background:white}
+.bottle-list>.list-group{border-radius:0;overflow:hidden;background:white;--row-bg:#f0f3f7}
+.bottle-list>.list-group+.list-group::before{content:"";position:absolute;inset:0 14px auto;height:1px;background:#e1e6ec;pointer-events:none;z-index:1}
 .list-group[data-status="jar"] .section{background:var(--row-bg);border-radius:0}
 .list-group[data-status="jar"] .sep{margin:0;position:relative;overflow:hidden;gap:0}
 .slot+.slot::after,.inline-entry::before{content:"";position:absolute;top:0;left:14px;right:14px;height:1px;background:#e1e6ec;pointer-events:none}
@@ -139,26 +141,31 @@ button:focus:not(:focus-visible){outline:none}
 .list-group .insert-before::before,.list-group .insert-after::before{content:"";position:absolute;left:10px;right:10px;height:3px;border-radius:2px;background:#587da6;z-index:2;pointer-events:none}
 .insert-before::before{top:0}
 .insert-after::before{bottom:0}
+#list-groups .trash{opacity:0;transition:opacity 0s .18s}
+#list-groups .swiping>.trash{opacity:1;transition-delay:0s}
 .drag-source>.task,.drag-source>.trash{visibility:hidden}
 .drag-preview{position:fixed;pointer-events:none;z-index:8;opacity:.94;box-shadow:0 5px 16px #34465f33;border-radius:11px;background:white}
-.list-group[data-status="done"] .sep{margin-top:8px}
+#bottles-heading,.list-group[data-status="done"] .sep{margin:4px 0;gap:0;min-height:32px}
+#list-groups .sep::after{display:none}
+#list-groups .sep h2{margin:0 auto 0 0;color:#75859a;font-size:14px;font-weight:500}
+#list-groups .handle svg{width:19px;height:20px}
+#list-add-bottle svg,#reset-completed svg,#clear-completed svg{width:21px;height:21px}
 .task-label{display:block;min-width:0;overflow-wrap:anywhere}
 .task-memo{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;max-height:2.8em;color:#8995a4;font-size:13px;font-weight:400;line-height:1.4}
 .task .name,.section-toggle{font-size:16px}
-.list-group[data-status="jar"] .sep::after,.list-group[data-status="jar"] .section-toggle::before{display:none}
+.list-group[data-status="jar"] .section-toggle::before{display:none}
 .list-group[data-status="jar"] .section-toggle{flex:1;min-height:50px;gap:14px;padding:8px 10px 8px 16px;color:#34465f;touch-action:pan-y}
 .bottle-list-name{flex:1;min-width:0;text-align:left}
 .section-toggle svg{flex:none;width:17px;height:24px;stroke:currentColor;stroke-width:7;stroke-linejoin:round}
-#bottles-heading{margin:8px 0 0;color:#34465f}
-#bottles-heading h2,.list-group[data-status="done"] h2{font-size:16px;font-weight:600;margin:0;color:#34465f}
-#list-add-bottle{order:1;width:44px;height:44px;flex:none;padding:0;font-size:23px}
+#list-add-bottle{order:1;width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;background:transparent}
 #list,#list-groups,.task-entry,.task{min-width:0}
 .task .check,.task .sw,.task .handle,.bottle-list-count,.bottle-list-chevron{flex-shrink:0}
 .task .name,.bottle-list-name{white-space:normal;overflow-wrap:anywhere}
 .task .name{line-height:1.35;align-self:stretch;min-height:44px}
 .bottle-tooltip{text-align:center}
 input{font-family:inherit;font-weight:500}
-.bottle-form h2,.section-toggle{font-weight:600}
+.bottle-form h2{font-weight:600}
+.section-toggle{font-weight:500}
 .bottle-incoming{white-space:pre}
 .bottle-list-count{color:#758395;font-size:15px;font-variant-numeric:tabular-nums}
 .bottle-list-chevron{width:8px;height:8px;border:solid #a9b3c0;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:2px}
@@ -287,7 +294,7 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 </div><div id="list-groups">
   <div id="bottles-heading" class="sep">
     <h2>Bottles</h2>
-    <button id="list-add-bottle" type="button" aria-label="New Bottle">＋</button>
+    <button id="list-add-bottle" type="button" aria-label="New Bottle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
   </div>
 </div></div><section id="calendar" aria-label="Calendar" hidden>
   <div class="calendar-grid">

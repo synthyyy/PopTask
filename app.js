@@ -314,11 +314,17 @@ function buildDeckButton(bottleId) {
 }
 
 const deckToggle = $('toggle-bottles');
+const deckKey = STORAGE_KEY + ':deck-closed';
+function setDeckClosed(closed) {
+  bottleScroll.inert = closed;
+  deckToggle.setAttribute('aria-expanded', String(!closed));
+}
+try { setDeckClosed(localStorage.getItem(deckKey) === '1'); } catch {}
 deckToggle.onclick = () => {
   if (inside || held || gesture || deckGesture) return;
   hideBottleTooltip();
-  bottleScroll.inert = !bottleScroll.inert;
-  deckToggle.setAttribute('aria-expanded', String(!bottleScroll.inert));
+  setDeckClosed(!bottleScroll.inert);
+  try { localStorage.setItem(deckKey, bottleScroll.inert ? '1' : '0'); } catch {}
 };
 const bottleCount = $('bottle-count');
 bottleCount.prepend(bottleListIcon('currentColor'));

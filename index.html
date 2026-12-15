@@ -35,6 +35,8 @@
 #toggle-bottles{--arrow-offset:calc(42px + 22px - 3px - (var(--bottle-item-width) - 4px) * 91 / 116)}
 #toggle-bottles::before{content:"";position:absolute;left:0;top:var(--arrow-offset);width:18px;height:44px}
 #toggle-bottles>svg{position:relative;top:var(--arrow-offset);width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none;transition:transform .2s}
+#toggle-bottles[aria-expanded=false]{bottom:0;--arrow-offset:-1px}
+#toggle-bottles[aria-expanded=false]+#add-bottle{visibility:hidden;pointer-events:none}
 #toggle-bottles[aria-expanded=false]>svg{transform:rotate(180deg)}
 @media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#toggle-bottles>svg{transition:none}}
 .bottle-scroll::-webkit-scrollbar{display:none}

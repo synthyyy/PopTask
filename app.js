@@ -458,12 +458,56 @@ viewport?.addEventListener('scroll', scheduleEditorViewport);
 window.addEventListener('resize', scheduleEditorViewport);
 window.addEventListener('pageshow', scheduleEditorViewport);
 
+const easeOut = 'cubic-bezier(.22,.68,.26,1)';
+const editorMotions = new WeakMap();
+// Closing is visual only: schedules can use the already committed data.
+function editingData() {
+  return [taskEdit, $('bottle-modal')].some(overlay => !overlay.hidden && !editorMotions.get(overlay)?.after);
+}
+function finishPendingClose(overlay) {
+  const running = editorMotions.get(overlay);
+  if (!running?.after) return;
+  running.slide.onfinish = null;
+  running.slide.cancel();
+  running.shade.cancel();
+  editorMotions.delete(overlay);
+  overlay.querySelector('form').inert = false;
+  running.after();
+}
+function slideEditor(overlay, closing, after) {
+  const form = overlay.querySelector('form');
+  if (overlay.id === 'bulk-modal' || form.classList.contains('bubble-editor') ||
+      reduceMotion.matches || !form.animate) return false;
+  const current = getComputedStyle(form).transform;
+  const shade = getComputedStyle(overlay);
+  const tint = {backgroundColor:shade.backgroundColor, backdropFilter:shade.backdropFilter};
+  const clear = {backgroundColor:'transparent', backdropFilter:'blur(0px)'};
+  const down = 'translateY(' + (overlay.clientHeight + form.offsetHeight)/2 + 'px)';
+  const timing = {duration:closing ? 250 : 280, easing:easeOut};
+  const running = editorMotions.get(overlay);
+  if (running) {
+    running.slide.onfinish = null;
+    running.slide.cancel();
+    running.shade.cancel();
+  }
+  const slide = form.animate({transform:closing ? [current,down] : [down,'none']},timing);
+  const fade = overlay.animate(closing ? [tint,clear] : [clear,tint],timing);
+  editorMotions.set(overlay,{slide,shade:fade,after});
+  if (closing) form.inert = true;
+  slide.onfinish = () => {
+    editorMotions.delete(overlay);
+    form.inert = false;
+    after?.();
+  };
+  return true;
+}
 function openEditor(overlay, focus) {
   editorScroll ??= window.scrollY;
   updateEditorViewport();
   overlay.hidden = false;
   overlay.querySelector('form').scrollTop = 0;
   focus.focus({ preventScroll: true });
+  slideEditor(overlay, false);
 }
 
 function hideEditor(overlay) {
@@ -509,6 +553,7 @@ addSwatches('bottle');
 addSwatches('task');
 
 function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = false} = {}) {
+  finishPendingClose($('bottle-modal'));
   bottleForm.classList.toggle('bubble-editor', bubbleTasks);
   $('bottle-details').hidden = bubbleTasks;
   bottleForm.querySelector('.bottle-tasks-heading').hidden = bubbleTasks;
@@ -737,6 +782,10 @@ function closeBottleEditor() {
     bottleForm.inert = true;
     return;
   }
+  if (slideEditor($('bottle-modal'), true, finishBottleEditor)) {
+    closingList = true;
+    return;
+  }
   finishBottleEditor();
 }
 function finishBottleEditor() {
@@ -935,6 +984,8 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
 
 function showTaskEditor(task, source, day = null) {
   if (taskDrag) return;
+  finishPendingClose(taskEdit);
+  finishPendingClose($('bottle-modal'));
   const inBottle = !$('bottle-modal').hidden;
   if (inBottle) $('bottle-modal').inert = true;
   $('task-edit-title').textContent = task ? 'Edit Task' : 'Add Task';
@@ -959,6 +1010,10 @@ function showTaskEditor(task, source, day = null) {
 }
 
 function closeTaskEditor() {
+  if (!editingTask || $('task-edit-form').inert) return;
+  if (!slideEditor(taskEdit, true, finishTaskEditor)) finishTaskEditor();
+}
+function finishTaskEditor() {
   hideEditor(taskEdit);
   const editing = editingTask;
   editingTask = null;
@@ -1074,7 +1129,7 @@ async function checkGeneration() {
   calendar.clock();
   const today = dateKey(generationMinute);
   if (resetInFlight || root.inert || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
-      held || !$('bottle-modal').hidden || !taskEdit.hidden || document.querySelector('.entry-sheet[open]')) return false;
+      held || editingData() || document.querySelector('.entry-sheet[open]')) return false;
 
   const cycle = currentCycle();
   const items = calendarHistory.entries(records);
@@ -1287,6 +1342,7 @@ $('select-all').onclick = () => {
 
 function appendListLabel(container, task) {
   const title = document.createElement('span');
+  title.className = 'task-title';
   title.textContent = task.name;
   if (task.status === 'done') {
     title.style.textDecoration = 'line-through';
@@ -1396,6 +1452,70 @@ $('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, 'Delete Ta
 $('close-bulk').onclick = closeBulkMenu;
 bulkModal.onkeydown = event => { if (event.key === 'Escape') closeBulkMenu(); };
 
+const leavingRows = new Map();
+function completeListTask(task, slot) {
+  if (task.status === 'done' || leavingRows.has(task.id)) return;
+  if (reduceMotion.matches || !slot.animate) return change(task, 'done');
+  const section = slot.parentElement;
+  const height = slot.getBoundingClientRect().height;
+  // Keep only the visual row alive. The new state is saved and undoable immediately.
+  const entry = {slot, section:section.id};
+  leavingRows.set(task.id, entry);
+  slot.inert = true;
+  slot.dataset.leavingId = task.id;
+  slot.removeAttribute('data-id');
+  slot.classList.add('leaving');
+  slot.querySelector('.check').textContent = '\u2713';
+  change(task, 'done');
+  const title = slot.querySelector('.task-title');
+  title.animate({backgroundSize:['0% 1.5px','100% 1.5px'],opacity:[1,.55]},
+    {duration:150,easing:easeOut,fill:'forwards'});
+  const motion = slot.animate({height:[height+'px','0px'],opacity:[1,0]},
+    {delay:200,duration:220,easing:easeOut,fill:'both'});
+  motion.onfinish = () => {
+    if (leavingRows.get(task.id) !== entry) return;
+    leavingRows.delete(task.id);
+    slot.remove();
+    $('done')?.querySelector('[data-id="' + task.id + '"]')?.removeAttribute('hidden');
+  };
+}
+function restoreLeavingRows() {
+  if (!leavingRows.size) return;
+  const order = new Map(records.map((task,index) => [task.id,index]));
+  for (const [id,entry] of leavingRows) {
+    const section = $(entry.section);
+    const done = $('done')?.querySelector('[data-id="' + id + '"]');
+    if (!section || !done || selecting || tab !== 'list') {
+      leavingRows.delete(id);
+      continue;
+    }
+    done.hidden = true;
+    const next = [...section.children].find(child =>
+      child.classList.contains('inline-entry') || order.get(Number(child.dataset.id ?? child.dataset.leavingId)) > order.get(id));
+    section.insertBefore(entry.slot,next ?? null);
+  }
+}
+function rememberRows() {
+  if (tab !== 'list' || reduceMotion.matches) return null;
+  const sizes = new Map();
+  for (const row of $('list-groups').querySelectorAll('.slot[data-id]:not([hidden])')) {
+    sizes.set(row.parentElement.id + ':' + row.dataset.id, row.getBoundingClientRect().height);
+  }
+  for (const [id,entry] of leavingRows) {
+    sizes.set(entry.section + ':' + id, entry.slot.getBoundingClientRect().height);
+  }
+  return sizes;
+}
+function revealUndoRows(sizes) {
+  if (!sizes) return;
+  for (const row of $('list-groups').querySelectorAll('.slot[data-id]:not([hidden])')) {
+    const before = sizes.get(row.parentElement.id + ':' + row.dataset.id) ?? 0;
+    const height = row.offsetHeight;
+    if (height <= before) continue;
+    row.animate({height:[before+'px',height+'px'],opacity:[before/height,1]},
+      {duration:250,easing:easeOut});
+  }
+}
 function renderList() {
   const groups = $('list-groups');
   // Keep per-bottle drafts, including open options, through list rerenders.
@@ -1413,9 +1533,10 @@ function renderList() {
   for (const [id, draft] of drafts) {
     $(id)?.querySelector('.inline-entry')?.replaceWith(draft);
   }
-  if (selecting) return updateSelection();
+  if (selecting) { leavingRows.clear(); return updateSelection(); }
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup('Completed', 'done', done);
+  restoreLeavingRows();
 }
 
 function bindBottleGestures(button, bottle, bar) {
@@ -1459,10 +1580,25 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   const rows = document.createElement('div');
   rows.className = 'section';
   rows.id = key;
-  function setExpanded() {
+  let fold;
+  function setExpanded(animate = false) {
     const expanded = !collapsed.has(key);
     toggle.setAttribute('aria-expanded', expanded);
-    rows.hidden = !expanded;
+    if (!animate || reduceMotion.matches || !rows.animate) {
+      rows.hidden = !expanded;
+      return;
+    }
+    const from = rows.getBoundingClientRect().height;
+    const opacity = rows.hidden ? 0 : Number(getComputedStyle(rows).opacity);
+    fold?.cancel();
+    rows.hidden = false;
+    rows.inert = !expanded;
+    fold = rows.animate({height:[from+'px',(expanded ? rows.scrollHeight : 0)+'px'],opacity:[opacity,expanded?1:0]},
+      {duration:250,easing:easeOut});
+    fold.onfinish = () => {
+      rows.hidden = !expanded;
+      fold = null;
+    };
   }
   if (bottle && !selecting) {
     toggle.setAttribute('aria-controls', key);
@@ -1470,7 +1606,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
       if (!$('bottle-modal').hidden) return;
       if (collapsed.has(key)) collapsed.delete(key);
       else collapsed.add(key);
-      setExpanded();
+      setExpanded(true);
       persist();
     };
     setExpanded();
@@ -1536,9 +1672,9 @@ function makeTaskRow(task, index, count) {
   name.className = 'name';
   appendListLabel(name, task);
   if (status !== 'done') {
-    check.onclick = () => change(task, 'done');
+    check.onclick = () => completeListTask(task,slot);
     name.onclick = () => {
-      if (suppressTaskTap !== task.id && taskEdit.hidden) change(task, 'done');
+      if (suppressTaskTap !== task.id && taskEdit.hidden) completeListTask(task,slot);
     };
   } else {
     check.disabled = true;
@@ -1717,7 +1853,7 @@ function listDrop(g, x, y) {
     if (original.status === 'jar') group = $('jar-' + original.bottleId).parentElement;
   }
   const rows = group.querySelector('.section');
-  const slots = rows.hidden ? [] : [...rows.querySelectorAll('.slot')].filter(slot => slot !== g.slot);
+  const slots = rows.hidden ? [] : [...rows.querySelectorAll('.slot[data-id]:not([hidden])')].filter(slot => slot !== g.slot);
   const before = slots.find(slot => {
     const box = slot.getBoundingClientRect();
     return y < box.top + box.height / 2;
@@ -2005,6 +2141,7 @@ undoButton.onclick = async () => {
       root.inert = false;
     }
   }
+  const rowSizes = rememberRows();
   ({ records, bottles } = history.pop());
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
@@ -2016,6 +2153,7 @@ undoButton.onclick = async () => {
   waves = [];
   bottleFlights = [];
   sync();
+  revealUndoRows(rowSizes);
 };
 function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) {
   save();
@@ -2155,7 +2293,7 @@ function bottleEntry(bottle) {
 // Reminders follow the local calendar, independently of the Repeat cutoff.
 function checkReminders() {
   if (document.hidden || resetInFlight || root.inert || selecting || gesture || held ||
-      !taskEdit.hidden || !$('bottle-modal').hidden || document.querySelector('.entry-sheet[open]')) return;
+      editingData() || document.querySelector('.entry-sheet[open]')) return;
   const today = calendarHistory.key(new Date());
   if (today === checkedReminderDay) return;
   checkedReminderDay = today;

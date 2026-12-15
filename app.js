@@ -126,6 +126,12 @@ let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let bottleSwipe = null;
 let bottlePull = 0;
+let bottleSlide = 0; // Horizontal offset in canvas widths.
+function adjacentBottle() {
+  if (!bottleSlide) return null;
+  const index = bottles.findIndex(item => item.id === selectedBottle);
+  return index < 0 ? null : bottles[index - Math.sign(bottleSlide)];
+}
 const editBottle = $('edit-bottle');
 let editingBottle = null;
 let bottleEditorTrigger = null;
@@ -673,7 +679,7 @@ function closeBottleEditor() {
 const bottlesHeading = $('bottles-heading');
 $('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
 editBottle.onclick = event => {
-  if (held || gesture || bottleSwipe) return;
+  if (held || gesture || bottleSwipe || bottleSlide) return;
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   showBottleEditor(bottle, event.currentTarget, {bubbleTasks: !inside});
 };
@@ -1786,6 +1792,7 @@ function open(value, id = selectedBottle) {
   highlightBottle(null);
   bottleScroll.classList.remove('dragging');
   bottleSwipe = null;
+  bottleSlide = 0;
   if (value || tab !== 'bubble') bottlePull = 0;
   editBottle.classList.toggle('cap-edit', value);
   editBottle.removeAttribute('style');
@@ -2618,8 +2625,8 @@ function drawBottleCap(g, bottle, scale) {
   c.save();
   c.translate(cap.x + cap.width / 2, cap.y + cap.height / 2 - lift * 18);
   c.rotate(lift * -.10);
-  if (inside) {
-    editBottle.style.visibility = zoom > .85 ? 'visible' : 'hidden';
+  if (inside && bottle.id === selectedBottle) {
+    editBottle.style.visibility = zoom > .85 && !bottleSlide ? 'visible' : 'hidden';
     editBottle.style.color = bottle.color;
     editBottle.style.transform = 'translate(' + (w/2 + (cap.x + cap.width/2 - w/2)*scale - 22) + 'px,' +
       (bottlePull + (cap.y + cap.height/2 - lift*18)*scale - 22) + 'px) rotate(' + (-.10*lift) +
@@ -2651,20 +2658,28 @@ function bottle(dt) {
   if (!bottleSwipe) {
     bottlePull *= Math.pow(.80, dt);
     if (bottlePull < .3) bottlePull = 0;
+    bottleSlide *= Math.pow(.68, dt);
+    if (Math.abs(bottleSlide) < .005 || reduceMotion.matches) bottleSlide = 0;
   }
   const selected = bottles.find(item => item.id === selectedBottle);
   if (!selected || zoom === 0) return;
+  drawBottlePage(selected, bottleSlide);
+  const neighbor = adjacentBottle();
+  if (neighbor) drawBottlePage(neighbor, bottleSlide - Math.sign(bottleSlide));
+}
+
+function drawBottlePage(selected, offset) {
   const g = geo();
   const scale = 1 - Math.min(.42, bottlePull / h * 1.3);
   c.save();
-  c.translate(w/2 * (1-scale), bottlePull);
+  c.translate(w * offset + w/2 * (1-scale), bottlePull);
   c.scale(scale,scale);
   bottlePath(g);
   c.fillStyle = selected.color + '20';
   c.fill();
   c.save();
   c.clip();
-  notes.forEach(bubble => {
+  bottleScenes.get(selected.id)?.bubbles.forEach(bubble => {
     if (!(held?.b === bubble && held.drag)) draw(bubble, true, 1, zoom > .8);
   });
   c.restore();
@@ -2845,17 +2860,24 @@ function finishPop(b) {
   }
 }
 
-// Only touches starting outside bubbles can dismiss the bottle.
+// Lock one direction per gesture. Bubble hits never enter this path.
 function moveBottleSwipe(event) {
   const swipe = bottleSwipe;
   const dy = event.clientY - swipe.y;
-  const dx = Math.abs(event.clientX - swipe.x);
-  if (!swipe.axis && Math.hypot(dx,dy) > 7) swipe.axis = dy > dx ? 'down' : 'ignore';
+  const dx = event.clientX - swipe.x;
+  if (!swipe.axis && Math.hypot(dx,dy) > 9) {
+    if (Math.abs(dx) > Math.abs(dy) * 1.2) swipe.axis = 'horizontal';
+    else if (Math.abs(dy) > Math.abs(dx) * 1.2) swipe.axis = dy > 0 ? 'down' : 'ignore';
+  }
+  if (swipe.axis === 'horizontal') {
+    bottleSlide = clamp(dx / w, -1, 1);
+    if (!adjacentBottle()) bottleSlide = 0;
+  }
   if (swipe.axis === 'down') bottlePull = clamp(dy, 0, h * .65);
 }
 
 cv.onpointerdown = event => {
-  if (gesture || held || bottleSwipe || bottlePull > 3 || Math.abs(zoom - Number(inside)) > .08) return;
+  if (gesture || held || bottleSwipe || bottleSlide || bottlePull > 3 || Math.abs(zoom - Number(inside)) > .08) return;
   const point = pos(event);
   const bubble = [...(inside ? notes : balls)].reverse().find(item => {
     const visible = screen(item, inside);
@@ -2901,7 +2923,14 @@ cv.onpointerup = event => {
     moveBottleSwipe(event);
     const swipe = bottleSwipe;
     bottleSwipe = null;
-    if (bottlePull >= clamp(h * .16, 56, 110)) open(false);
+    if (swipe.axis === 'horizontal') {
+      const neighbor = adjacentBottle();
+      if (neighbor && Math.abs(bottleSlide * w) >= clamp(w * .2, 48, 90)) {
+        const offset = bottleSlide - Math.sign(bottleSlide);
+        open(true, neighbor.id);
+        bottleSlide = offset;
+      }
+    } else if (bottlePull >= clamp(h * .16, 56, 110)) open(false);
     else if (!swipe.axis) waves.push({...swipe.point, r:3, age:0});
     return;
   }
@@ -3009,12 +3038,13 @@ function drawBottleFlights(ms) {
 }
 
 function updateBottleScenes(ms, dt) {
+  const neighborId = adjacentBottle()?.id;
   const bounds = bottleScroll.getBoundingClientRect();
   for (const [id, scene] of bottleScenes) {
     const button = deckButtons.get(id);
     const rect = button?.getBoundingClientRect();
     const miniatureVisible = zoom < 1 && rect && rect.right >= bounds.left && rect.left <= bounds.right;
-    const expanded = zoom > 0 && id === selectedBottle;
+    const expanded = zoom > 0 && (id === selectedBottle || id === neighborId);
     if (!miniatureVisible && !expanded) continue;
     scene.time += ms;
     layout(scene.bubbles, scene.time, dt, true, id);

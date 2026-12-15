@@ -829,6 +829,7 @@ function finishBottleEditor() {
 }
 
 const bottlesHeading = $('bottles-heading');
+const bottlesTotal = $('bottles-total');
 $('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
 editTasks.onclick = () => {
   if (inside || !editBubble || held || gesture || zoom > .05) return;
@@ -1581,6 +1582,7 @@ function renderList() {
     .map(draft => [draft.closest('.section').id, draft]));
   groups.replaceChildren();
   renderGroup('', 'active', records.filter(task => task.status === 'active'));
+  bottlesTotal.textContent = bottles.length;
   if (!selecting || bottles.length) groups.append(bottlesHeading);
   if (bottles.length) {
     const card = document.createElement('div');
@@ -1710,6 +1712,12 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   if (bottle) rows.append(bottleEntry(bottle));
   if (status !== 'active') group.append(titleBar);
   group.append(rows);
+  if (status === 'active') {
+    const heading = document.createElement('span');
+    heading.className = 'auto-heading';
+    heading.textContent = 'Repeat';
+    group.append(heading);
+  }
   parent.append(group);
 }
 

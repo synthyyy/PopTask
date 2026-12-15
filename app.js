@@ -126,9 +126,12 @@ let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let bottleSwipe = null;
 let bottlePull = 0;
+let bottleSession = null;
+let undoSlideFrom = null;
 let bottleSlide = 0; // Horizontal offset in canvas widths.
 function adjacentBottle() {
   if (!bottleSlide) return null;
+  if (undoSlideFrom) return undoSlideFrom;
   const index = bottles.findIndex(item => item.id === selectedBottle);
   return index < 0 ? null : bottles[index - Math.sign(bottleSlide)];
 }
@@ -166,8 +169,14 @@ function persist(overrides = {}) {
   }
 }
 
-function save() {
-  history.push(structuredClone({ records, bottles }));
+// Session membership follows the actual snapshot even when history rolls over.
+function taskSnapshot(source = selectedBottle) {
+  const snapshot = structuredClone({ records, bottles });
+  bottleSession?.set(snapshot, source);
+  return snapshot;
+}
+function save(source) {
+  history.push(taskSnapshot(source));
   if (history.length > 100) history.shift();
 }
 
@@ -1094,7 +1103,7 @@ async function checkGeneration() {
     }
 
     const nextHistory = history.slice();
-    if (completed.length || moved) nextHistory.push(structuredClone({records,bottles}));
+    if (completed.length || moved) nextHistory.push(taskSnapshot(records.find(task => task.status === 'jar' && task.auto)?.bottleId));
     const updated = {
       records:next, uid:nextId, history:nextHistory.slice(-100),
       lastDate:today,
@@ -1216,7 +1225,7 @@ function render() {
   const total = done.length + balls.length;
   $('count').textContent = done.length + '/' + total;
   $('bar').style.width = (100 * done.length / Math.max(1, total)) + '%';
-  $('undo').disabled = !history.length;
+  updateUndoButton();
   renderList();
 }
 
@@ -1857,7 +1866,9 @@ function open(value, id = selectedBottle) {
     bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top, width: origin.width, height: origin.height };
     notes = bottleScenes.get(id)?.bubbles ?? [];
   }
+  if (inside !== value) bottleSession = value ? new WeakMap() : null;
   inside = value;
+  updateUndoButton();
   held = null;
   highlightBottle(null);
   bottleScroll.classList.remove('dragging');
@@ -1906,7 +1917,39 @@ document.addEventListener('keydown', event => {
       !document.querySelector('dialog[open], .overlay:not([hidden])')) open(false);
 });
 const undoButton = $('undo');
-undoButton.innerHTML = undoIcon;
+const backIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
+function updateUndoButton() {
+  const back = inside && !bottleSession.has(history.at(-1));
+  const label = back ? 'Back to Bubble' : 'Undo';
+  if (!undoButton.firstElementChild || undoButton.getAttribute('aria-label') !== label) {
+    undoButton.innerHTML = back ? backIcon : undoIcon;
+    undoButton.setAttribute('aria-label', label);
+  }
+  undoButton.disabled = !inside && !history.length;
+}
+
+async function slideForUndo(target) {
+  const from = bottles.findIndex(b => b.id === selectedBottle);
+  const to = bottles.findIndex(b => b.id === target);
+  if (to < 0 || from === to) return;
+  const previous = bottles[from];
+  open(true, target);
+  if (reduceMotion.matches) return;
+  // Slide directly from the visible bottle, even across skipped bottles.
+  undoSlideFrom = previous;
+  bottleSlide = Math.sign(to - from);
+  const start = performance.now();
+  await new Promise(resolve => {
+    function step(now) {
+      const t = clamp((now - start) / 320, 0, 1);
+      bottleSlide = Math.sign(to - from) * (1 - t*t*(3 - 2*t));
+      if (t < 1) requestAnimationFrame(step);
+      else requestAnimationFrame(resolve);
+    }
+    requestAnimationFrame(step);
+  });
+  undoSlideFrom = null;
+}
 // Some mobile browsers suppress the synthesized click after a swipe.
 function bindTouchTap(button) {
   let touch;
@@ -1933,7 +1976,23 @@ function bindTouchTap(button) {
 bindTouchTap(undoButton);
 bindTouchTap($('select-tasks'));
 undoButton.onclick = async () => {
-  if (selecting || gesture || !history.length || resetInFlight || root.inert) return;
+  if (selecting || gesture || resetInFlight || root.inert) return;
+  if (inside) {
+    if (held || bottleSwipe || !$('bottle-modal').hidden) return;
+    const snapshot = history.at(-1);
+    if (!bottleSession.has(snapshot)) return open(false);
+    const target = bottleSession.get(snapshot);
+    if (target !== selectedBottle) {
+      root.inert = true;
+      try {
+        await slideForUndo(target);
+      } finally {
+        root.inert = false;
+      }
+      if (!inside || history.at(-1) !== snapshot) return;
+    }
+  }
+  if (!history.length) return;
   const archived = history.at(-1).archiveUndo;
   if (archived) {
     root.inert = true;
@@ -2115,7 +2174,7 @@ function checkReminders() {
     return;
   }
   // Undo restores the original bottle without triggering the same reminder again.
-  save();
+  save(moves.values().next().value);
   for (const task of records) {
     if (moves.has(task.id)) assignLocation(task,'active');
   }
@@ -2751,7 +2810,7 @@ function drawBottleCap(g, bottle, scale) {
 }
 
 function bottle(dt) {
-  if (!bottleSwipe) {
+  if (!bottleSwipe && !undoSlideFrom) {
     bottlePull *= Math.pow(.80, dt);
     if (bottlePull < .3) bottlePull = 0;
     bottleSlide *= Math.pow(.68, dt);

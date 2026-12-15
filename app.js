@@ -757,7 +757,6 @@ function bindTaskOptions(form) {
   remindDays.onchange = refreshDueField;
   field('task-due').ontoggle = event => {
     if (!event.currentTarget.open || !form.offsetHeight) return;
-    form.closest('.inline-draft')?.scrollIntoView({block:'nearest'});
     const room = event.currentTarget.getBoundingClientRect().top - form.getBoundingClientRect().top;
     form.scrollTop += Math.max(0, Math.min(room, form.scrollHeight - form.clientHeight - form.scrollTop));
   };
@@ -975,7 +974,7 @@ async function checkGeneration() {
   calendar.clock();
   const today = dateKey(generationMinute);
   if (resetInFlight || root.inert || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
-      held || !$('bottle-modal').hidden || !taskEdit.hidden) return false;
+      held || !$('bottle-modal').hidden || !taskEdit.hidden || document.querySelector('.entry-sheet[open]')) return false;
 
   const cycle = currentCycle();
   const items = calendarHistory.entries(records);
@@ -1874,65 +1873,83 @@ function setupTaskEntry(form, input, holder, destination) {
   toggle.setAttribute('aria-expanded', 'false');
   toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>';
   form.append(toggle);
-  let panel, options;
-  function expand(open) {
-    panel.hidden = !open;
-    toggle.setAttribute('aria-expanded',String(open));
+  toggle.setAttribute('aria-haspopup','dialog');
+  let sheet, panel, options, sheetName;
+  function dismiss() {
+    if (!sheet?.open) return;
+    input.value = sheetName.value;
+    toggle.setAttribute('aria-expanded','false');
     toggle.classList.toggle('has-options',Object.values(options.values()).some(Boolean));
-    if (open) {
-      updateEditorViewport();
-      if (holder !== footer) holder.scrollIntoView({block:'nearest'});
-    }
+    sheet.close();
+    sheet.remove();
+    toggle.focus({preventScroll:true});
+  }
+  function show() {
+    sheetName.value = input.value;
+    updateEditorViewport();
+    document.body.append(sheet);
+    toggle.setAttribute('aria-expanded','true');
+    sheet.showModal();
+    panel.scrollTop = 0;
   }
   function submit(event) {
     event.preventDefault();
-    const name = input.value.trim();
+    const source = sheet?.open ? sheetName : input;
+    const name = source.value.trim();
     if (!name) {
-      input.focus();
+      source.focus();
       return;
     }
     if (panel && !panel.checkValidity()) {
-      expand(true);
+      if (!sheet.open) show();
       panel.reportValidity();
       return;
     }
     const {memo,color,auto,dueDate,remindDays} = options?.values() ?? {};
     const schedule = dueDate ? {dueDate,remindDays,reminded:false} : {};
+    dismiss();
     input.value = '';
-    if (panel) {
-      panel.remove();
-      panel = options = null;
-      toggle.setAttribute('aria-expanded','false');
-      toggle.removeAttribute('aria-controls');
-      toggle.classList.remove('has-options');
-    }
+    sheet = panel = options = sheetName = null;
+    toggle.classList.remove('has-options');
     addTask(name,destination(),color,memo,auto,schedule);
     if (dueDate) checkReminders();
   }
   form.onsubmit = submit;
   toggle.onclick = () => {
-    if (!panel) {
+    if (!sheet) {
+      sheet = document.createElement('dialog');
+      sheet.className = 'entry-sheet';
+      sheet.setAttribute('aria-label','Task details');
+      sheet.oncancel = event => { event.preventDefault(); dismiss(); };
+      sheet.onclick = event => { if (event.target === sheet) dismiss(); };
       panel = document.createElement('form');
       panel.className = 'entry-options bottle-form';
+      panel.tabIndex = -1;
+      panel.autofocus = true;
       panel.id = holder === footer ? 'new-task-options' : 'new-task-options-' + destination();
-      panel.setAttribute('aria-label','Task details');
-      panel.hidden = true;
+      sheet.append(panel);
+      panel.innerHTML = '<div class="entry-heading"><input placeholder="Task name" aria-label="Task name" autocomplete="off" enterkeyhint="done">' +
+        '<button class="close-editor" type="button" aria-label="Close">&times;</button></div>';
+      sheetName = panel.querySelector('input');
+      panel.querySelector('.close-editor').onclick = dismiss;
       const fields = optionTemplate.cloneNode(true);
       for (const el of fields.querySelectorAll('[id]')) el.id = panel.id + '-' + el.id;
       for (const label of fields.querySelectorAll('label[for]')) label.htmlFor = panel.id + '-' + label.htmlFor;
+      fields.querySelector('[data-field="task-memo-field"] label').remove();
       panel.append(...fields.children);
-      holder.prepend(panel);
-      toggle.setAttribute('aria-controls',panel.id);
+      panel.insertAdjacentHTML('beforeend','<button type="submit" class="entry-add">&#65291; Add task</button>');
       options = bindTaskOptions(panel);
-      panel.onsubmit = submit;
-      panel.onkeydown = event => {
-        if (event.key === 'Escape') {
-          expand(false);
-          toggle.focus({preventScroll:true});
-        }
+      const memo = options.taskMemo;
+      memo.placeholder = 'Memo';
+      memo.setAttribute('aria-label','Memo');
+      memo.rows = 1;
+      memo.oninput = () => {
+        memo.style.height = 'auto';
+        memo.style.height = memo.scrollHeight + 'px';
       };
+      panel.onsubmit = submit;
     }
-    expand(panel.hidden);
+    show();
   };
 }
 
@@ -1961,7 +1978,7 @@ function bottleEntry(bottle) {
 // Reminders follow the local calendar, independently of the Repeat cutoff.
 function checkReminders() {
   if (document.hidden || resetInFlight || root.inert || selecting || gesture || held ||
-      !taskEdit.hidden || !$('bottle-modal').hidden || document.activeElement?.matches('.inline-entry input, .inline-draft .entry-options *')) return;
+      !taskEdit.hidden || !$('bottle-modal').hidden || document.querySelector('.entry-sheet[open], .inline-entry input:focus')) return;
   const today = calendarHistory.key(new Date());
   if (today === checkedReminderDay) return;
   checkedReminderDay = today;
@@ -2959,7 +2976,7 @@ if ('serviceWorker' in navigator) {
     // Wait for drafts, dialogs and storage transactions before replacing this page.
     const busy = root.inert || resetInFlight || selecting || gesture || held || taskDrag ||
       document.querySelector('dialog[open], .overlay:not([hidden]), input:focus, textarea:focus, :active:not(html,body,#app)') ||
-      $('input').value || document.querySelector('.entry-options:not([hidden]), .entry-toggle.has-options') ||
+      $('input').value || document.querySelector('.entry-toggle.has-options') ||
       [...document.querySelectorAll('.inline-entry input')].some(input => input.value);
     if (busy) {
       reloadTimer = setTimeout(applyUpdate, 1000);

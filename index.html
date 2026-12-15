@@ -274,14 +274,24 @@ main:has(>#calendar:not([hidden])){height:100vh;height:100dvh;grid-template-rows
 .entry-toggle svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;fill:none}
 .entry-toggle[aria-expanded=true],.entry-toggle.has-options{color:#34465f}
 .inline-entry button[type=submit]{order:1}
-.entry-options{background:white;width:100%;margin:0;padding:16px;max-height:min(58dvh,calc(var(--view-height,100dvh) - 130px - env(safe-area-inset-bottom,0px)));border:1px solid #e1e6ec;border-radius:16px}
-.entry-options [data-field="task-memo-field"]{margin-top:0}
-.entry-options [data-field="task-due"]{margin-bottom:0}
-.footer>.entry-options{position:absolute;bottom:100%;left:0;box-shadow:0 5px 24px #34465f1c}
-.inline-draft .entry-options{border-radius:0;border-width:1px 0 0}
-.inline-draft{scroll-margin-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
-.footer:has(>.entry-options:not([hidden])){bottom:max(0px,calc(100dvh - var(--view-height,100dvh) - var(--view-top,0px)))}
-.selecting .entry-options{display:none}
+html:has(.entry-sheet[open]){overflow:hidden}
+.entry-sheet{position:fixed;inset:var(--view-top,0px) auto auto var(--view-left,0px);margin:0;border:0;padding:0;width:var(--view-width,100%);height:var(--view-height,100dvh);max-width:none;max-height:none;background:transparent;overflow:hidden;overscroll-behavior:contain}
+.entry-sheet[open]{display:flex;align-items:flex-end;justify-content:center}
+.entry-sheet::backdrop{background:#24375240}
+.entry-options{outline:none;width:min(100%,480px);max-height:calc(100% - 10px);background:white;border-radius:22px 22px 0 0;padding:12px 20px calc(14px + env(safe-area-inset-bottom,0px));margin:0}
+.entry-heading{display:flex;align-items:center;margin-right:-10px}
+.entry-heading .close-editor{flex:none}
+.entry-options .entry-heading input:not([type="radio"]){min-width:0;font-size:18px;font-weight:600;border:0;padding:8px 0}
+.entry-options [data-field="task-memo-field"]{margin:0}
+.entry-options [data-field="task-edit-memo"]{min-height:36px;max-height:104px;resize:none;border:0;padding:6px 0;font-weight:400}
+.entry-options :is(input,textarea)::placeholder{color:#8796a8}
+.entry-options fieldset{margin:8px 0 2px}
+.entry-options legend,.entry-options label[for],.entry-options [data-field="task-repeat-field"],.entry-options [data-field="task-due"]{margin:0}
+.entry-add{width:100%;min-height:46px;margin-top:10px;color:white;background:#34465f;border-radius:12px;font-weight:600}
+@media(prefers-reduced-motion:no-preference){
+  .entry-sheet[open] .entry-options{animation:entry-rise .22s ease-out}
+  @keyframes entry-rise{from{transform:translateY(100%)}to{transform:translateY(0)}}
+}
 </style><main id="root"><div class="view-bar"><nav class="tabs" aria-label="Views">
   <button id="bubble" class="selected" aria-label="Bubble" aria-pressed="true" aria-controls="stage">
     <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="18" cy="29" r="14"/><circle cx="38" cy="12" r="8"/></svg>

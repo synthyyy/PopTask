@@ -1117,8 +1117,12 @@ function showGenerationTime() {
   const hour = String(Math.floor(generationMinute / 60)).padStart(2, '0');
   const minute = String(generationMinute % 60).padStart(2, '0');
   generationTime.value = hour + ':' + minute;
+  $('reset-clock-value').textContent = generationTime.value;
 }
 
+generationTime.addEventListener('input', () => {
+  if (generationTime.value) $('reset-clock-value').textContent = generationTime.value;
+});
 generationTime.addEventListener('change', () => {
   if (!generationTime.value || !generationTime.validity.valid) {
     showGenerationTime();
@@ -1129,6 +1133,7 @@ generationTime.addEventListener('change', () => {
   if (nextMinute === generationMinute) return;
 
   generationMinute = nextMinute;
+  showGenerationTime();
   // Rebase the cutoff for the new schedule, even when its next occurrence is today.
   lastDate = dateKey(generationMinute);
   scheduleRevision++;
@@ -1310,6 +1315,29 @@ function render() {
 
 let selectionScrollY = 0;
 let selecting = false;
+let listEditing = false;
+const listEditButton = $('list-edit');
+const listPen = bulkIcon('M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z');
+function rowPencil() {
+  const icon = document.createElement('span');
+  icon.className = 'row-pencil';
+  icon.innerHTML = listPen;
+  return icon;
+}
+function setListEditing(enabled) {
+  listEditing = enabled;
+  root.classList.toggle('list-editing', enabled);
+  listEditButton.setAttribute('aria-pressed', String(enabled));
+  listEditButton.setAttribute('aria-label', enabled ? 'Done editing' : 'Edit items');
+  listEditButton.innerHTML = enabled ? bulkIcon('m4 12 5 5L20 6') : listPen;
+  $('edit-hint').hidden = !enabled;
+}
+setListEditing(false);
+listEditButton.onclick = () => {
+  if (selecting || gesture) return;
+  setListEditing(!listEditing);
+  renderList();
+};
 const selectedIds = new Set();
 const bulkActions = $('bulk-actions');
 const bulkModal = $('bulk-modal');
@@ -1333,6 +1361,7 @@ function updateSelection() {
 }
 
 function setSelectionMode(enabled) {
+  if (enabled && listEditing) setListEditing(false);
   selecting = enabled;
   selectedIds.clear();
   root.classList.toggle('selecting', enabled);
@@ -1596,7 +1625,8 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     toggle.append(bottleListIcon(bottle.color), label, count);
     if (!selecting) {
       toggle.setAttribute('aria-label', title + ', ' + tasks.length + ' tasks');
-      toggle.append(chevron);
+      if (listEditing) toggle.setAttribute('aria-label', 'Edit bottle: ' + title);
+      toggle.append(listEditing ? rowPencil() : chevron);
     }
   } else {
     toggle.textContent = title;
@@ -1607,7 +1637,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   let fold;
   function setExpanded(animate = false) {
     const expanded = !collapsed.has(key);
-    toggle.setAttribute('aria-expanded', expanded);
+    if (!listEditing) toggle.setAttribute('aria-expanded', expanded);
     if (!animate || reduceMotion.matches || !rows.animate) {
       rows.hidden = !expanded;
       return;
@@ -1628,6 +1658,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     toggle.setAttribute('aria-controls', key);
     toggle.onclick = () => {
       if (!$('bottle-modal').hidden) return;
+      if (listEditing) return showBottleEditor(bottle, toggle);
       if (collapsed.has(key)) collapsed.delete(key);
       else collapsed.add(key);
       setExpanded(true);
@@ -1651,7 +1682,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     };
     bar.append(toggle, handle);
     titleBar.append(bar);
-    bindBottleGestures(toggle, bottle, bar);
+    if (!listEditing) bindBottleGestures(toggle, bottle, bar);
   } else titleBar.append(toggle);
   if (status === 'done') {
     const trash = document.createElement('button');
@@ -1677,42 +1708,7 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   parent.append(group);
 }
 
-function makeTaskRow(task, index, count) {
-  const { status } = task;
-  const slot = document.createElement('div');
-  slot.className = 'slot';
-  slot.dataset.id = task.id;
-  if (selecting) return selectionRow(task, slot);
-  const background = document.createElement('div');
-  background.className = 'trash';
-  background.innerHTML = trashIcon;
-  const row = document.createElement('div');
-  row.className = status === 'done' ? 'task completed' : 'task pending';
-  const check = document.createElement('button');
-  check.className = 'check';
-  check.style.borderColor = css(taskColor(task, index, count));
-  check.setAttribute('aria-label', 'Complete');
-  const name = document.createElement('button');
-  name.className = 'name';
-  appendListLabel(name, task);
-  if (status !== 'done') {
-    check.onclick = () => completeListTask(task,slot);
-    name.onclick = () => {
-      if (suppressTaskTap !== task.id && taskEdit.hidden) completeListTask(task,slot);
-    };
-  } else {
-    check.disabled = true;
-    if (status === 'done') {
-      check.textContent = '✓';
-      const restore = () => {
-        if (suppressTaskTap !== task.id && taskEdit.hidden) restoreCompleted(task,slot);
-      };
-      name.onclick = event => { event.stopPropagation(); restore(); };
-      row.onclick = event => {
-        if (!event.target.closest('.sw, .handle')) restore();
-      };
-    }
-  }
+function repeatSwitch(task) {
   const toggle = document.createElement('button');
   toggle.className = 'sw';
   toggle.innerHTML = '<i></i>';
@@ -1735,13 +1731,61 @@ function makeTaskRow(task, index, count) {
     task.auto = !task.auto;
     sync();
   };
+  return toggle;
+}
+
+function makeTaskRow(task, index, count) {
+  const { status } = task;
+  const slot = document.createElement('div');
+  slot.className = 'slot';
+  slot.dataset.id = task.id;
+  if (selecting) return selectionRow(task, slot);
+  const background = document.createElement('div');
+  background.className = 'trash';
+  background.innerHTML = trashIcon;
+  const row = document.createElement('div');
+  row.className = status === 'done' ? 'task completed' : 'task pending';
+  const check = document.createElement('button');
+  check.className = 'check';
+  check.style.borderColor = css(taskColor(task, index, count));
+  check.setAttribute('aria-label', 'Complete');
+  const name = document.createElement('button');
+  name.className = 'name';
+  appendListLabel(name, task);
+  if (listEditing) {
+    check.disabled = true;
+    check.setAttribute('aria-hidden','true');
+    if (status === 'done') check.textContent = '\u2713';
+    name.setAttribute('aria-label','Edit task: ' + task.name);
+    row.onclick = event => {
+      if (!gesture && taskEdit.hidden && !event.target.closest('.handle')) showTaskEditor(task, name);
+    };
+  } else if (status !== 'done') {
+    check.onclick = () => completeListTask(task,slot);
+    name.onclick = () => {
+      if (suppressTaskTap !== task.id && taskEdit.hidden) completeListTask(task,slot);
+    };
+  } else {
+    check.disabled = true;
+    if (status === 'done') {
+      check.textContent = '✓';
+      const restore = () => {
+        if (suppressTaskTap !== task.id && taskEdit.hidden) restoreCompleted(task,slot);
+      };
+      name.onclick = event => { event.stopPropagation(); restore(); };
+      row.onclick = event => {
+        if (!event.target.closest('.sw, .handle')) restore();
+      };
+    }
+  }
+  const toggle = listEditing ? rowPencil() : repeatSwitch(task);
   const handle = document.createElement('button');
   handle.className = 'handle';
   handle.innerHTML = gripIcon;
   handle.setAttribute('aria-label', 'Reorder');
   handle.onpointerdown = event => begin(event, row, slot, task, true);
   row.onpointerdown = event => {
-    if (!event.target.closest('.check, .sw, .handle')) begin(event, row, slot, task, false);
+    if (!listEditing && !event.target.closest('.check, .sw, .handle')) begin(event, row, slot, task, false);
   };
   row.append(check, name, toggle, handle);
   slot.append(background, row);
@@ -1952,6 +1996,7 @@ root.addEventListener('pointermove', event => {
   const dx = event.clientX - g.x;
   const dy = event.clientY - g.y;
   if (g.reorder) {
+    if (Math.hypot(dx,dy) >= 5) g.moved = true;
     g.pointerX = event.clientX;
     g.pointerY = event.clientY;
     updateListDrag();
@@ -1981,6 +2026,10 @@ function finish(event, cancel) {
       previewBottleSort(g);
     }
     finishBottleSort(g, cancel);
+    if (listEditing && !g.deck && !cancel && !g.moved) {
+      const button = g.nodes[g.from].querySelector('.section-toggle');
+      showBottleEditor(bottles[g.from], button);
+    }
     return;
   }
   clearTimeout(g.longPress);
@@ -1995,6 +2044,9 @@ function finish(event, cancel) {
     g.slot.classList.remove('drag-source');
     root.classList.remove('task-dragging');
     if (drop) moveListTask(g.task, drop);
+    else if (listEditing && !cancel && Math.hypot(dx,dy) < 5 && !g.moved) {
+      showTaskEditor(g.task, g.row.querySelector('.name'));
+    }
   } else if (!cancel && g.horizontal && dx < 0 && -dx > Math.abs(dy) &&
       -dx >= (g.bottle ? BOTTLE_DELETE_SWIPE_PX : g.row.getBoundingClientRect().width / 2)) {
     if (g.bottle) {
@@ -2051,6 +2103,7 @@ function open(value, id = selectedBottle) {
 function switchTab(value) {
   if (gesture) return;
   if (selecting && value !== 'list') toggleSelection(false);
+  if (listEditing && value !== 'list') { setListEditing(false); renderList(); }
   if (value !== tab) stopCelebration();
   tab = value;
   open(false);

@@ -13,9 +13,14 @@
 @keyframes celebration-message{0%,100%{opacity:0}12%,81%{opacity:1}}
 @keyframes celebration-rise{0%{opacity:0;transform:translate(0,0) scale(.65)}20%,55%{opacity:1}100%{opacity:0;transform:translate(var(--drift),-85dvh) scale(1.1)}}
 @media(prefers-reduced-motion:reduce){.celebration-bubble{display:none}.celebration-message{animation:none}}
-.list-settings{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;align-items:center;gap:clamp(3px,calc(10vw - 28px),8px);white-space:nowrap;color:#68798d;font-size:12px}
-.list-settings input{justify-self:start;min-height:36px;min-width:min(88px,100%);max-width:100%;padding:4px 8px;border:1px solid #dce2ec;border-radius:8px;background:white;color:#34465f;font:16px system-ui;text-align:center}
-.auto-heading{width:44px;text-align:center;margin-left:auto;color:#8796a8}
+.list-settings{display:flex;align-items:center;min-width:0;gap:6px}
+.reset-clock{position:relative;display:flex;align-items:center;gap:6px;height:44px;white-space:nowrap;color:#34465f;font-size:16px;font-variant-numeric:tabular-nums}
+.reset-clock input{position:absolute;inset:0;margin:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
+.reset-clock input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
+.keyboard-nav .reset-clock:focus-within{outline:2px solid #617994;border-radius:8px}
+#edit-hint{flex:1;text-align:center;color:#75859a;font-size:12px;line-height:1.25}
+.auto-heading{font-size:10px;line-height:12px;font-weight:500;color:#75859a}
+
 #donehead::after{order:1}
 #reset-completed{background:transparent;order:2;width:44px;height:44px;padding:0;display:grid;place-items:center}#clear-completed{order:3;display:grid;place-items:center;width:44px;height:44px;padding:0;color:#9c454f;background:transparent}
 .celebration-message{top:50%;transform:translateY(-50%)}
@@ -184,14 +189,26 @@ input{font-family:inherit;font-weight:500}
 .task-entry button[type=submit]::before,.task-entry button[type=submit]::after{content:"";grid-area:1/1;width:24px;height:3px;background:currentColor;border-radius:2px}
 .task-entry button[type=submit]::after{transform:rotate(90deg)}
 
-.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px;gap:5px;padding:4px 4px 4px 0}
+.select-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 44px 44px;gap:5px;padding:4px 4px 4px 0}
 .select-bar button{background:transparent;padding:0;height:44px;font-size:14px;font-weight:600}
-#select-tasks,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
-.select-bar svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#exit-selection svg{box-sizing:content-box;padding:5px;border-radius:10px;background:#34465f;color:white}
+#select-tasks,#list-edit,#exit-selection{width:44px;display:grid;place-items:center;justify-self:end}
+#select-tasks{position:relative}
+#select-tasks .auto-heading{position:absolute;bottom:-1px}
+#root:not(.list-editing) :is(#select-tasks,#list-edit) svg{transform:translateY(-5px)}
+#list-edit,.reset-clock,#select-tasks{color:#34465f}
+.select-bar .clock-chevron{width:16px;height:16px}
+.select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#list-edit[aria-pressed=true] svg,#exit-selection svg{box-sizing:content-box;padding:5px;border-radius:10px;background:#34465f;color:white}
 #select-all{justify-self:start;white-space:nowrap}
 #selected-count{text-align:center;font-size:14px}
-@media(max-width:320px){.list-settings input{padding-inline:2px}}
+.row-pencil{display:grid;place-items:center;color:#34465f;flex:none}
+.task .row-pencil{width:44px;height:44px;margin-inline:-5px}
+.section-toggle .row-pencil{display:flex;justify-content:center;width:8px;margin-right:2px}
+.list-editing .auto-heading,.selecting #list-edit{display:none}
+.list-editing .task .check{pointer-events:none}
+.list-editing .task.pending .check{opacity:1}
+.list-editing .task{cursor:pointer}
+@media(max-width:360px){#edit-hint{font-size:11px}}
 .selecting .list-settings,.selecting #list-add-bottle,.selecting .inline-entry,.selecting .controls{display:none}
 .selecting .select-bar{grid-template-columns:minmax(max-content,1fr) auto minmax(44px,1fr);position:sticky;top:var(--tabs-bottom);background:#f7f8fb;z-index:4}
 .select-task{width:100%;text-align:left;font-size:16px;border-radius:0;overflow-wrap:anywhere}
@@ -333,10 +350,20 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
   <span id="bottle-count" aria-hidden="true"></span>
 </button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
-  <div class="list-settings"><label for="generation-time">Reset Time</label><input id="generation-time" type="time" step="60" required><span class="auto-heading">Repeat</span></div>
+  <div class="list-settings">
+    <label class="reset-clock">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4m14-1v1a4 4 0 0 1-4 4H3"/></svg>
+      <span id="reset-clock-value" aria-hidden="true"></span>
+      <svg class="clock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      <input id="generation-time" aria-label="Reset Time" type="time" step="60" required>
+    </label>
+    <span id="edit-hint" hidden>Tap an item to edit</span>
+  </div>
   <button id="select-tasks" aria-label="Select tasks">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 5 2 2 4-4M11 5h11M2 12l2 2 4-4m3 2h11M2 19l2 2 4-4m3 2h11"/></svg>
+    <span class="auto-heading" aria-hidden="true">Repeat</span>
   </button>
+  <button id="list-edit" type="button" aria-label="Edit items" aria-pressed="false"></button>
   <button id="select-all" hidden>Select All</button>
   <span id="selected-count" aria-live="polite" hidden></span>
   <button id="exit-selection" aria-label="Done" hidden>

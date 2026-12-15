@@ -349,11 +349,11 @@ deckToggle.onclick = () => {
   try { localStorage.setItem(deckKey, bottleScroll.inert ? '1' : '0'); } catch {}
 };
 const bottleCount = $('bottle-count');
+bottleCount.innerHTML = deckBottleSvg() + '<span class="bottle-badge"></span>';
 
 
 function renderDeck() {
-  bottleCount.lastElementChild.textContent = '\u00d7' + bottles.length;
-  bottleCount.classList.toggle('stacked', bottles.length >= 100);
+  bottleCount.lastElementChild.textContent = bottles.length;
   deckToggle.setAttribute('aria-label', bottles.length + (bottles.length === 1 ? ' bottle' : ' bottles'));
   const ids = new Set(bottles.map(bottle => bottle.id));
   const firstPaint = !deckButtons.size;

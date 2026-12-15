@@ -115,8 +115,9 @@ function loadState() {
   };
 }
 
-let { preferences = {effects:true, slow:false}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { preferences = {effects:true, slow:false}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 lastDate ??= dateKey(generationMinute);
+reportDay ??= lastDate;
 const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
 const bottleTrack = $('bottle-track');
@@ -159,7 +160,7 @@ let inside=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pop
 function persist(overrides = {}) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      records, bottles, uid, nextBottleId, generationMinute, lastDate, generationScheduleVersion: 1,
+      records, bottles, uid, nextBottleId, generationMinute, lastDate, reportDay, generationScheduleVersion: 1,
       preferences, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
       scheduleRevision, ...overrides,
     }));
@@ -1141,7 +1142,7 @@ generationTime.addEventListener('change', () => {
 
   generationMinute = nextMinute;
   showGenerationTime();
-  // Rebase the cutoff for the new schedule, even when its next occurrence is today.
+  // Reschedule the next reset without moving the open Calendar report.
   lastDate = dateKey(generationMinute);
   scheduleRevision++;
   persist();
@@ -1150,7 +1151,7 @@ generationTime.addEventListener('change', () => {
 showGenerationTime();
 
 function currentCycle() {
-  return calendarHistory.cycle(lastDate, generationMinute, scheduleRevision);
+  return calendarHistory.cycle(lastDate, generationMinute, scheduleRevision, reportDay);
 }
 
 const calendar = createCalendar(() => ({
@@ -1197,10 +1198,10 @@ async function checkGeneration() {
     if (completed.length || moved) nextHistory.push(taskSnapshot(records.find(task => task.status === 'jar' && task.auto)?.bottleId));
     const updated = {
       records:next, uid:nextId, history:nextHistory.slice(-100),
-      lastDate:today,
+      lastDate:today, reportDay:today,
     };
     if (!persist(updated)) throw new Error('Reset state could not be saved');
-    ({records, uid, history, lastDate} = updated);
+    ({records, uid, history, lastDate, reportDay} = updated);
     retryAfter = 0;
     sync(false);
     return true;

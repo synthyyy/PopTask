@@ -17,13 +17,13 @@ const calendarHistory = (() => {
     return key(d);
   }
 
-  function cycle(lastDate, minute, revision) {
+  function cycle(lastDate, minute, revision, reportDay = lastDate) {
     const scheduled = shift(lastDate, 1);
     return {
       id: scheduled + '/' + minute + '/' + revision,
       scheduled, minute,
       // Both live and archived totals belong to the local day the interval began.
-      day: lastDate,
+      day: reportDay,
     };
   }
 

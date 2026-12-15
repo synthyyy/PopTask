@@ -53,10 +53,8 @@ const BOTTLE_COLORS = [
   ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const BOTTLE_HEIGHT = 108;
 const COMPLETE_HOLD_MS = 35;
 const BOTTLE_DELETE_SWIPE_PX = 120;
-const ACTIVE_BUBBLE_SCALE = 1.14;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
 const LIST_LONG_PRESS_MS = 480;
@@ -2832,12 +2830,40 @@ function draw(b, note=false, alpha=1, text=true) {
   c.restore();
 }
 
-function activeBubbleBase(count, weightSquares) {
-  const height = h - BOTTLE_HEIGHT;
-  const scale = height < w * .6 ? 1.11 : count <= 2 ? 1.18 : ACTIVE_BUBBLE_SCALE;
-  const radius = Math.min(w * .33, height * .29,
-    Math.sqrt(Math.max(1, w * height - 6500) * .46 / (Math.PI * weightSquares)));
-  return scale * radius;
+// Follow the deck transition without resetting the bubbles or their drift clocks.
+let deckProgress;
+function activeSpace(dt) {
+  const goal = bottleScroll.inert ? 0 : 1;
+  if (deckProgress == null || reduceMotion.matches) deckProgress = goal;
+  const before = deckProgress*deckProgress*(3-2*deckProgress);
+  deckProgress += clamp(goal-deckProgress, -dt*16.7/320, dt*16.7/320);
+  const open = deckProgress*deckProgress*(3-2*deckProgress);
+  const reserved = Math.max(0,bottleScroll.offsetHeight-5);
+  const height = Math.max(1,h - open*reserved);
+  const stretch = height/Math.max(1,h - before*reserved);
+  const cornerX = w - deckToggle.offsetWidth - 4;
+  const cornerY = h - deckToggle.parentElement.offsetHeight + deckToggle.offsetTop - 4;
+  const area = w*height - (w-cornerX)*Math.max(0,height-cornerY) - Math.PI*(EDIT_RADIUS+5)**2;
+  return {height,stretch,cornerX,cornerY,area:Math.max(1,area)};
+}
+
+function bubbleBase(width,height,area,count,sum,limit=.44) {
+  // Keep room for changing outlines and movement even in a single-bubble scene.
+  const fill = count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
+  return Math.min(Math.min(width,height)*limit, Math.sqrt(area*fill/(Math.PI*sum)));
+}
+
+function avoidDeckToggle(b,space) {
+  const dx=Math.max(0,space.cornerX-b.x), dy=Math.max(0,space.cornerY-b.y);
+  const d=Math.hypot(dx,dy);
+  if (d>b.r*1.12) return;
+  const ux=d ? dx/d : 0, uy=d ? dy/d : 1;
+  const reach=extent(b,ux,uy);
+  if (reach>d) {
+    b.x-=ux*(reach-d);
+    b.y-=uy*(reach-d);
+    if (!d) b.y=space.cornerY-reach;
+  }
 }
 
 
@@ -2937,16 +2963,19 @@ function layout(arr,t,dt,note,bottleId) {
   const driftStep = dt * driftSpeed(arr.length) * (preferences.slow ? .5 : 1);
   const weights = arr.map((_,i)=>1-(note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE)*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
+  const space = note ? null : activeSpace(dt);
   const base = note
-    ? Math.min(35/rx, 26/ry, Math.sqrt(84*58*(arr.length === 1 ? .60 : .54)/(rx*ry*Math.PI*sum)))
-    : activeBubbleBase(arr.length,sum);
+    ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
+    : bubbleBase(w,space.height,space.area,arr.length,sum,
+        .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
   const margin = note ? 0 : 1.4;
   // Include the control in collisions, never in task sizing, priority or speed.
   const count = arr.length;
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   arr.forEach((b,i)=>{
     const target = b.edit ? EDIT_RADIUS : base*weights[i];
-    b.r += (target-b.r)*(1-Math.exp(-(b.fresh ? .09 : .016)*dt));
+    const rate = b.fresh ? .09 : note ? .016 : .055;
+    b.r += (target-b.r)*(1-Math.exp(-rate*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;
     b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
     // Cache by settled size, independent of drift, contact and zoom.
@@ -2983,6 +3012,7 @@ function layout(arr,t,dt,note,bottleId) {
       }
       return;
     }
+    if (!note && !b.edit) b.y *= space.stretch;
     if (b.glide) {
       b.x += b.glide.x * rx * dt;
       b.y += b.glide.y * ry * dt;
@@ -2998,14 +3028,14 @@ function layout(arr,t,dt,note,bottleId) {
       b.x = w - EDIT_RADIUS - 14 + Math.sin(phase) * 7;
       b.y = EDIT_RADIUS + 14 + Math.sin(phase * 1.31) * 6;
     } else if (note) driftInBottle(b,b.driftTime,driftStep,rx,ry,bottleId);
-    else driftBubble(b,b.driftTime,driftStep,i,count);
+    else driftBubble(b,b.driftTime,driftStep,i,count,space.height);
   });
   softenContacts(arr,rx,ry,dt,note);
   if (note) arr.forEach(bottleOutline);
   const bounds = arr.map(b=>{
     const left=extent(b,-1,0)*rx, right=extent(b,1,0)*rx;
     const top=extent(b,0,-1)*ry, bottom=extent(b,0,1)*ry;
-    return note ? [7+left,93-right,35+top,94-bottom] : [2+left,w-right-2,2+top,h-BOTTLE_HEIGHT-bottom-2];
+    return note ? [7+left,93-right,31+top,94-bottom] : [2+left,w-right-2,2+top,space.height-bottom-2];
   });
   for(let pass=0;pass<40;pass++){
     let error=0;
@@ -3042,9 +3072,11 @@ function layout(arr,t,dt,note,bottleId) {
         if (b.y<u) b.velocity.y=Math.abs(b.velocity.y);
         if (b.y>d) b.velocity.y=-Math.abs(b.velocity.y);
       }
-      const x=clamp(b.x,l,r), y=clamp(b.y,u,d);
+      const x=b.x, y=b.y;
+      b.x=clamp(x,l,r); b.y=clamp(y,u,d);
+      if (!note && space.height>space.cornerY) avoidDeckToggle(b,space);
+      b.x=clamp(b.x,l,r); b.y=clamp(b.y,u,d);
       error=Math.max(error,Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
-      b.x=x; b.y=y;
     });
     if(error<(note ? .015 : margin*.035)) return;
   }
@@ -3104,11 +3136,10 @@ function bouncePair(a,b,ux,uy) {
   vb.y += impulse*uy;
 }
 
-function driftBubble(bubble, time, dt, index, count) {
+function driftBubble(bubble, time, dt, index, count, height) {
   const seed = bubble.id * 19;
   const rate = .00045 + (seed % 17) * .000035;
   const phase = time * .52 * rate + seed * 1.37;
-  const height = h - BOTTLE_HEIGHT;
   const centerX = height < w*.6 ? w*(index+.5)/count : w/2;
   const x = centerX + Math.sin(phase)*(16 + seed % 14)*Math.min(w,400)/100;
   const y = height*.49 + Math.cos(phase*(1.1 + (seed % 7)*.08))*Math.min(height,620)*.2;

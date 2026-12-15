@@ -60,8 +60,8 @@
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-item svg,#add-bottle svg{transition:transform .2s ease-out;transform-origin:center bottom;display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target svg{transform:scale(1.12)}
 #bottle-count{position:relative;width:44px;height:44px;display:grid;place-items:center;pointer-events:none}
-#bottle-count svg{width:22px;height:34px}
-#bottle-count .bottle-badge{background:#617994}
+#bottle-count svg{width:25.3px;height:39.1px}
+#bottle-count .bottle-badge{background:#617994;top:-2px;right:-1px}
 #add-bottle{pointer-events:auto;position:relative;width:var(--bottle-item-width);height:auto;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
 #add-bottle::after{content:"";position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
 #edit-tasks{position:absolute;left:0;top:0;border-radius:50%;padding:0;background:transparent;touch-action:none}
@@ -208,6 +208,7 @@ input{font-family:inherit;font-weight:500}
 #active:empty + .auto-heading{display:none}
 #open-settings,#list-edit,.reset-clock,#select-tasks,#list-add-bottle{color:#75859a}
 
+.app-header .reset-clock svg{width:16px;height:16px}
 .app-header .reset-clock .clock-chevron{width:13px;height:13px}
 :is(#open-settings,.select-bar button,.reset-clock,#list-add-bottle){transition:background-color .18s ease,scale .18s ease}
 :is(#open-settings,.select-bar button,#list-add-bottle):active{background-color:#34465f12;transition-duration:.08s}
@@ -370,10 +371,11 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 </style><main id="root"><div class="view-bar">
 <header class="app-header">
     <label class="reset-clock">
-      <span>Reset</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4m14-1v1a4 4 0 0 1-4 4H3"/></svg>
+      <span>Repeat</span>
       <span id="reset-clock-value" aria-hidden="true"></span>
       <svg class="clock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      <input id="generation-time" aria-label="Reset Time" type="time" step="60" required>
+      <input id="generation-time" aria-label="Repeat time" type="time" step="60" required>
     </label>
   <button type="button" id="open-settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.65 2.55 2.1 1.22 2.55-.7 2 3.46-1.88 1.87v3.2l1.88 1.87-2 3.46-2.55-.7-2.1 1.22L14 22h-4l-.65-2.55-2.1-1.22-2.55.7-2-3.46 1.88-1.87v-3.2L2.7 8.53l2-3.46 2.55.7 2.1-1.22Z"/><circle cx="12" cy="12" r="3.4"/></svg>

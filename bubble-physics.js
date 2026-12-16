@@ -2,6 +2,7 @@
 
 const DRAG_DEFORMATION_CONFIG = {
   softness: .85, // 圧縮のしやすさ
+  lateralStretch: .10, // 押し込みに対する横への伸び（0で無効）
   minRadiusRatio: .17, // 最小半径比
   maxRadiusRatio: 1.55, // 最大半径比
   deformationResponse: .76, // 60fpsでの変形追従率
@@ -372,7 +373,7 @@ const bubblePhysics = (() => {
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,impact,closing) {
-    if (b.edit || !b.r || b.motion.mini || b.motion.soft || impact<.0001) return;
+    if (b.edit || !b.r || b.motion.mini || b.motion.pressed || b.motion.soft || impact<.0001) return;
     b.motion.active=true;
     b.motion.impact=Math.max(b.motion.impact,impact);
     if (closing>0) excite(b.motion,x,y,impact);
@@ -516,23 +517,22 @@ const bubblePhysics = (() => {
     b.x+=Math.sign(x)*rx*db; b.y+=Math.sign(y)*ry*eb;
   }
 
-  // Reuse the normal solver's scratch arrays while the contour is driven
-  // by the pointer. Walk the contact patch in order, once per pair.
-  function enlist(b,queue) {
+  // All task bubbles use drag contacts. Only allocate contour work to
+  // bubbles already deformed or actually under pressure.
+  function beginSoftContour(b) {
     const m=b.motion;
-    m.order=queue.length;
-    m.pressed=m.soft=m.active=true;
+    m.soft=m.active=true;
     m.load.fill(0);
     m.profile.fill(0);
     m.flex=null;
     m.impact=m.squeezeX=m.squeezeY=0;
     m.spring.fill(0);
-    queue.push(b);
   }
 
   function press(b,x,y,compression) {
     if (compression<=0) return;
     const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
+    if (!m.soft) beginSoftContour(b);
     const ratio=Math.max(cfg.minRadiusRatio,1-cfg.softness*compression);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
@@ -543,24 +543,24 @@ const bubblePhysics = (() => {
   }
 
   function collectPressure(group,box) {
-    const {fixed,rx,ry}=box, queue=[];
-    enlist(fixed,queue);
-    for (const a of queue) {
+    const {rx,ry}=box;
+    for (let i=0;i<group.length;i++) {
+      const a=group[i];
       const m=a.motion, r=a.r;
-      if (!r) continue;
+      if (a.edit || !r) continue;
       press(a,-1,0,1-(a.x-box.left)/(rx*r));
       press(a,1,0,1-(box.right-a.x)/(rx*r));
       press(a,0,-1,1-(a.y-box.top)/(ry*r));
       press(a,0,1,1-(box.bottom-a.y)/(ry*r));
-      for (const b of group) {
-        if (b.edit || !b.r || (b.motion.pressed && b.motion.order<=m.order)) continue;
+      for (let j=i+1;j<group.length;j++) {
+        const b=group[j];
+        if (b.edit || !b.r) continue;
         const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const reach=r*m.radius+b.r*b.motion.radius;
         if (dx*dx+dy*dy>=reach*reach) continue;
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
         const overlap=span(a,b,x,y,d)-d;
         if (overlap<=0) continue;
-        if (!b.motion.pressed) enlist(b,queue);
         const compression=Math.max(overlap,r+b.r-d)/(r+b.r);
         press(a,x,y,compression);
         press(b,-x,-y,compression);
@@ -572,7 +572,8 @@ const bubblePhysics = (() => {
   // block stretching, but cannot create a dent until there is contact.
   function freeStretch(b,group,box) {
     const m=b.motion, r=b.r, {rx,ry}=box;
-    const max=DRAG_DEFORMATION_CONFIG.maxRadiusRatio;
+    const cfg=DRAG_DEFORMATION_CONFIG;
+    const max=Math.min(cfg.maxRadiusRatio,1+cfg.lateralStretch*(1-cfg.minRadiusRatio));
     for (let k=0;k<N;k++) {
       const [x,y]=dirs[k];
       const horizontal=x>0 ? box.right-b.x : b.x-box.left;
@@ -601,7 +602,7 @@ const bubblePhysics = (() => {
     if (m.pressed) {
       freeStretch(b,group,box);
       for (let k=0;k<N;k++) {
-        const stretch=Math.min(m.hit[k]-1,m.profile[k]*.9);
+        const stretch=Math.min(m.hit[k]-1,m.profile[k]*cfg.lateralStretch);
         m.hit[k]=(1+stretch)/Math.sqrt(1+m.load[k]*(1+stretch)**2);
       }
     }
@@ -629,7 +630,8 @@ const bubblePhysics = (() => {
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
-      m.pressed=false;
+      m.pressed=!mini && !!box.dragging && !b.edit;
+      if (m.pressed && m.active) beginSoftContour(b);
       m.clock+=dt*16.7;
       m.pinned=b===fixed;
       if (m.pinned) {
@@ -647,7 +649,7 @@ const bubblePhysics = (() => {
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
     }
-    if (!mini && box.dragging && fixed && group.includes(fixed)) collectPressure(group,box);
+    if (!mini && box.dragging) collectPressure(group,box);
     for (const b of group) {
       const m=b.motion;
       if (!mini && m.soft) dragContour(b,dt,group,box);

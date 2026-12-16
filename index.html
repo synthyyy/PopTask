@@ -32,7 +32,8 @@
 
 @keyframes bottle-light{from{transform:rotate(-6deg);opacity:.65}to{transform:rotate(6deg);opacity:1}}
 @media(prefers-reduced-motion:no-preference){
-  .glass-light{transform-box:fill-box;transform-origin:center;animation:bottle-light 6s ease-in-out infinite alternate}
+  .glass-light{transform-box:fill-box;transform-origin:center;animation:bottle-light 6s steps(60) infinite alternate paused}
+  .bottle-deck:not([aria-hidden=true]) .bottle-scroll:not([inert]) .preview-visible .glass-light{animation-play-state:running}
 }
 .bottle-deck{--deck-center:calc(3px + (var(--bottle-item-width) - 4px) * 91 / 116);--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:clamp(8px,calc((100vw - 106px - 4 * var(--bottle-item-width)) / 3),15px);position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
 .bottle-deck[aria-hidden=true]{pointer-events:none}

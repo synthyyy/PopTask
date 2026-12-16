@@ -5,7 +5,7 @@
 const bubblePhysics = (() => {
   const N = 48, TAU = 2*Math.PI;
   const dirs = Array.from({length:N}, (_,k) => [Math.cos(TAU*k/N), Math.sin(TAU*k/N)]);
-  const limits = [.60, .50, .40];
+  const dentLimit = .70;
   const compliance = [.85, 1, 1.15];
   const lerp = (a,b,t) => a+(b-a)*t;
   const sample = (values,s) => s < .5 ? lerp(values[0],values[1],2*s) : lerp(values[1],values[2],2*s-1);
@@ -16,7 +16,7 @@ const bubblePhysics = (() => {
     b.motion = {
       x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0,
       hit:new Float32Array(N), pressure:new Float32Array(N), spring:new Float32Array(N),
-      profile:new Float32Array(N), free:new Float32Array(N),
+      profile:new Float32Array(N), load:new Float32Array(N),
       outline:new Float64Array(4*N), radius:1,
     };
     b.rest = b.shape.slice();
@@ -68,7 +68,7 @@ const bubblePhysics = (() => {
         if (d2>sum*sum*1.25 || sum<.001) continue;
         const d=Math.sqrt(d2), x=d?dx/d:1, y=d?dy/d:0;
         // Measure compression against the undented shapes, not the already
-        // corrected contours. A small contact preload gives way under pressure.
+        // corrected contours. Increase pressure only after the surfaces meet.
         const angle=Math.atan2(y,x)*N/TAU+N;
         const index=Math.floor(angle), t=angle-index;
         const k=index%N, opposite=(k+N/2)%N;
@@ -76,8 +76,8 @@ const bubblePhysics = (() => {
         const br=lerp(b.rest[opposite],b.rest[(opposite+1)%N],t);
         const compression=a.r*ar+b.r*br-d;
         const scale=Math.max(.001,Math.min(a.r,b.r));
-        if (compression<-.025*scale) continue;
-        const force=.048*clamp(1+compression/(.025*scale),0,1)
+        if (compression<=0) continue;
+        const force=.048*clamp(compression/(.04*scale),0,1)
           + .82*Math.max(0,compression)/sum;
         press(a,x,y,force*(.8+.4*b.r/sum));
         press(b,-x,-y,force*(.8+.4*a.r/sum));
@@ -85,29 +85,53 @@ const bubblePhysics = (() => {
     }
   }
 
+  // Resolve the full ring's stress into an oriented squeeze/stretch. Doubling
+  // the angle combines opposite contacts and cancels perpendicular ones.
   function deform(b,dt) {
-    const m=b.motion, cap=sample(limits,m.size), ease=sample(compliance,m.size);
-    let missing=0, room=0, cross=0;
+    const m=b.motion, ease=sample(compliance,m.size);
     const decay=Math.exp(-.08*dt);
+    let xx=0,xy=0,area=0;
     for (let k=0;k<N;k++) {
-      const rest=b.rest[k], load=(m.pressure[k]+m.hit[k]/(1+2*m.pressure[k]))*ease;
-      m.hit[k]*=decay;
-      const dent=load ? cap*Math.tanh(load/cap) : 0;
-      const r=m.profile[k]=Math.max(1-cap,rest-dent);
-      const free=m.free[k]=1/(1+load*16)**2;
-      missing+=rest*rest-r*r;
-      cross+=r*free;
-      room+=free*free;
+      const pressure=m.pressure[k], hit=m.hit[k];
+      const load=(pressure+hit/(1+2*pressure))*ease;
+      m.hit[k]=hit<.00001 ? 0 : hit*decay*(hit<.005 ? decay : 1);
+      m.load[k]=load;
+      const axis=dirs[2*k%N];
+      xx+=load*axis[0];
+      xy+=load*axis[1];
+      area+=b.rest[k]*b.rest[k];
     }
-    // Approximate polar area with sum(r^2). Solve for a single outward
-    // displacement weighted toward sectors free of contact.
-    const bulge=Math.min(.24,missing/(cross+Math.sqrt(cross*cross+room*missing)+1e-8));
+    // Limit eccentricity smoothly. Even the opposite side responds to a
+    // single impact. A narrower central lobe preserves curved indentations.
+    const factor=1.65/Math.sqrt(N*N+52*(xx*xx+xy*xy));
+    xx*=factor;
+    xy*=factor;
+    let deformed=0;
+    for (let k=0;k<N;k++) {
+      const axis=dirs[2*k%N];
+      const stress=xx*axis[0]+xy*axis[1];
+      const load=m.load[k];
+      const squeeze=load+stress;
+      const r=squeeze ? b.rest[k]-dentLimit*Math.tanh(squeeze/dentLimit) : b.rest[k];
+      m.profile[k]=r;
+      deformed+=r*r;
+    }
+    // One area correction for the whole ring. Couple neighboring points so
+    // pressure and recovery spread without sharp corners or clipped flats.
+    const scale=Math.sqrt(area/deformed);
     const damping=Math.exp(-.245*dt);
     for (let k=0;k<N;k++) {
-      const target=m.profile[k]+bulge*m.free[k];
-      m.spring[k]=m.spring[k]*damping+(target-b.shape[k])*.035*dt;
+      const prev=(k+N-1)%N,next=(k+1)%N;
+      const r=m.profile[k];
+      const smooth=r+.19*(m.profile[prev]+m.profile[next]-2*r);
+      const raw=smooth*scale;
+      const target=raw>1.12 ? 1.12+.25*Math.tanh((raw-1.12)/.25) : raw;
+      const tension=b.shape[prev]+b.shape[next]-2*b.shape[k];
+      m.spring[k]=m.spring[k]*damping+((target-b.shape[k])*.035+tension*.011)*dt;
+    }
+    for (let k=0;k<N;k++) {
       const next=b.shape[k]+clamp(m.spring[k],-.04,.04)*dt;
-      b.shape[k]=clamp(next,1-cap,1.32);
+      b.shape[k]=clamp(next,1-dentLimit,1.4);
       if (b.shape[k]!==next) m.spring[k]=0;
     }
   }
@@ -170,13 +194,21 @@ const bubblePhysics = (() => {
     return reach;
   }
 
-  function reflect(b,x,y) {
+  function reflect(b,x,y,wall=true) {
     const m=b.motion;
     const inward=m.x*x+m.y*y;
     if (inward>0) {
       m.x-=2*inward*x;
       m.y-=2*inward*y;
     }
+    if (m.recoil) {
+      const v=m.recoil, normal=v.x*x+v.y*y;
+      if (normal>0) {
+        v.x-=1.5*normal*x;
+        v.y-=1.5*normal*y;
+      }
+    }
+    if (wall) kick(b,-x,-y,.8*(m.vx*x+m.vy*y));
     if (b.glide) {
       const g=b.glide.x*x+b.glide.y*y;
       if (g>0) {
@@ -186,38 +218,51 @@ const bubblePhysics = (() => {
     }
   }
 
-  // Add a short, damped kick along the impact normal. Use actual approach
-  // speed so tangential motion and resting pressure cannot drive a bounce.
-  function rebound(a,b,x,y,fixed) {
+  // Recoil is separate from propulsion and the user's drag momentum. Store
+  // time in 60 Hz steps and integrate the quadratic decay over each frame.
+  function kick(b,x,y,amount) {
+    const m=b.motion;
+    if (m.mini || b.fresh || b.edit || m.pinned || m.cooldown>0 || amount<=0) return;
+    const duration=clamp(1500-4*(b.r/m.unit-80),1200,1800)/16.7;
+    const strength=Math.min(.009*b.r,amount);
+    m.recoil={x:x*strength,y:y*strength,remaining:duration,duration};
+    m.cooldown=12;
+  }
+
+  function coast(b,dt,rx,ry) {
+    const m=b.motion, v=m.recoil;
+    if (!v) return;
+    const t=v.remaining/v.duration;
+    v.remaining=Math.max(0,v.remaining-dt);
+    const end=v.remaining/v.duration;
+    const step=v.duration*(t*t*t-end*end*end)/3;
+    b.x+=v.x*rx*step;
+    b.y+=v.y*ry*step;
+    if (!v.remaining) m.recoil=null;
+  }
+
+  function rebound(a,b,x,y) {
     if (a.edit || b.edit || a.fresh || b.fresh) return;
     const ma=a.motion, mb=b.motion;
     const closing=(ma.vx-mb.vx)*x+(ma.vy-mb.vy)*y;
     if (closing<=0) return;
-    const impulse=Math.min(.012*Math.min(a.r,b.r),closing*1.15);
+    const impulse=Math.min(.011*Math.min(a.r,b.r),closing*.94);
     const share=b.r/(a.r+b.r);
-    kick(a,-impulse*share);
-    kick(b,impulse*(1-share));
-
-    function kick(body,amount) {
-      if (body===fixed || body.motion.cooldown>0) return;
-      const glide=body.glide ??= {x:0,y:0};
-      glide.x+=amount*x;
-      glide.y+=amount*y;
-      body.motion.cooldown=10;
-    }
+    kick(a,-x,-y,impulse*share);
+    kick(b,x,y,impulse*(1-share));
   }
 
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,depth) {
     if (b.edit || !b.r || b.motion.mini) return;
-    const load=.24+Math.min(.08,depth/b.r*.65);
+    const load=.29+Math.min(.12,depth/b.r*.65);
     const hit=b.motion.hit;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) {
         const lobe=dot*dot*dot*dot;
-        hit[k]=Math.max(hit[k],load*lobe*(.25+.75*lobe*dot*dot));
+        hit[k]=Math.max(hit[k],load*lobe*(.25+.75*lobe*lobe));
       }
     }
   }
@@ -321,6 +366,13 @@ const bubblePhysics = (() => {
 
   function solve(group,box,dt,mini) {
     const {rx,ry,fixed}=box;
+    for (const b of group) {
+      const m=b.motion;
+      m.unit=box.unit ?? 1;
+      m.pinned=b===fixed;
+      if (m.pinned) m.recoil=null;
+      else coast(b,dt,rx,ry);
+    }
     if (!mini) {
       for (const b of group) b.motion.pressure.fill(0);
       loadContacts(group,rx,ry);
@@ -367,9 +419,9 @@ const bubblePhysics = (() => {
             imprint(b,-x,-y,overlap);
           }
           if (!pass) {
-            if (a!==fixed) reflect(a,x,y);
-            if (b!==fixed) reflect(b,-x,-y);
-            if (!mini) rebound(a,b,x,y,fixed);
+            if (a!==fixed) reflect(a,x,y,false);
+            if (b!==fixed) reflect(b,-x,-y,false);
+            if (!mini) rebound(a,b,x,y);
           }
           error=Math.max(error,overlap);
           // Follow the pointer exactly while there is space. Yield under

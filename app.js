@@ -3510,28 +3510,60 @@ function drawBottleFlights(ms) {
   });
 }
 
-function updateBottleScenes(ms, dt) {
-  const neighborId = adjacentBottle()?.id;
-  const bounds = !bottleScroll.inert && zoom<1 && bottleScroll.getBoundingClientRect();
-  for (const [id, scene] of bottleScenes) {
-    const rect = bounds && deckButtons.get(id)?.getBoundingClientRect();
-    const miniatureVisible = rect && rect.right >= bounds.left && rect.left <= bounds.right;
-    const expanded = zoom > 0 && (id === selectedBottle || id === neighborId);
-    if (!miniatureVisible && !expanded) continue;
-    if (expanded) scene.time += ms;
-    layout(scene.bubbles, scene.time, dt, true, !expanded);
-    if (!miniatureVisible) continue;
-
-    // Miniatures retain the same positions and headings without solving dented outlines.
-    const ratio = .64;
+// A tiny SVG moves only a fraction of a pixel per frame. Batch its layout
+// reads, then paint changed attributes at 15 Hz. Expanded scenes run at RAF.
+const previewInterval=1000/15;
+let previewElapsed=0, previewRemainder=0;
+const visiblePreviews=[];
+function updateBottleScenes(ms,dt) {
+  const neighborId=adjacentBottle()?.id;
+  const deckVisible=!bottleScroll.inert && zoom<1;
+  previewElapsed=deckVisible ? previewElapsed+ms : 0;
+  if (!deckVisible) previewRemainder=0;
+  const refresh=previewElapsed+previewRemainder>=previewInterval;
+  if (!refresh && !zoom) return;
+  const bounds=refresh && bottleScroll.getBoundingClientRect();
+  const previewDt=Math.min(previewElapsed,100)/16.7;
+  if (refresh) {
+    previewRemainder=(previewElapsed+previewRemainder)%previewInterval;
+    previewElapsed=0;
+  }
+  visiblePreviews.length=0;
+  for (const [id,scene] of bottleScenes) {
+    const expanded=zoom>0 && (id===selectedBottle || id===neighborId);
+    if (expanded) {
+      scene.time+=ms;
+      layout(scene.bubbles,scene.time,dt,true);
+    }
+    if (!bounds || !scene.bubbles.length) continue;
+    const button=deckButtons.get(id);
+    const rect=button?.getBoundingClientRect();
+    const visible=rect && rect.right>=bounds.left && rect.left<=bounds.right;
+    if (scene.previewVisible!==visible) {
+      scene.previewVisible=visible;
+      button?.classList.toggle('preview-visible',Boolean(visible));
+    }
+    if (!visible) continue;
+    if (!expanded) layout(scene.bubbles,scene.time,previewDt,true,true);
+    visiblePreviews.push(scene);
+  }
+  for (const scene of visiblePreviews) {
     for (const bubble of scene.bubbles) {
-      const oval = bubble.miniature;
+      const oval=bubble.miniature;
       if (!oval) continue;
-      const radius = Math.min(10, bubble.r * .44);
-      const rx = radius * (bubble.shape[0] + bubble.shape[24]) / 2;
-      const ry = radius * ratio * (bubble.shape[12] + bubble.shape[36]) / 2;
-      oval.setAttribute('transform', 'translate('+bubble.x+' '+bubble.y+') scale('+rx+' '+ry+')');
-      oval.style.color = css(bubble.col);
+      const radius=Math.min(10,bubble.r*.44);
+      const rx=radius*(bubble.shape[0]+bubble.shape[24])/2;
+      const ry=radius*.64*(bubble.shape[12]+bubble.shape[36])/2;
+      const transform='translate('+bubble.x.toFixed(1)+' '+bubble.y.toFixed(1)+') scale('+rx.toFixed(2)+' '+ry.toFixed(2)+')';
+      if (oval.lastTransform!==transform) {
+        oval.setAttribute('transform',transform);
+        oval.lastTransform=transform;
+      }
+      const color=css(bubble.col);
+      if (oval.lastColor!==color) {
+        oval.style.color=color;
+        oval.lastColor=color;
+      }
     }
   }
 }

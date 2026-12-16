@@ -2,11 +2,13 @@
 
 const DRAG_DEFORMATION_CONFIG = {
   softness: .85, // 圧縮のしやすさ
-  lateralStretch: .10, // 押し込みに対する横への伸び（0で無効）
+  lateralStretch: 0, // 押し込みに対する横への伸び（0で無効）
+  compressionShrink: .55, // 逃げ場がないときの全体の縮み
   minRadiusRatio: .17, // 最小半径比
   maxRadiusRatio: 1.55, // 最大半径比
   deformationResponse: .76, // 60fpsでの変形追従率
-  recoveryResponse: .11, // 60fpsでの復元率
+  recoveryResponse: .055, // 60fpsでの復元率
+  growthPerFrame: .65, // 60fpsでの半径の最大回復量（px）
 };
 
 const REBOUND_CONFIG = {
@@ -311,7 +313,7 @@ const bubblePhysics = (() => {
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
     m.walls.set(side,m.clock);
-    const strike=closing>0 && !resting && !m.pressed;
+    const strike=closing>0 && !resting && !m.pressed && !m.soft;
     const impact=strike ? strength(closing,depth,b.r,m.unit) : depth/(2*Math.max(b.r,m.unit));
     imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
@@ -345,7 +347,7 @@ const bubblePhysics = (() => {
     const resting=last!==undefined && ma.clock-last<contactGapMs;
     ma.contacts.set(mb,ma.clock);
     mb.contacts.set(ma,mb.clock);
-    const strike=closing>0 && !resting && !ma.pressed && !mb.pressed;
+    const strike=closing>0 && !resting && !ma.pressed && !mb.pressed && !ma.soft && !mb.soft;
     // Use a low-gain pressure response for residual overlap. Never feed
     // solver corrections back into the oscillator.
     const impact=strike ? strength(closing,depth,Math.min(a.r,b.r),ma.unit)
@@ -522,6 +524,7 @@ const bubblePhysics = (() => {
   function beginSoftContour(b) {
     const m=b.motion;
     m.soft=m.active=true;
+    m.shrink=0;
     m.load.fill(0);
     m.profile.fill(0);
     m.flex=null;
@@ -534,12 +537,26 @@ const bubblePhysics = (() => {
     const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
     const ratio=Math.max(cfg.minRadiusRatio,1-cfg.softness*compression);
+    m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) m.load[k]=Math.max(m.load[k],pressure*dot*dot);
       m.profile[k]=Math.max(m.profile[k],(1-ratio)*(1-dot*dot));
     }
+  }
+
+  // Use available travel before converting the rest of the push into
+  // compression. Moving the neighbor here does not inject recoil velocity.
+  function pushAside(b,x,y,depth,box) {
+    const {rx,ry}=box, m=b.motion;
+    const dx=x>0 ? (box.right-b.x)/rx-b.r*m.right : (b.x-box.left)/rx-b.r*m.left;
+    const dy=y>0 ? (box.bottom-b.y)/ry-b.r*m.bottom : (b.y-box.top)/ry-b.r*m.top;
+    const step=Math.max(0,Math.min(depth*.8,m.travel || depth,
+      x ? dx/Math.abs(x) : Infinity,y ? dy/Math.abs(y) : Infinity));
+    b.x+=x*rx*step;
+    b.y+=y*ry*step;
+    return step;
   }
 
   function collectPressure(group,box) {
@@ -561,7 +578,9 @@ const bubblePhysics = (() => {
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
         const overlap=span(a,b,x,y,d)-d;
         if (overlap<=0) continue;
-        const compression=Math.max(overlap,r+b.r-d)/(r+b.r);
+        const moved=m.pinned ? pushAside(b,x,y,overlap,box)
+          : b.motion.pinned ? pushAside(a,-x,-y,overlap,box) : 0;
+        const compression=(Math.max(overlap,r+b.r-d)-moved)/(r+b.r);
         press(a,x,y,compression);
         press(b,-x,-y,compression);
       }
@@ -599,19 +618,23 @@ const bubblePhysics = (() => {
     const m=b.motion, cfg=DRAG_DEFORMATION_CONFIG;
     const follow=1-(1-cfg.deformationResponse)**dt;
     const recover=1-(1-cfg.recoveryResponse)**dt;
+    const growth=cfg.growthPerFrame*box.unit*dt/Math.max(b.r,box.unit);
     if (m.pressed) {
-      freeStretch(b,group,box);
+      if (cfg.lateralStretch) freeStretch(b,group,box);
+      else m.hit.fill(1);
       for (let k=0;k<N;k++) {
         const stretch=Math.min(m.hit[k]-1,m.profile[k]*cfg.lateralStretch);
-        m.hit[k]=(1+stretch)/Math.sqrt(1+m.load[k]*(1+stretch)**2);
+        const free=1+stretch-m.shrink;
+        m.hit[k]=Math.max(cfg.minRadiusRatio,free/Math.sqrt(1+m.load[k]*free*free));
       }
     }
     let remaining=0, narrowest=1;
     for (let k=0;k<N;k++) {
       const target=m.pressed ? (m.hit[(k+N-1)%N]+2*m.hit[k]+m.hit[(k+1)%N])*.25 : 1;
       const old=b.shape[k];
+      if (!m.pressed) m.profile[k]=old;
       const response=Math.abs(target-1)>Math.abs(old-1) || (target<1 && old>1) ? follow : recover;
-      const r=lerp(old,target,response);
+      const r=Math.min(old+growth,lerp(old,target,response));
       b.shape[k]=m.base[k]=r;
       narrowest=Math.min(narrowest,r);
       remaining=Math.max(remaining,Math.abs(r-1));
@@ -625,8 +648,44 @@ const bubblePhysics = (() => {
     }
   }
 
+  // If position correction could not make room, withhold only this frame's
+  // growth facing the obstruction. Never shrink past the previous contour.
+  function deferGrowth(b,x,y,depth) {
+    const m=b.motion;
+    if (!m.soft) return;
+    let changed=false;
+    for (let k=0;k<N;k++) {
+      const dot=dirs[k][0]*x+dirs[k][1]*y;
+      if (dot<=0 || b.shape[k]<=m.profile[k]) continue;
+      b.shape[k]=m.base[k]=Math.max(m.profile[k],b.shape[k]-depth*dot*dot/b.r);
+      changed=true;
+    }
+    if (changed) outline(b);
+  }
+
+  function settleGrowth(group,box) {
+    const {rx,ry}=box;
+    for (let i=0;i<group.length;i++) {
+      const a=group[i];
+      for (let j=i+1;j<group.length;j++) {
+        const b=group[j];
+        if (!a.motion.soft && !b.motion.soft) continue;
+        const dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry;
+        const reach=a.r*a.motion.radius+b.r*b.motion.radius;
+        if (dx*dx+dy*dy>=reach*reach) continue;
+        const d=Math.hypot(dx,dy),x=d?dx/d:1,y=d?dy/d:0;
+        const depth=span(a,b,x,y,d)-d;
+        if (depth<=.02*box.unit) continue;
+        const share=a.motion.soft && b.motion.soft ? depth*.5 : depth;
+        deferGrowth(a,x,y,share);
+        deferGrowth(b,-x,-y,share);
+      }
+    }
+  }
+
   function solve(group,box,dt,mini) {
     const {rx,ry,fixed}=box;
+    let recovering=false;
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
@@ -652,7 +711,10 @@ const bubblePhysics = (() => {
     if (!mini && box.dragging) collectPressure(group,box);
     for (const b of group) {
       const m=b.motion;
-      if (!mini && m.soft) dragContour(b,dt,group,box);
+      if (!mini && m.soft) {
+        dragContour(b,dt,group,box);
+        if (!m.pressed && m.soft) recovering=true;
+      }
       else if (!mini && m.active) deform(b,dt);
       if (mini || !m.active) {
         m.outline=circle;
@@ -694,6 +756,7 @@ const bubblePhysics = (() => {
       for (const b of group) error=Math.max(error,contain(b,box));
       if (error<=box.tolerance) break;
     }
+    if (recovering) settleGrowth(group,box);
     for (const b of group) {
       b.motion.lastX=b.x;
       b.motion.lastY=b.y;

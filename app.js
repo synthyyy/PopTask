@@ -3326,23 +3326,21 @@ function pos(event) {
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
-const dropMargin = 10;
-const dropSideMargin = 4;
 function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (bottleScroll.inert) return null;
-  if (x < bounds.left || x > bounds.right || y < bounds.top - dropMargin || y > bounds.bottom) return null;
-  let closest = null;
-  let closestDistance = Infinity;
+  if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
   for (const [id, button] of deckButtons) {
-    const rect = button.getBoundingClientRect();
-    if (rect.right <= bounds.left || rect.left >= bounds.right) continue;
-    const distance = Math.abs(x - (rect.left + rect.width / 2));
-    if (distance <= rect.width / 2 + dropSideMargin && distance < closestDistance) {
-      closest = {id, rect};
-      closestDistance = distance;
+    const svg = button.firstElementChild;
+    const rect = svg.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+    // Map the fingertip into the bottle's 100 × 100 viewBox, including the
+    // highlight transform. Only the glass and lid are drop targets.
+    const point = new DOMPoint(100*(x-rect.left)/rect.width, 100*(y-rect.top)/rect.height);
+    if (svg.firstElementChild.isPointInFill(point) || svg.lastElementChild.isPointInFill(point)) {
+      return {id, rect};
     }
   }
-  return closest;
+  return null;
 }
 
 // Ignore automatic scrolls when restoring the saved deck position.
@@ -3421,21 +3419,20 @@ function scrollDeckDuringDrag(dt) {
   if (inside || bottleScroll.inert || !held?.drag) return;
   const bounds = bottleScroll.getBoundingClientRect();
   const { clientX, clientY } = held;
-  const approach = clamp(held.b.r, 48, 90);
-  const distance = bounds.top - dropMargin - clientY;
-  held.preview = null;
-  if (distance > approach || clientY > bounds.bottom ||
-      clientX < bounds.left - 12 || clientX > bounds.right + 12) {
-    highlightBottle(null);
+  if (clientY >= bounds.top && clientY <= bounds.bottom &&
+      clientX >= bounds.left - 12 && clientX <= bounds.right + 12) {
+    scrollDeckAtEdge(clientX, bounds, dt);
+  }
+  const target = bottleAt(clientX, clientY, bounds);
+  highlightBottle(target?.id ?? null);
+  if (!target) {
+    held.preview = null;
+    held.previewProgress = 0;
     return;
   }
-  if (distance <= 0) scrollDeckAtEdge(clientX, bounds, dt);
-  const target = bottleAt(clientX, Math.max(clientY, bounds.top), bounds);
-  highlightBottle(distance <= 0 && target ? target.id : null);
-  if (!target) return;
-  // Shrink towards the mouth before the finger enters the actual drop zone.
   const {rect} = target, b = held.b;
-  const t = clamp(1 - distance / approach, 0, 1);
+  const t = reduceMotion.matches ? 1 : Math.min(1,(held.previewProgress || 0)+dt/6);
+  held.previewProgress = t;
   const mix = t*t*(3-2*t);
   const x = clamp(held.x + rect.left + rect.width/2 - clientX, 18, w-18);
   const y = held.y + rect.top - clientY - 40;

@@ -1401,12 +1401,11 @@ function setSelectionMode(enabled) {
   }
 }
 
-function toggleSelection(enabled, changed = false) {
+function toggleSelection(enabled) {
   if (gesture || selecting === enabled) return;
   if (enabled) selectionScrollY = window.scrollY;
   setSelectionMode(enabled);
-  if (changed) sync();
-  else renderList();
+  renderList();
   window.scrollTo(0, selectionScrollY);
   $(enabled ? 'exit-selection' : 'select-tasks').focus({ preventScroll: true });
 }
@@ -1489,7 +1488,7 @@ function applyBulk(action, value) {
     return task.status !== destination || (destination === 'jar' && task.bottleId !== value);
   });
   closeBulkMenu();
-  if (!tasks.length) return toggleSelection(false);
+  if (!tasks.length) return;
   save();
   if (action === 'restore') {
     for (const task of tasks) {
@@ -1508,7 +1507,8 @@ function applyBulk(action, value) {
       }
     }
   }
-  toggleSelection(false, true);
+  selectedIds.clear();
+  sync();
 }
 
 function showBulkMenu(trigger, title, action, choices, message) {
@@ -1649,9 +1649,9 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   if (bottle) group.dataset.bottleId = bottle.id;
   const titleBar = document.createElement('div');
   titleBar.className = 'sep';
-  const toggle = document.createElement(bottle ? (selecting ? 'div' : 'button') : 'h2');
+  const toggle = document.createElement(bottle ? 'button' : 'h2');
   if (bottle) {
-    if (!selecting) toggle.type = 'button';
+    toggle.type = 'button';
     toggle.className = 'section-toggle';
     const label = document.createElement('span');
     label.className = 'bottle-list-name';
@@ -1662,12 +1662,8 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     const chevron = document.createElement('span');
     chevron.className = 'bottle-list-chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    toggle.append(bottleListIcon(bottle.color), label, count);
-    if (!selecting) {
-      toggle.setAttribute('aria-label', title + (isJapanese() ? '、タスク' + tasks.length + '件' : ', ' + tasks.length + ' tasks'));
-      if (listEditing) toggle.setAttribute('aria-label', tr('Edit bottle: ') + title);
-      toggle.append(listEditing ? rowPencil() : chevron);
-    }
+    toggle.append(bottleListIcon(bottle.color), label, count, chevron);
+    toggle.setAttribute('aria-label', title + (isJapanese() ? '、タスク' + tasks.length + '件' : ', ' + tasks.length + ' tasks'));
   } else {
     toggle.textContent = title;
   }
@@ -1676,8 +1672,8 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
   rows.id = key;
   let fold;
   function setExpanded(animate = false) {
-    const expanded = listEditing || !collapsed.has(key);
-    if (!listEditing) toggle.setAttribute('aria-expanded', expanded);
+    const expanded = !collapsed.has(key);
+    toggle.setAttribute('aria-expanded', expanded);
     if (!animate || reduceMotion.matches || !rows.animate) {
       rows.hidden = !expanded;
       return;
@@ -1694,11 +1690,10 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
       fold = null;
     };
   }
-  if (bottle && !selecting) {
+  if (bottle) {
     toggle.setAttribute('aria-controls', key);
     toggle.onclick = () => {
       if (!$('bottle-modal').hidden) return;
-      if (listEditing) return showBottleEditor(bottle, toggle);
       if (collapsed.has(key)) collapsed.delete(key);
       else collapsed.add(key);
       setExpanded(true);
@@ -1706,7 +1701,6 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
     };
     setExpanded();
   }
-  // Selection and editing show every section without changing saved folds.
   if (bottle && !selecting) {
     const bar = document.createElement('div');
     bar.className = 'bottle-row';
@@ -1720,7 +1714,17 @@ function renderGroup(title, status, tasks, bottle, parent = $('list-groups')) {
       event.preventDefault();
       startBottleSort(event, bottle.id, false);
     };
-    bar.append(toggle, handle);
+    bar.append(toggle);
+    if (listEditing) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'bottle-edit-button';
+      edit.setAttribute('aria-label', tr('Edit bottle: ') + title);
+      edit.append(rowPencil());
+      edit.onclick = () => showBottleEditor(bottle, edit);
+      bar.append(edit);
+    }
+    bar.append(handle);
     titleBar.append(bar);
     if (!listEditing) bindBottleGestures(toggle, bottle, bar);
   } else titleBar.append(toggle);

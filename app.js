@@ -3096,7 +3096,7 @@ function drawBottleCap(g, bottle, scale) {
     editBottle.style.visibility = zoom > .85 && !bottleSlide ? 'visible' : 'hidden';
     editBottle.style.color = bottle.color;
     editBottle.style.transform = 'translate(' + (w/2 + (cap.x + cap.width/2 - w/2)*scale - 22) + 'px,' +
-      (bottlePull + (cap.y + cap.height/2 - lift*18)*scale - 22) + 'px) rotate(' + (-.10*lift) +
+      (h/2*(1-scale) + (cap.y + cap.height/2 - lift*18)*scale - 22) + 'px) rotate(' + (-.10*lift) +
       'rad) scale(' + scale + ') translateX(' + (cap.width/2 - 22) + 'px)';
   }
   c.beginPath();
@@ -3137,9 +3137,9 @@ function bottle(dt) {
 
 function drawBottlePage(selected, offset) {
   const g = geo();
-  const scale = 1 - Math.min(.42, bottlePull / h * 1.3);
+  const scale = 1 - Math.min(.09, bottlePull / h * .45);
   c.save();
-  c.translate(w * offset + w/2 * (1-scale), bottlePull);
+  c.translate(w * offset + w/2 * (1-scale), h/2 * (1-scale));
   c.scale(scale,scale);
   bottlePath(g);
   c.fillStyle = selected.color + '20';
@@ -3336,9 +3336,14 @@ function moveBottleSwipe(event) {
   const swipe = bottleSwipe;
   const dy = event.clientY - swipe.y;
   const dx = event.clientX - swipe.x;
-  if (!swipe.axis && Math.hypot(dx,dy) > 9) {
-    if (Math.abs(dx) > Math.abs(dy) * 1.2) swipe.axis = 'horizontal';
-    else if (Math.abs(dy) > Math.abs(dx) * 1.2) swipe.axis = dy > 0 ? 'down' : 'ignore';
+  // A sideways start can still become a downward dismissal. Once pulling
+  // down, never expose another bottle during the same gesture.
+  const sideways = Math.abs(dx);
+  if (swipe.axis !== 'down' && dy > 9 && dy >= sideways * .8) {
+    swipe.axis = 'down';
+    bottleSlide = 0;
+  } else if (!swipe.axis && sideways > 20 && sideways > Math.abs(dy) * 1.6) {
+    swipe.axis = 'horizontal';
   }
   if (swipe.axis === 'horizontal') {
     bottleSlide = clamp(dx / w, -1, 1);

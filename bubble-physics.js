@@ -14,7 +14,7 @@ const bubblePhysics = (() => {
   function start(b) {
     const angle = Math.random()*TAU;
     b.motion = {
-      x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0,
+      x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
       hit:new Float32Array(N), pressure:new Float32Array(N), spring:new Float32Array(N),
       profile:new Float32Array(N), load:new Float32Array(N),
       outline:new Float64Array(4*N), radius:1,
@@ -101,17 +101,20 @@ const bubblePhysics = (() => {
       xy+=load*axis[1];
       area+=b.rest[k]*b.rest[k];
     }
-    // Limit eccentricity smoothly. Even the opposite side responds to a
-    // single impact. A narrower central lobe preserves curved indentations.
-    const factor=1.65/Math.sqrt(N*N+52*(xx*xx+xy*xy));
-    xx*=factor;
-    xy*=factor;
+    // Let the local impact lead the whole-ring squeeze by a few frames.
+    // Two shared coefficients keep the response independent of contact count.
+    const factor=4.6/Math.sqrt(N*N+190*(xx*xx+xy*xy));
+    const follow=1-Math.exp(-.32*dt);
+    m.squeezeX=lerp(m.squeezeX,xx*factor,follow);
+    m.squeezeY=lerp(m.squeezeY,xy*factor,follow);
+    if (Math.abs(m.squeezeX)<1e-6) m.squeezeX=0;
+    if (Math.abs(m.squeezeY)<1e-6) m.squeezeY=0;
     let deformed=0;
     for (let k=0;k<N;k++) {
       const axis=dirs[2*k%N];
-      const stress=xx*axis[0]+xy*axis[1];
+      const stress=m.squeezeX*axis[0]+m.squeezeY*axis[1];
       const load=m.load[k];
-      const squeeze=load+stress;
+      const squeeze=.64*load+stress;
       const r=squeeze ? b.rest[k]-dentLimit*Math.tanh(squeeze/dentLimit) : b.rest[k];
       m.profile[k]=r;
       deformed+=r*r;
@@ -261,8 +264,8 @@ const bubblePhysics = (() => {
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) {
-        const lobe=dot*dot*dot*dot;
-        hit[k]=Math.max(hit[k],load*lobe*(.25+.75*lobe*lobe));
+        const lobe=dot*dot*dot;
+        hit[k]=Math.max(hit[k],load*lobe*(.6+.4*lobe));
       }
     }
   }

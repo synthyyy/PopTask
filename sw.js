@@ -2,8 +2,8 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '123';
-const shell = ['index.html', 'ui.js', 'celebrations.js', 'calendar-history.js', 'calendar.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+const cacheName = prefix + '124';
+const shell = ['index.html', 'ui.js', 'celebrations.js', 'calendar-history.js', 'calendar.js', 'bubble-physics.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);
 

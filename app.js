@@ -1235,8 +1235,8 @@ function reconcileBubbles(previous, tasks, note) {
   return tasks.map((task, index) => {
     const bubble = byId.get(task.id) ?? {
       id: task.id, name: task.name,
-      x: note ? (tasks.length === 1 ? 50 : 50 + 29*Math.cos(index*2.4)) : w * (.25 + Math.random() * .5),
-      y: note ? 65 + 20*Math.sin(index*2.4) : h * (.2 + Math.random() * .6),
+      x: note ? 7 + Math.random()*86 : Math.random()*w,
+      y: note ? 31 + Math.random()*63 : Math.random()*h,
       r: 0, col: null, shape: Array(48).fill(1), fresh: true,
     };
     bubble.name = task.name;
@@ -2693,7 +2693,22 @@ function updateReminderFlights(ms) {
     };
   }
 }
-const dirs=Array.from({length:48},(_,i)=>[Math.cos(i*T/48),Math.sin(i*T/48)]);function path(x,y,r,shape){let p=dirs.map(([u,v],i)=>[x+u*r*(shape?.[i]||1),y+v*r*(shape?.[i]||1)]);c.beginPath();c.moveTo((p[47][0]+p[0][0])/2,(p[47][1]+p[0][1])/2);for(let i=0;i<48;i++){let a=p[i],b=p[(i+1)%48];c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)}c.closePath()}
+const dirs = bubblePhysics.dirs;
+function path(x,y,r,shape) {
+  // Reuse adjacent control points rather than allocating 48 pairs per draw.
+  let radius=r*(shape?.[47] ?? 1);
+  let px=x+dirs[47][0]*radius, py=y+dirs[47][1]*radius;
+  c.beginPath();
+  for (let i=0;i<=48;i++) {
+    const k=i%48;
+    radius=r*(shape?.[k] ?? 1);
+    const nx=x+dirs[k][0]*radius, ny=y+dirs[k][1]*radius;
+    if (!i) c.moveTo((px+nx)/2,(py+ny)/2);
+    else c.quadraticCurveTo(px,py,(px+nx)/2,(py+ny)/2);
+    px=nx; py=ny;
+  }
+  c.closePath();
+}
 
 const graphemes = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
@@ -2940,10 +2955,11 @@ function bubbleBase(width,height,area,count,sum,limit=.44) {
 function avoidDeckToggle(b,space) {
   const dx=Math.max(0,space.cornerX-b.x), dy=Math.max(0,space.cornerY-b.y);
   const d=Math.hypot(dx,dy);
-  if (d>b.r*1.12) return;
+  if (d>b.r*b.motion.radius) return;
   const ux=d ? dx/d : 0, uy=d ? dy/d : 1;
   const reach=extent(b,ux,uy);
   if (reach>d) {
+    bubblePhysics.reflect(b,ux,uy);
     b.x-=ux*(reach-d);
     b.y-=uy*(reach-d);
     if (!d) b.y=space.cornerY-reach;
@@ -2960,91 +2976,12 @@ function extent(b, ux, uy) {
   return b.r * max;
 }
 
-// Sample the midpoint of each quadratic segment used by path(), in unit radii.
-function bottleOutline(b) {
-  const points = b.outline ??= new Float32Array(96);
-  for (let k=0;k<48;k++) {
-    const prev=(k+47)%48, next=(k+1)%48;
-    for (let axis=0;axis<2;axis++) {
-      points[2*k+axis] = (dirs[prev][axis]*b.shape[prev] +
-        6*dirs[k][axis]*b.shape[k] + dirs[next][axis]*b.shape[next])/8;
-    }
-  }
-}
-
-// A separating edge on either outline rules out contact, even for tilted bubbles.
-function bottleContact(a,b,dx,dy) {
-  let depth=Infinity, x=0, y=0;
-  for (const sign of [1,-1]) {
-    const first=sign===1?a:b, second=sign===1?b:a;
-    const p=first.outline, q=second.outline;
-    for (let i=0;i<96;i+=2) {
-      const j=(i+2)%96;
-      const nx=p[j+1]-p[i+1], ny=p[i]-p[j];
-      const offset=sign*(dx*nx+dy*ny);
-      if (offset<0) continue;
-      let min=Infinity;
-      for (let k=0;k<96;k+=2) min=Math.min(min,q[k]*nx+q[k+1]*ny);
-      const overlap=first.r*(p[i]*nx+p[i+1]*ny)-second.r*min-offset;
-      if (overlap<=0) return null;
-      const length=Math.sqrt(nx*nx+ny*ny);
-      if (overlap<depth*length) {
-        depth=overlap/length;
-        x=sign*nx/length;
-        y=sign*ny/length;
-      }
-    }
-  }
-  return {depth,x,y};
-}
-
-function softenContacts(arr, rx, ry, dt, note) {
-  for (const b of arr) {
-    if (note) bottleOutline(b);
-    const pressure = b.pressure ??= new Float32Array(48);
-    pressure.fill(0);
-  }
-  for (let i = 0; i < arr.length; i++) {
-    const a = arr[i];
-    for (let j = i+1; j < arr.length; j++) {
-      const b = arr[j], dx = (b.x-a.x)/rx, dy = (b.y-a.y)/ry;
-      const d = Math.hypot(dx,dy);
-      if (!d || d > (a.r+b.r)*1.16 + 2) continue;
-      const hit = note && bottleContact(a,b,dx,dy);
-      if (note && !hit) continue;
-      const ux = note ? hit.x : dx/d, uy = note ? hit.y : dy/d;
-      const gap = note ? -hit.depth : d - extent(a,ux,uy) - extent(b,-ux,-uy);
-      const load = .055 * clamp(1 - (gap-1.5)/Math.max(2,Math.min(a.r,b.r)*.1),0,1);
-      // Broad cosine lobes keep the contact curved. Saturate combined pressure smoothly.
-      for (let k = 0; k < dirs.length; k++) {
-        const dot = dirs[k][0]*ux + dirs[k][1]*uy;
-        (dot > 0 ? a : b).pressure[k] += load * dot**4;
-      }
-    }
-  }
-  for (const b of arr) {
-    const blend = 1 - Math.exp(-.075*dt);
-    for (let k = 0; k < dirs.length; k++) {
-      const target = b.rest[k] - .06*Math.tanh(b.pressure[k]/.06);
-      b.shape[k] += (target-b.shape[k])*blend;
-    }
-  }
-}
-
-// Slow only free movement. Each layout contains either Bubble or one bottle.
-function driftSpeed(count) {
-  if (count <= 5) return 1 - Math.max(0, count - 1) / 16;
-  if (count <= 8) return .75 - (count - 5) / 12;
-  if (count <= 10) return .50 - (count - 8) * .15;
-  // Approach 10% in crowded scenes without stopping entirely.
-  return .10 + .10 / (1 + (count - 10) / 4);
-}
-
-function layout(arr,t,dt,note,bottleId) {
+function layout(arr,t,dt,note,mini=false) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
-  const driftStep = dt * driftSpeed(arr.length) * BUBBLE_SPEED[preferences.speed];
+  const speed = BUBBLE_SPEED[preferences.speed];
+  const unit = note ? 100/scale : 1;
   const spread = preferences.size === 'equal' ? 0 : note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE;
   const weights = arr.map((_,i)=>1-spread*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
@@ -3053,16 +2990,25 @@ function layout(arr,t,dt,note,bottleId) {
     ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
     : bubbleBase(w,space.height,space.area,arr.length,sum,
         .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
-  const margin = note ? 0 : 1.4;
+  const box = note
+    ? {left:7,right:93,top:31,bottom:94}
+    : {left:0,right:w,top:0,bottom:space.height,
+       corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
+  Object.assign(box,{rx,ry,fixed:held?.b,tolerance:(mini ? .5 : .002)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
-  const count = arr.length;
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   arr.forEach((b,i)=>{
     const target = b.edit ? EDIT_RADIUS : base*weights[i];
+    const motion = b.motion ?? bubblePhysics.start(b);
+    motion.size = b.edit || !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
     const rate = b.fresh ? .09 : note ? .016 : .055;
     b.r += (target-b.r)*(1-Math.exp(-rate*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;
     b.col=b.col.map((v,k)=>v+(b.target[k]-v)*Math.min(1,.035*dt));
+    if (mini) {
+      bubblePhysics.drift(b,dt,speed,unit,rx,ry);
+      return;
+    }
     // Cache by settled size, independent of drift, contact and zoom.
     const radius = Math.floor(target*(note ? scale/100 : 1));
     if (!b.edit && (b.label?.name !== b.name || b.label.radius !== radius || b.label.due !== b.due)) {
@@ -3084,7 +3030,6 @@ function layout(arr,t,dt,note,bottleId) {
     const y2 = -stretch*Math.sin(angle)+ripple*Math.cos(b.id);
     const x3 = .018*Math.sin(seed+t*.00045);
     const y3 = .018*Math.cos(seed+t*.00045);
-    b.rest ??= b.shape.slice();
     for(let k=0;k<48;k++){
       const d2=dirs[k*2%48], d3=dirs[k*3%48];
       const v=1+x2*d2[0]+y2*d2[1]+x3*d3[0]+y3*d3[1];
@@ -3098,7 +3043,6 @@ function layout(arr,t,dt,note,bottleId) {
       return;
     }
     if (!note && !b.edit) b.y *= space.stretch;
-    if (!driftStep) b.glide = null;
     if (b.glide) {
       b.x += b.glide.x * rx * dt;
       b.y += b.glide.y * ry * dt;
@@ -3107,130 +3051,14 @@ function layout(arr,t,dt,note,bottleId) {
       b.glide.y *= decay;
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
-    // Accumulate time so adding or removing tasks does not jump to a new phase.
-    b.driftTime = (b.driftTime ?? 0) + driftStep * 16.7;
     if (b.edit) {
-      const phase = reduceMotion.matches ? 0 : t * .00065;
-      b.x = w - EDIT_RADIUS - 14 + Math.sin(phase) * 7;
-      b.y = EDIT_RADIUS + 14 + Math.sin(phase * 1.31) * 6;
-    } else if (note) driftInBottle(b,b.driftTime,driftStep,rx,ry,bottleId);
-    else driftBubble(b,b.driftTime,driftStep,i,count,space.height);
-  });
-  softenContacts(arr,rx,ry,dt,note);
-  if (note) arr.forEach(bottleOutline);
-  const bounds = arr.map(b=>{
-    const left=extent(b,-1,0)*rx, right=extent(b,1,0)*rx;
-    const top=extent(b,0,-1)*ry, bottom=extent(b,0,1)*ry;
-    return note ? [7+left,93-right,31+top,94-bottom] : [2+left,w-right-2,2+top,space.height-bottom-2];
-  });
-  for(let pass=0;pass<40;pass++){
-    let error=0;
-    for(let i=0;i<arr.length;i++){
-      const a=arr[i];
-      for(let j=i+1;j<arr.length;j++){
-        const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
-        const d=Math.hypot(dx,dy);
-        // The edit control is last in the collision list and stays on its own path.
-        if (b.edit && held?.b === a) continue;
-        if(d>(a.r+b.r)*1.12+margin) continue;
-        const hit=note && bottleContact(a,b,dx,dy);
-        if (note && !hit) continue;
-        const ux=note?hit.x:(d?dx/d:1), uy=note?hit.y:(d?dy/d:0);
-        const overlap=note?hit.depth:extent(a,ux,uy)+extent(b,-ux,-uy)+margin-d;
-        if(overlap<=0) continue;
-        error=Math.max(error,overlap);
-        if (note && pass === 0 && held?.b !== a && held?.b !== b) {
-          bouncePair(a,b,ux,uy);
-        }
-        const share=held?.b===a ? 0 : b.edit || held?.b===b ? 1 : .5;
-        a.x-=ux*rx*overlap*share;
-        a.y-=uy*ry*overlap*share;
-        b.x+=ux*rx*overlap*(1-share);
-        b.y+=uy*ry*overlap*(1-share);
-      }
+      b.x=w-EDIT_RADIUS-14;
+      b.y=EDIT_RADIUS+14;
+    } else {
+      bubblePhysics.drift(b,dt,speed,unit,rx,ry);
     }
-    arr.forEach((b,i)=>{
-      if(held?.b===b&&held.drag) return;
-      const [l,r,u,d]=bounds[i];
-      if (note && b.velocity && pass === 0) {
-        if (b.x<l) b.velocity.x=Math.abs(b.velocity.x);
-        if (b.x>r) b.velocity.x=-Math.abs(b.velocity.x);
-        if (b.y<u) b.velocity.y=Math.abs(b.velocity.y);
-        if (b.y>d) b.velocity.y=-Math.abs(b.velocity.y);
-      }
-      const x=b.x, y=b.y;
-      b.x=clamp(x,l,r); b.y=clamp(y,u,d);
-      if (!note && space.height>space.cornerY) avoidDeckToggle(b,space);
-      b.x=clamp(b.x,l,r); b.y=clamp(b.y,u,d);
-      error=Math.max(error,Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
-    });
-    if(error<(note ? .015 : margin*.035)) return;
-  }
-  // A wall can pin a growing pair. Limit growth until their centers move apart.
-  for (let i=0; i<arr.length; i++) {
-    const a=arr[i];
-    for (let j=i+1; j<arr.length; j++) {
-      const b=arr[j], dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
-      const d=Math.hypot(dx,dy);
-      if (d >= (a.r+b.r)*1.12+margin) continue;
-      if (note) {
-        const hit=bottleContact(a,b,dx,dy);
-        if (hit) {
-          const span=dx*hit.x+dy*hit.y+hit.depth;
-          const ratio=Math.max(0,1-hit.depth/span);
-          a.r*=ratio;
-          b.r*=ratio;
-        }
-        continue;
-      }
-      const ux=d?dx/d:1, uy=d?dy/d:0;
-      const span=extent(a,ux,uy)+extent(b,-ux,-uy);
-      if (span > 0 && d < span+margin*.8) {
-        const ratio=Math.max(0,d-margin*.8)/span;
-        a.r*=ratio;
-        b.r*=ratio;
-      }
-    }
-  }
-}
-
-// Integrate in equal-length units before converting to bottle percentages.
-function driftInBottle(b, time, dt, rx, ry, bottleId) {
-  const seed = b.id*2.4 + bottleId*1.7;
-  const speed = .016 + (b.id%7)*.0009;
-  const v = b.velocity ??= {x:speed*Math.cos(seed), y:speed*Math.sin(seed)};
-  const turn = .0025*Math.sin(time*.00032+seed)*dt;
-  const angle = Math.atan2(v.y,v.x) + turn;
-  const current = Math.hypot(v.x,v.y);
-  const next = current + (speed-current)*(1-Math.exp(-.012*dt));
-  v.x = Math.cos(angle)*next;
-  v.y = Math.sin(angle)*next;
-  b.x += v.x*rx*dt;
-  b.y += v.y*ry*dt;
-}
-
-// Exchange only the approaching component. Keep tangential motion for glancing hits.
-function bouncePair(a,b,ux,uy) {
-  const va=a.velocity, vb=b.velocity;
-  if (!va || !vb) return;
-  const closing = (va.x-vb.x)*ux + (va.y-vb.y)*uy;
-  if (closing <= 0) return;
-  const impulse = closing*.94;
-  va.x -= impulse*ux;
-  va.y -= impulse*uy;
-  vb.x += impulse*ux;
-  vb.y += impulse*uy;
-}
-
-function driftBubble(bubble, time, dt, index, count, height) {
-  const seed = bubble.id * 19;
-  const rate = .00045 + (seed % 17) * .000035;
-  const phase = time * .52 * rate + seed * 1.37;
-  const centerX = height < w*.6 ? w*(index+.5)/count : w/2;
-  const x = centerX + Math.sin(phase)*(16 + seed % 14)*Math.min(w,400)/100;
-  const y = height*.49 + Math.cos(phase*(1.1 + (seed % 7)*.08))*Math.min(height,620)*.2;
-  bubble.x += (x-bubble.x)*.00155*dt;
-  bubble.y += (y-bubble.y)*.00155*dt;
+  });
+  bubblePhysics.solve(arr,box,dt,mini);
 }
 
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {
@@ -3518,7 +3346,9 @@ cv.onpointerdown = event => {
     if (item.rise && !item.rise.position) return false;
     const dx = point.x - visible.x, dy = point.y - visible.y;
     const angle = ((Math.atan2(dy, dx) / T * 48) % 48 + 48) % 48;
-    return Math.hypot(dx, dy) < visible.r * item.shape[Math.floor(angle)];
+    const k=Math.floor(angle), fraction=angle-k;
+    const radius=item.shape[k]*(1-fraction)+item.shape[(k+1)%48]*fraction;
+    return Math.hypot(dx, dy) < visible.r * radius;
   });
   if (!bubble) {
     if (inside && event.button === 0) {
@@ -3673,18 +3503,17 @@ function drawBottleFlights(ms) {
 
 function updateBottleScenes(ms, dt) {
   const neighborId = adjacentBottle()?.id;
-  const bounds = bottleScroll.getBoundingClientRect();
+  const bounds = !bottleScroll.inert && zoom<1 && bottleScroll.getBoundingClientRect();
   for (const [id, scene] of bottleScenes) {
-    const button = deckButtons.get(id);
-    const rect = button?.getBoundingClientRect();
-    const miniatureVisible = zoom < 1 && rect && rect.right >= bounds.left && rect.left <= bounds.right;
+    const rect = bounds && deckButtons.get(id)?.getBoundingClientRect();
+    const miniatureVisible = rect && rect.right >= bounds.left && rect.left <= bounds.right;
     const expanded = zoom > 0 && (id === selectedBottle || id === neighborId);
     if (!miniatureVisible && !expanded) continue;
-    scene.time += ms * BUBBLE_SPEED[preferences.speed];
-    layout(scene.bubbles, scene.time, dt, true, id);
+    if (expanded) scene.time += ms;
+    layout(scene.bubbles, scene.time, dt, true, !expanded);
     if (!miniatureVisible) continue;
 
-    // Both sizes use the same centers and deformation state.
+    // Miniatures retain the same positions and headings without solving dented outlines.
     const ratio = .64;
     for (const bubble of scene.bubbles) {
       const oval = bubble.miniature;
@@ -3698,7 +3527,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms*BUBBLE_SPEED[preferences.speed];layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

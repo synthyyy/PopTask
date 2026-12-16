@@ -17,6 +17,7 @@ const bubblePhysics = (() => {
   const dirs = Array.from({length:N}, (_,k) => [Math.cos(TAU*k/N), Math.sin(TAU*k/N)]);
   const dentLimit = .80, bulgeLimit = .10;
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
+  const contactGapMs = 180;
   const circle = new Float64Array(dirs.flat());
   const compliance = [1.15, 1, .85]; // Small, medium, large.
   const lerp = (a,b,t) => a+(b-a)*t;
@@ -28,6 +29,7 @@ const bubblePhysics = (() => {
     b.motion = {
       x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
       active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
+      clock:0, contacts:new WeakMap(), walls:new Map(),
       base:new Float64Array(N).fill(1), impact:0, flex:null,
       profile:new Float32Array(N), load:new Float32Array(N),
       outline:circle, n:circle.length, radius:1,
@@ -297,11 +299,15 @@ const bubblePhysics = (() => {
 
   function reflect(b,x,y,depth) {
     const m=b.motion, closing=m.vx*x+m.vy*y;
-    const impact=strength(closing,depth,b.r,m.unit);
-    imprint(b,x,y,impact,closing);
+    const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
+    const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
+    m.walls.set(side,m.clock);
+    const strike=closing>0 && !resting;
+    const impact=strike ? strength(closing,depth,b.r,m.unit) : depth/(2*Math.max(b.r,m.unit));
+    imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
     if (closing>0 && !b.fresh && !m.mini && !m.pinned) {
-      setNormal(b,x,y,-releaseSpeed(closing,dent(b,x,y),false,impact));
+      setNormal(b,x,y,strike ? -releaseSpeed(closing,dent(b,x,y),false,impact) : 0);
     }
   }
 
@@ -317,21 +323,30 @@ const bubblePhysics = (() => {
     if (!v.remaining) m.recoil=null;
   }
 
-  function contact(a,b,x,y,distance,depth,tolerance) {
+  function contact(a,b,x,y,distance,depth) {
     const ma=a.motion, mb=b.motion;
     const va=ma.vx*x+ma.vy*y, vb=mb.vx*x+mb.vy*y;
     const closing=va-vb;
     if (!ma.pinned) steer(ma,x,y);
     if (!mb.pinned) steer(mb,-x,-y);
     if (ma.mini || a.edit || b.edit) return;
-    if (closing<=0 && depth<=tolerance && ma.lastX!==undefined && mb.lastX!==undefined) return;
-    const impact=strength(closing,depth,Math.min(a.r,b.r),ma.unit);
-    imprint(a,x,y,impact,closing);
-    imprint(b,-x,-y,impact,closing);
+    // Keep contact history per pair, independent of task order. Recovery
+    // can briefly open a gap without the bubbles actually flying apart.
+    const last=ma.contacts.get(mb);
+    const resting=last!==undefined && ma.clock-last<contactGapMs;
+    ma.contacts.set(mb,ma.clock);
+    mb.contacts.set(ma,mb.clock);
+    const strike=closing>0 && !resting;
+    // Use a low-gain pressure response for residual overlap. Never feed
+    // solver corrections back into the oscillator.
+    const impact=strike ? strength(closing,depth,Math.min(a.r,b.r),ma.unit)
+      : Math.min(1,2*depth/(a.r+b.r));
+    imprint(a,x,y,impact,strike?closing:0);
+    imprint(b,-x,-y,impact,strike?closing:0);
     if (closing<=0 || a.fresh || b.fresh) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
-    const outgoing=releaseSpeed(closing,compression,dragged,impact);
+    const outgoing=strike ? releaseSpeed(closing,compression,dragged,impact) : 0;
     if (ma.pinned || mb.pinned) {
       // The pointer's constrained displacement is not a free-body velocity.
       // Transfer only the released motion, with a bound for fast swipes.
@@ -349,7 +364,7 @@ const bubblePhysics = (() => {
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,impact,closing) {
-    if (b.edit || !b.r || b.motion.mini) return;
+    if (b.edit || !b.r || b.motion.mini || impact<.0001) return;
     b.motion.active=true;
     b.motion.impact=Math.max(b.motion.impact,impact);
     if (closing>0) excite(b.motion,x,y,impact);
@@ -495,6 +510,7 @@ const bubblePhysics = (() => {
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
+      m.clock+=dt*16.7;
       m.pinned=b===fixed;
       if (m.pinned) {
         m.recoil=null;
@@ -538,7 +554,7 @@ const bubblePhysics = (() => {
           const overlap=span(a,b,x,y,d)-d;
           if (overlap<=0) continue;
           if (!pass) {
-            contact(a,b,x,y,d,overlap,box.tolerance);
+            contact(a,b,x,y,d,overlap);
             if (a===fixed || b===fixed) {
               fixed.motion.resistance=Math.max(fixed.motion.resistance,overlap/fixed.motion.unit);
             }

@@ -1,5 +1,13 @@
 'use strict';
 
+const DRAG_DEFORMATION_CONFIG = {
+  softness: .85, // 圧縮のしやすさ
+  minRadiusRatio: .17, // 最小半径比
+  maxRadiusRatio: 1.55, // 最大半径比
+  deformationResponse: .76, // 60fpsでの変形追従率
+  recoveryResponse: .11, // 60fpsでの復元率
+};
+
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 1.5,
   restitution: .85,
@@ -302,7 +310,7 @@ const bubblePhysics = (() => {
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
     m.walls.set(side,m.clock);
-    const strike=closing>0 && !resting;
+    const strike=closing>0 && !resting && !m.pressed;
     const impact=strike ? strength(closing,depth,b.r,m.unit) : depth/(2*Math.max(b.r,m.unit));
     imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
@@ -336,7 +344,7 @@ const bubblePhysics = (() => {
     const resting=last!==undefined && ma.clock-last<contactGapMs;
     ma.contacts.set(mb,ma.clock);
     mb.contacts.set(ma,mb.clock);
-    const strike=closing>0 && !resting;
+    const strike=closing>0 && !resting && !ma.pressed && !mb.pressed;
     // Use a low-gain pressure response for residual overlap. Never feed
     // solver corrections back into the oscillator.
     const impact=strike ? strength(closing,depth,Math.min(a.r,b.r),ma.unit)
@@ -364,7 +372,7 @@ const bubblePhysics = (() => {
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,impact,closing) {
-    if (b.edit || !b.r || b.motion.mini || impact<.0001) return;
+    if (b.edit || !b.r || b.motion.mini || b.motion.soft || impact<.0001) return;
     b.motion.active=true;
     b.motion.impact=Math.max(b.motion.impact,impact);
     if (closing>0) excite(b.motion,x,y,impact);
@@ -403,7 +411,10 @@ const bubblePhysics = (() => {
   }
 
   function dragStep(b,unit,dt) {
-    return travelLimit(b,unit,dt)/(1+2*b.motion.resistance);
+    const step=travelLimit(b,unit,dt)/(1+2*b.motion.resistance);
+    // A compressed bubble can have a much smaller contact radius. Never
+    // advance past a neighbor's center in a long frame.
+    return b.motion.soft ? Math.min(step,b.r*.13,b.r*b.motion.narrowest*.5) : step;
   }
 
   function curveContact(b,box) {
@@ -490,7 +501,7 @@ const bubblePhysics = (() => {
     const u=Math.abs(x), v=Math.abs(y);
     // Inverse area favors the larger bubble. A pointer pushing into a
     // crowded group yields first, instead of driving through the group.
-    const wa=b.r*b.r*(ma.pinned?12:1), wb=b.edit ? 0 : a.r*a.r*(mb.pinned?12:1);
+    const wa=b.r*b.r*(ma.pinned && !ma.pressed?12:1), wb=b.edit ? 0 : a.r*a.r*(mb.pinned && !mb.pressed?12:1);
     const scale=depth/(wa+wb || 1);
     let da=Math.min(ax,scale*wa*u), ea=Math.min(ay,scale*wa*v);
     let db=Math.min(bx,scale*wb*u), eb=Math.min(by,scale*wb*v);
@@ -505,11 +516,120 @@ const bubblePhysics = (() => {
     b.x+=Math.sign(x)*rx*db; b.y+=Math.sign(y)*ry*eb;
   }
 
+  // Reuse the normal solver's scratch arrays while the contour is driven
+  // by the pointer. Walk the contact patch in order, once per pair.
+  function enlist(b,queue) {
+    const m=b.motion;
+    m.order=queue.length;
+    m.pressed=m.soft=m.active=true;
+    m.load.fill(0);
+    m.profile.fill(0);
+    m.flex=null;
+    m.impact=m.squeezeX=m.squeezeY=0;
+    m.spring.fill(0);
+    queue.push(b);
+  }
+
+  function press(b,x,y,compression) {
+    if (compression<=0) return;
+    const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
+    const ratio=Math.max(cfg.minRadiusRatio,1-cfg.softness*compression);
+    const pressure=1/(ratio*ratio)-1;
+    for (let k=0;k<N;k++) {
+      const dot=dirs[k][0]*x+dirs[k][1]*y;
+      if (dot>0) m.load[k]=Math.max(m.load[k],pressure*dot*dot);
+      m.profile[k]=Math.max(m.profile[k],(1-ratio)*(1-dot*dot));
+    }
+  }
+
+  function collectPressure(group,box) {
+    const {fixed,rx,ry}=box, queue=[];
+    enlist(fixed,queue);
+    for (const a of queue) {
+      const m=a.motion, r=a.r;
+      if (!r) continue;
+      press(a,-1,0,1-(a.x-box.left)/(rx*r));
+      press(a,1,0,1-(box.right-a.x)/(rx*r));
+      press(a,0,-1,1-(a.y-box.top)/(ry*r));
+      press(a,0,1,1-(box.bottom-a.y)/(ry*r));
+      for (const b of group) {
+        if (b.edit || !b.r || (b.motion.pressed && b.motion.order<=m.order)) continue;
+        const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
+        const reach=r*m.radius+b.r*b.motion.radius;
+        if (dx*dx+dy*dy>=reach*reach) continue;
+        const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
+        const overlap=span(a,b,x,y,d)-d;
+        if (overlap<=0) continue;
+        if (!b.motion.pressed) enlist(b,queue);
+        const compression=Math.max(overlap,r+b.r-d)/(r+b.r);
+        press(a,x,y,compression);
+        press(b,-x,-y,compression);
+      }
+    }
+  }
+
+  // Limit only the outward part of the profile. A nearby surface can
+  // block stretching, but cannot create a dent until there is contact.
+  function freeStretch(b,group,box) {
+    const m=b.motion, r=b.r, {rx,ry}=box;
+    const max=DRAG_DEFORMATION_CONFIG.maxRadiusRatio;
+    for (let k=0;k<N;k++) {
+      const [x,y]=dirs[k];
+      const horizontal=x>0 ? box.right-b.x : b.x-box.left;
+      const vertical=y>0 ? box.bottom-b.y : b.y-box.top;
+      m.hit[k]=Math.max(1,Math.min(max,horizontal/(rx*r*Math.abs(x)||1e-9),
+        vertical/(ry*r*Math.abs(y)||1e-9)));
+    }
+    for (const other of group) {
+      if (other===b || other.edit) continue;
+      const x=(other.x-b.x)/rx,y=(other.y-b.y)/ry;
+      const reach=max*r+other.motion.radius*other.r;
+      if (x*x+y*y>=reach*reach) continue;
+      const d=Math.hypot(x,y)||1;
+      const gap=Math.max(r,d-other.r*other.motion.radius);
+      for (let k=0;k<N;k++) {
+        const projection=(dirs[k][0]*x+dirs[k][1]*y)*r/d;
+        if (projection>0) m.hit[k]=Math.min(m.hit[k],gap/projection);
+      }
+    }
+  }
+
+  function dragContour(b,dt,group,box) {
+    const m=b.motion, cfg=DRAG_DEFORMATION_CONFIG;
+    const follow=1-(1-cfg.deformationResponse)**dt;
+    const recover=1-(1-cfg.recoveryResponse)**dt;
+    if (m.pressed) {
+      freeStretch(b,group,box);
+      for (let k=0;k<N;k++) {
+        const stretch=Math.min(m.hit[k]-1,m.profile[k]*.9);
+        m.hit[k]=(1+stretch)/Math.sqrt(1+m.load[k]*(1+stretch)**2);
+      }
+    }
+    let remaining=0, narrowest=1;
+    for (let k=0;k<N;k++) {
+      const target=m.pressed ? (m.hit[(k+N-1)%N]+2*m.hit[k]+m.hit[(k+1)%N])*.25 : 1;
+      const old=b.shape[k];
+      const response=Math.abs(target-1)>Math.abs(old-1) || (target<1 && old>1) ? follow : recover;
+      const r=lerp(old,target,response);
+      b.shape[k]=m.base[k]=r;
+      narrowest=Math.min(narrowest,r);
+      remaining=Math.max(remaining,Math.abs(r-1));
+    }
+    m.narrowest=narrowest;
+    if (remaining<.0001) {
+      m.active=m.soft=false;
+      m.hit.fill(0);
+      m.base.fill(1);
+      b.shape.fill(1);
+    }
+  }
+
   function solve(group,box,dt,mini) {
     const {rx,ry,fixed}=box;
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
+      m.pressed=false;
       m.clock+=dt*16.7;
       m.pinned=b===fixed;
       if (m.pinned) {
@@ -526,7 +646,12 @@ const bubblePhysics = (() => {
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
-      if (!mini && m.active) deform(b,dt);
+    }
+    if (!mini && box.dragging && fixed && group.includes(fixed)) collectPressure(group,box);
+    for (const b of group) {
+      const m=b.motion;
+      if (!mini && m.soft) dragContour(b,dt,group,box);
+      else if (!mini && m.active) deform(b,dt);
       if (mini || !m.active) {
         m.outline=circle;
         m.n=circle.length;
@@ -555,7 +680,7 @@ const bubblePhysics = (() => {
           if (overlap<=0) continue;
           if (!pass) {
             contact(a,b,x,y,d,overlap);
-            if (a===fixed || b===fixed) {
+            if ((a===fixed || b===fixed) && !fixed.motion.pressed) {
               fixed.motion.resistance=Math.max(fixed.motion.resistance,overlap/fixed.motion.unit);
             }
           }

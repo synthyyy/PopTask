@@ -71,6 +71,10 @@
 #add-bottle::after{content:"";position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
 #edit-tasks{position:absolute;left:0;top:0;border-radius:50%;padding:0;background:transparent;touch-action:none}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}
+html.bottle-open,html.bottle-open body{overflow:hidden;overscroll-behavior:none}
+.bottle-open #stage,.bottle-open #edit-bottle{touch-action:none}
+/* Include the side gutters without resizing the canvas or its hit coordinates. */
+.bottle-open #stage::before{content:"";position:absolute;inset:0 calc(-1 * max(14px,env(safe-area-inset-right))) 0 calc(-1 * max(14px,env(safe-area-inset-left)))}
 #edit-bottle.cap-edit{inset:0 auto auto 0;background:transparent;border:0}
 #edit-bottle.cap-edit svg{width:19px;height:19px}
 #bottle-form.bubble-editor #bottle-task-list{max-height:clamp(96px,calc(var(--view-height,100dvh) - 112px),480px);margin-bottom:0}

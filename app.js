@@ -861,7 +861,7 @@ editTasks.onclick = () => {
   showBottleEditor(null, editTasks, {bubbleTasks:true});
 };
 editBottle.onclick = event => {
-  if (held || gesture || bottleSwipe || bottleSlide) return;
+  if (held || gesture || bottleSwipe || bottleSlide || (event.detail && capSwipeMoved)) return;
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   if (bottle) showBottleEditor(bottle, event.currentTarget);
 };
@@ -2144,6 +2144,7 @@ function open(value, id = selectedBottle) {
   }
   if (inside !== value) bottleSession = value ? new WeakMap() : null;
   inside = value;
+  document.documentElement.classList.toggle('bottle-open', value);
   updateUndoButton();
   held = null;
   highlightBottle(null);
@@ -3493,7 +3494,14 @@ function finishPop(b,duration) {
   }
 }
 
-// Lock one direction per gesture. Bubble hits never enter this path.
+const bubbleStage = $('stage');
+let capSwipeMoved = false;
+// Safari can start viewport rubber-banding before a pointer move is delivered.
+// Keep this local to the stage so editor lists and text fields still scroll.
+bubbleStage.addEventListener('touchmove', event => {
+  if (inside && event.cancelable) event.preventDefault();
+}, {passive:false});
+
 function moveBottleSwipe(event) {
   const swipe = bottleSwipe;
   const dy = event.clientY - swipe.y;
@@ -3501,10 +3509,11 @@ function moveBottleSwipe(event) {
   // A sideways start can still become a downward dismissal. Once pulling
   // down, never expose another bottle during the same gesture.
   const sideways = Math.abs(dx);
+  if (swipe.cap && Math.hypot(dx,dy)>9) capSwipeMoved = true;
   if (swipe.axis !== 'down' && dy > 9 && dy >= sideways * .8) {
     swipe.axis = 'down';
     bottleSlide = 0;
-  } else if (!swipe.axis && sideways > 20 && sideways > Math.abs(dy) * 1.6) {
+  } else if (!swipe.cap && !swipe.axis && sideways > 20 && sideways > Math.abs(dy) * 1.6) {
     swipe.axis = 'horizontal';
   }
   if (swipe.axis === 'horizontal') {
@@ -3514,10 +3523,13 @@ function moveBottleSwipe(event) {
   if (swipe.axis === 'down') bottlePull = clamp(dy, 0, h * .65);
 }
 
-cv.onpointerdown = event => {
+bubbleStage.onpointerdown = event => {
+  const cap = editBottle.contains(event.target);
+  if (cap) capSwipeMoved = false;
+  if (event.target !== cv && !(inside && (cap || event.target === bubbleStage))) return;
   if (gesture || held || bottleSwipe || bottleSlide || bottlePull > 3 || Math.abs(zoom - Number(inside)) > .08) return;
   const point = pos(event);
-  const bubble = [...(inside ? notes : balls)].reverse().find(item => {
+  const bubble = event.target === cv && [...(inside ? notes : balls)].reverse().find(item => {
     const visible = screen(item, inside);
     if (item.rise && !item.rise.position) return false;
     const dx = point.x - visible.x, dy = point.y - visible.y;
@@ -3528,8 +3540,8 @@ cv.onpointerdown = event => {
   });
   if (!bubble) {
     if (inside && event.button === 0) {
-      bottleSwipe = {id:event.pointerId, x:event.clientX, y:event.clientY, point};
-      cv.setPointerCapture(event.pointerId);
+      bottleSwipe = {id:event.pointerId, x:event.clientX, y:event.clientY, point, cap};
+      (cap ? editBottle : event.target).setPointerCapture(event.pointerId);
     } else waves.push({ ...point, r: 3, age: 0 });
     return;
   }
@@ -3542,7 +3554,7 @@ cv.onpointerdown = event => {
   held = { b: bubble, start: performance.now(), sx: point.x, sy: point.y, ...point, drag: false, id: event.pointerId };
   cv.setPointerCapture(event.pointerId);
 };
-cv.onpointermove = event => {
+bubbleStage.onpointermove = event => {
   if (bottleSwipe?.id === event.pointerId) return moveBottleSwipe(event);
   if (held?.id !== event.pointerId) return;
   const point = pos(event);
@@ -3558,7 +3570,7 @@ cv.onpointermove = event => {
     if (!inside) bottleScroll.classList.add('dragging');
   }
 };
-cv.onpointerup = event => {
+bubbleStage.onpointerup = event => {
   if (bottleSwipe?.id === event.pointerId) {
     moveBottleSwipe(event);
     const swipe = bottleSwipe;
@@ -3571,7 +3583,7 @@ cv.onpointerup = event => {
         bottleSlide = offset;
       }
     } else if (bottlePull >= clamp(h * .16, 56, 110)) open(false);
-    else if (!swipe.axis) waves.push({...swipe.point, r:3, age:0});
+    else if (!swipe.axis && !swipe.cap) waves.push({...swipe.point, r:3, age:0});
     return;
   }
   if (held?.id !== event.pointerId) return;
@@ -3601,7 +3613,7 @@ cv.onpointerup = event => {
     waves.push({ ...point, r: 3, age: 0 });
   }
 };
-cv.onpointercancel = cv.onlostpointercapture = event => {
+bubbleStage.onpointercancel = bubbleStage.onlostpointercapture = event => {
   if (bottleSwipe?.id === event.pointerId) bottleSwipe = null;
   if (held?.id === event.pointerId) endCanvasDrag();
 };

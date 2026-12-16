@@ -30,6 +30,8 @@ const bubblePhysics = (() => {
   const dentLimit = .80, bulgeLimit = .10;
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const contactGapMs = 180;
+  // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
+  const unstick = {window:72, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
   const compliance = [1.15, 1, .85]; // Small, medium, large.
   const lerp = (a,b,t) => a+(b-a)*t;
@@ -322,11 +324,24 @@ const bubblePhysics = (() => {
     m.recoil={x:vx,y:vy,remaining:duration,duration};
   }
 
+  function trackContact(b,x,y,depth) {
+    const m=b.motion;
+    if (m.mini || m.pressed || m.pinned || b.edit || !m.propulsion) return;
+    if (depth>m.contactDepth) {
+      m.contactDepth=depth;
+      m.touchAt=m.clock;
+      m.normalX=x; m.normalY=y;
+    }
+    // Use the existing damped film response without starting another bounce.
+    if (m.sliding && !m.soft) imprint(b,x,y,unstick.pressure*m.yielding,0);
+  }
+
   function reflect(b,x,y,depth) {
     const m=b.motion, closing=m.vx*x+m.vy*y;
     // A constraint pass may push a neighbor into a wall. Resolve its
     // position only; it did not arrive with a new impact velocity.
     if (m.correcting) return;
+    trackContact(b,x,y,depth);
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
     m.walls.set(side,m.clock);
@@ -353,6 +368,8 @@ const bubblePhysics = (() => {
 
   function contact(a,b,x,y,distance,depth) {
     const ma=a.motion, mb=b.motion;
+    trackContact(a,x,y,depth);
+    trackContact(b,-x,-y,depth);
     const va=ma.vx*x+ma.vy*y, vb=mb.vx*x+mb.vy*y;
     const closing=va-vb;
     if (!ma.pinned) steer(ma,x,y);
@@ -684,7 +701,7 @@ const bubblePhysics = (() => {
 
   // With opposing contacts the normal forces can cancel. Probe a short
   // distance in 12 directions and slide toward the least obstructed one.
-  function openDirection(b,group,box,biasX,biasY) {
+  function openDirection(b,group,box,biasX,biasY,normal=null) {
     const {rx,ry,unit}=box;
     const probe=Math.min(b.r*.5,32*unit);
     let best=-Infinity, direction=dirs[0];
@@ -698,7 +715,8 @@ const bubblePhysics = (() => {
         const dx=(px-o.x)/rx, dy=(py-o.y)/ry;
         gap=Math.min(gap,Math.sqrt(dx*dx+dy*dy)-b.r-o.r);
       }
-      const score=gap+probe*(biasX*x+biasY*y);
+      const across=normal ? normal.normalX*x+normal.normalY*y : 0;
+      const score=gap+probe*(biasX*x+biasY*y-.65*across*across);
       if (score>best) { best=score; direction=dirs[k]; }
     }
     return direction;
@@ -720,15 +738,19 @@ const bubblePhysics = (() => {
     }
     m.elapsed+=dt;
     m.expected+=m.propulsion*dt;
-    if (m.elapsed<72) return;
+    if (m.elapsed<unstick.window) return;
     m.tracking=false;
     const dx=(b.x-m.originX)/box.rx, dy=(b.y-m.originY)/box.ry;
-    if (Math.hypot(dx,dy)<.32*m.expected) {
+    const travel=Math.hypot(dx,dy);
+    const jam=m.clock-m.touchAt<unstick.recentContactMs &&
+      travel<unstick.progress*m.expected;
+    if (jam || travel<.32*m.expected) {
       // A curved wall or another drifting bubble can block a promising
       // opening. On another stalled interval, favor a different route.
       const bias=m.route ? -.9 : .08;
-      m.route=openDirection(b,group,box,bias*m.x,bias*m.y);
-      m.routeTime=78;
+      m.route=openDirection(b,group,box,bias*m.x,bias*m.y,jam ? m : null);
+      m.routeTime=unstick.window+6;
+      m.sliding=jam;
     }
   }
 
@@ -822,6 +844,8 @@ const bubblePhysics = (() => {
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
       if (m.pressed || b===fixed || !m.propulsion) m.route=null;
+      if (!m.route) m.sliding=false;
+      m.contactDepth=0;
       // Ease the transition between center correction and film compression.
       if (!mini) m.yielding=lerp(m.yielding || 0,m.route ? 1 : 0,1-Math.exp(-.15*dt));
       if (m.pressed && m.active) beginSoftContour(b);
@@ -841,6 +865,19 @@ const bubblePhysics = (() => {
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
+      // Apply a bounded tangential displacement after velocity sampling.
+      // Blend changes of contact normal instead of flipping on every contact.
+      if (m.sliding || m.slipX || m.slipY) {
+        const active=m.sliding && !m.soft && m.clock-m.touchAt<contactGapMs;
+        const tx=-m.normalY, ty=m.normalX;
+        const speed=active ? (tx*m.route[0]+ty*m.route[1])*unstick.slide : 0;
+        const blend=m.pinned || m.pressed || !m.propulsion ? 1 : 1-Math.exp(-.09*dt);
+        m.slipX=lerp(m.slipX || 0,tx*speed,blend);
+        m.slipY=lerp(m.slipY || 0,ty*speed,blend);
+        if (Math.abs(m.slipX)+Math.abs(m.slipY)<.001) m.slipX=m.slipY=0;
+        b.x+=m.slipX*m.propulsion*rx*dt;
+        b.y+=m.slipY*m.propulsion*ry*dt;
+      }
     }
     if (!mini && box.dragging) collectPressure(group,box);
     for (const b of group) {

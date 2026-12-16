@@ -9,6 +9,7 @@ const DRAG_DEFORMATION_CONFIG = {
   deformationResponse: .76, // 60fpsでの変形追従率
   recoveryResponse: .055, // 60fpsでの復元率
   growthPerFrame: .65, // 60fpsでの半径の最大回復量（px）
+  releaseMobility: .12, // 戻れずにいる輪郭の変形量を移動に使う割合
 };
 
 const REBOUND_CONFIG = {
@@ -42,6 +43,7 @@ const bubblePhysics = (() => {
       active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
       clock:0, contacts:new WeakMap(), walls:new Map(),
       base:new Float64Array(N).fill(1), impact:0, flex:null,
+      blocked:0, slideX:0, slideY:0,
       profile:new Float32Array(N), load:new Float32Array(N),
       outline:circle, n:circle.length, radius:1,
     };
@@ -523,6 +525,8 @@ const bubblePhysics = (() => {
   // bubbles already deformed or actually under pressure.
   function beginSoftContour(b) {
     const m=b.motion;
+    m.blocked=0;
+    m.slideX=m.slideY=0;
     m.soft=m.active=true;
     m.shrink=0;
     m.load.fill(0);
@@ -648,16 +652,53 @@ const bubblePhysics = (() => {
     }
   }
 
+  // With opposing contacts the normal forces can cancel. Probe a short
+  // distance in 12 directions and slide toward the least obstructed one.
+  function releasePressure(b,group,box,dt) {
+    const m=b.motion, {rx,ry,unit}=box;
+    const strain=b.r*Math.max(0,1-m.narrowest);
+    const pressure=m.blocked;
+    m.blocked=0;
+    if (m.pinned || pressure<=.04*unit || strain<=.02*unit) return;
+    const probe=Math.min(b.r*.5,32*unit);
+    let best=-Infinity, ux=0, uy=0;
+    for (let k=0;k<N;k+=4) {
+      const [x,y]=dirs[k];
+      const px=b.x+probe*x*rx, py=b.y+probe*y*ry;
+      let gap=Math.min((px-box.left)/rx,(box.right-px)/rx,
+        (py-box.top)/ry,(box.bottom-py)/ry)-b.r;
+      for (const o of group) {
+        if (o===b) continue;
+        const dx=(px-o.x)/rx, dy=(py-o.y)/ry;
+        gap=Math.min(gap,Math.sqrt(dx*dx+dy*dy)-b.r-o.r);
+      }
+      // Keep the previous route through nearly equal openings. Opposite
+      // sides of a contact prefer opposite tangents in a symmetric jam.
+      const score=gap+probe*(.18*(m.slideX*x+m.slideY*y)+.04*(m.blockX*y-m.blockY*x));
+      if (score>best) { best=score; ux=x; uy=y; }
+    }
+    m.slideX=ux; m.slideY=uy;
+    const step=Math.min(strain*DRAG_DEFORMATION_CONFIG.releaseMobility,
+      1.6*unit,pressure*6)*dt;
+    // Position correction only: velocity has already been sampled.
+    b.x+=ux*step*rx;
+    b.y+=uy*step*ry;
+  }
+
   // If position correction could not make room, withhold only this frame's
   // growth facing the obstruction. Never shrink past the previous contour.
   function deferGrowth(b,x,y,depth) {
     const m=b.motion;
     if (!m.soft) return;
+    if (depth>m.blocked) {
+      m.blocked=depth;
+      m.blockX=x; m.blockY=y;
+    }
     let changed=false;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot<=0 || b.shape[k]<=m.profile[k]) continue;
-      b.shape[k]=m.base[k]=Math.max(m.profile[k],b.shape[k]-depth*dot*dot/b.r);
+      b.shape[k]=m.base[k]=Math.max(m.profile[k],b.shape[k]-depth*Math.min(1,2*dot)/b.r);
       changed=true;
     }
     if (changed) outline(b);
@@ -713,7 +754,10 @@ const bubblePhysics = (() => {
       const m=b.motion;
       if (!mini && m.soft) {
         dragContour(b,dt,group,box);
-        if (!m.pressed && m.soft) recovering=true;
+        if (!m.pressed && m.soft) {
+          recovering=true;
+          if (m.blocked) releasePressure(b,group,box,dt);
+        }
       }
       else if (!mini && m.active) deform(b,dt);
       if (mini || !m.active) {

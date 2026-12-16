@@ -691,7 +691,7 @@ function swipeableEditorRow(face, onDelete) {
     const distance = start.x - event.clientX;
     if (event.type === 'pointerup' && distance >= slot.offsetWidth / 2 &&
         distance > Math.abs(event.clientY - start.y)) {
-      onDelete();
+      onDelete(distance);
     }
   }
   slot.onpointerup = slot.onpointercancel = slot.onlostpointercapture = finishSwipe;
@@ -699,15 +699,28 @@ function swipeableEditorRow(face, onDelete) {
   return slot;
 }
 
-function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
+function removeEditorTask(task) {
+  if (bottleForm.classList.contains('bubble-editor') && !reduceMotion.matches) {
+    const bubble = balls.find(b => b.id === task.id);
+    // The canvas pauses behind the editor. Start the fade when it resumes.
+    if (bubble) pops.push({...snapshotBurst(bubble,false), removed:true, started:null});
+  }
+  remove(task);
+}
+
+function renderBottleTasks(scrollTop = bottleTaskList.scrollTop, deletedId, swipeDistance = 0) {
+  const exit = deletedId != null && !reduceMotion.matches && bottleForm.classList.contains('bubble-editor')
+    ? bottleTaskList.querySelector('[data-id="' + deletedId + '"]') : null;
+  const height = exit?.offsetHeight;
+  const next = exit?.nextElementSibling?.dataset.id;
   const tasks = records.filter(inEditorList);
   bottleTaskList.replaceChildren();
   tasks.forEach((task, index) => {
     const face = document.createElement('div');
     face.className = 'bottle-task';
-    const row = swipeableEditorRow(face, () => {
-      remove(task);
-      renderBottleTasks();
+    const row = swipeableEditorRow(face, distance => {
+      removeEditorTask(task);
+      renderBottleTasks(bottleTaskList.scrollTop, task.id, distance);
     });
     row.dataset.id = task.id;
     const dot = document.createElement('span');
@@ -725,6 +738,7 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
     handle.setAttribute('aria-label', tr('Reorder ') + task.name);
     handle.onpointerdown = event => {
       if (taskDrag || !event.isPrimary || event.button !== 0) return;
+      bottleTaskList.querySelector('.editor-slot[inert]')?.remove();
       event.preventDefault();
       bottleTaskList.setPointerCapture(event.pointerId);
       const offset = event.clientY - row.getBoundingClientRect().top;
@@ -734,6 +748,24 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop) {
     face.append(dot, name, handle);
     bottleTaskList.append(row);
   });
+  if (exit && height) {
+    const endHeight = tasks.length ? 0 : bottleTaskList.offsetHeight;
+    exit.inert = true;
+    exit.removeAttribute('data-id');
+    exit.style.overflow = 'hidden';
+    const before = bottleTaskList.querySelector('[data-id="' + next + '"]');
+    bottleTaskList.insertBefore(exit,before);
+    if (swipeDistance) {
+      exit.querySelector('.bottle-task').animate(
+        {transform:['translateX(-'+swipeDistance+'px)','translateX(-100%)']},
+        {duration:150,easing:easeOut,fill:'forwards'});
+    }
+    exit.animate([
+      {height:height+'px',opacity:1},
+      {height:height+'px',opacity:.7,offset:.32},
+      {height:endHeight+'px',opacity:0}
+    ],{duration:280,easing:easeOut,fill:'forwards'}).onfinish=()=>exit.remove();
+  }
   bottleTaskList.scrollTop = scrollTop;
 }
 
@@ -1074,7 +1106,7 @@ function finishTaskEditor() {
   editingTask = null;
   if (editing?.inBottle) {
     $('bottle-modal').inert = false;
-    renderBottleTasks(editing.added ? 0 : bottleTaskList.scrollTop);
+    renderBottleTasks(editing.added ? 0 : bottleTaskList.scrollTop, editing.deletedId);
     const button = bottleTaskList.querySelector('[data-id="' + editing.task?.id + '"] .name');
     (button ?? $('add-bottle-task')).focus({ preventScroll: true });
     return;
@@ -1104,7 +1136,10 @@ function deleteEditedTask(editor) {
     if (!confirm(archived ? tr('Delete this task from the selected day?') : tr('Delete this task from Completed and Calendar?'))) return;
     if (archived) return updateArchivedTask(null, false, editor);
   }
-  remove(task);
+  if (editor.inBottle) {
+    editor.deletedId = task.id;
+    removeEditorTask(task);
+  } else remove(task);
   if (editor === editingTask) closeTaskEditor();
 }
 $('task-edit-form').addEventListener('keydown', event => {
@@ -3476,6 +3511,19 @@ function drawAfterglow(effect,t) {
 function drawBursts(now) {
   const cfg=BURST_CONFIG, duration=cfg.shrinkDurationMs+cfg.expandDurationMs;
   if (pops.length) pops=pops.filter(b=>{
+    if (b.removed) {
+      b.started ??= now;
+      const t=Math.min(1,(now-b.started)/280);
+      if (t>=1 || inside || reduceMotion.matches || balls.some(item=>item.id===b.id)) return false;
+      const scale=1-t*t*(3-2*t);
+      c.save();
+      c.translate(b.x,b.y);
+      c.scale(scale,scale);
+      c.translate(-b.x,-b.y);
+      draw(b,false,1-t);
+      c.restore();
+      return true;
+    }
     b.age=Math.max(0,now-b.started);
     if (b.age<duration) {
       drawPoppingBubble(b);

@@ -3161,7 +3161,7 @@ function layout(arr,t,dt,note,mini=false) {
         // move the center through a neighbor and reverse the contact normal.
         const dx=((note?(held.x-g.x)/g.sx:held.x)-b.x)/rx;
         const dy=((note?(held.y-g.y)/g.sy:held.y)-b.y)/ry;
-        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt)/(Math.hypot(dx,dy)||1));
+        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt,note)/(Math.hypot(dx,dy)||1));
         b.x+=dx*rx*step;
         b.y+=dy*ry*step;
       }
@@ -3421,8 +3421,8 @@ function scrollDeckDuringDrag(dt) {
   const { clientX, clientY } = held;
   if (clientY >= bounds.top && clientY <= bounds.bottom &&
       clientX >= bounds.left - 12 && clientX <= bounds.right + 12) {
-    scrollDeckAtEdge(clientX, bounds, dt);
-  }
+    scrollDeckAtEdge(clientX, bounds, dt, held);
+  } else held.edgeDirection = 0;
   const target = bottleAt(clientX, clientY, bounds);
   highlightBottle(target?.id ?? null);
   if (!target) {
@@ -3439,11 +3439,22 @@ function scrollDeckDuringDrag(dt) {
   held.preview = {x:b.x+(x-b.x)*mix, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix};
 }
 
-function scrollDeckAtEdge(clientX, bounds, dt) {
-  const edge = 32;
+function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {
+  const edge = deposit ? 18 : 32;
   const speed = clientX < bounds.left + edge ? -clamp((bounds.left + edge - clientX) / edge, 0, 1)
     : clientX > bounds.right - edge ? clamp((clientX - bounds.right + edge) / edge, 0, 1) : 0;
-  if (speed) bottleScroll.scrollLeft += speed * 8 * dt;
+  // Allow a drop on the outer bottles before scrolling. Reordering stays immediate.
+  if (deposit) {
+    const direction = Math.sign(speed);
+    if (direction !== deposit.edgeDirection) {
+      deposit.edgeDirection = direction;
+      deposit.edgeTime = 0;
+    }
+    if (!direction) return;
+    deposit.edgeTime += dt * 16.7;
+    if (deposit.edgeTime < 180) return;
+  }
+  if (speed) bottleScroll.scrollLeft += speed * (deposit ? 4 : 8) * dt;
 }
 
 function endCanvasDrag() {

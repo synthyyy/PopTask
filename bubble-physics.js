@@ -430,15 +430,17 @@ const bubblePhysics = (() => {
   const shoulders=wallCurve(25,t=>[25*t*t*(3-2*t),34-33*t+33*t*t-20*t*t*t]);
   const baseCurve=wallCurve(10,t=>[10*t*t,88+8*t*(2-t)]);
 
-  function travelLimit(b,unit,dt) {
-    return Math.min(18*unit,b.r*.16+2*unit)*dt;
+  const bottleDragSpeed = 1.75;
+  function travelLimit(b,unit,dt,bottleDrag=false) {
+    return Math.min(18*unit,b.r*.16+2*unit)*dt*(bottleDrag ? bottleDragSpeed : 1);
   }
 
-  function dragStep(b,unit,dt) {
-    const step=travelLimit(b,unit,dt)/(1+2*b.motion.resistance);
+  function dragStep(b,unit,dt,bottleDrag=false) {
+    const step=travelLimit(b,unit,dt,bottleDrag)/(1+2*b.motion.resistance);
     // A compressed bubble can have a much smaller contact radius. Never
     // advance past a neighbor's center in a long frame.
-    return b.motion.soft ? Math.min(step,b.r*.13,b.r*b.motion.narrowest*.5) : step;
+    const limit=.13*(bottleDrag ? bottleDragSpeed : 1);
+    return b.motion.soft ? Math.min(step,b.r*limit,b.r*b.motion.narrowest*.5) : step;
   }
 
   function curveContact(b,box) {
@@ -833,7 +835,7 @@ const bubblePhysics = (() => {
       const unit=m.unit;
       // Resistance slows pointer input only. Corrections still need space
       // to move the bubble out of an obstructed corner.
-      m.travel=mini || b.fresh ? 0 : travelLimit(b,unit,dt);
+      m.travel=mini || b.fresh ? 0 : travelLimit(b,unit,dt,box.bottle && box.dragging && m.pinned);
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);

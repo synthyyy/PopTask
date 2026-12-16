@@ -1,5 +1,11 @@
 'use strict';
 
+const DEFORMATION_CONFIG = {
+  compressionMs: 32, // ????????????????????
+  recoveryMs: 150, // ?????????????
+  releaseDelayMs: 65, // ???????????????
+};
+
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 1.5,
   restitution: .85,
@@ -26,10 +32,10 @@ const bubblePhysics = (() => {
   function start(b) {
     const angle = Math.random()*TAU;
     b.motion = {
-      x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
-      active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
+      x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0,
+      active:false, resistance:0, hit:new Float32Array(N),
       base:new Float64Array(N).fill(1), impact:0, flex:null,
-      profile:new Float32Array(N), load:new Float32Array(N),
+      pressing:false, pending:null, quietMs:0, flexGain:1,
       outline:circle, n:circle.length, radius:1,
     };
     b.shape.fill(1);
@@ -98,80 +104,53 @@ const bubblePhysics = (() => {
     f.left-=ms;
   }
 
-  // Resolve the full ring's stress into an oriented squeeze/stretch. Doubling
-  // the angle combines opposite contacts and cancels perpendicular ones.
+  // Consume only the contacts from the latest solver step. The previous
+  // outline controls interpolation, never the next pressure target.
   function deform(b,dt) {
-    const m=b.motion, ease=1.2*sample(compliance,m.size);
-    if (m.flex) advanceFlex(m,dt*16.7);
-    // Release the local dent first so the alternating axes remain visible.
-    const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);
-    const recovery=recoveryStiffness*lerp(1.25,.85,m.impact);
-    m.impact*=Math.exp(-.025*dt);
-    let xx=0,xy=0,remaining=0;
-    for (let k=0;k<N;k++) {
-      const hit=m.hit[k], load=hit*ease;
-      remaining=Math.max(remaining,hit);
-      m.hit[k]=hit<.00001 ? 0 : hit*decay*(hit<.005 ? decay : 1);
-      m.load[k]=load;
-      const axis=dirs[2*k%N];
-      xx+=load*axis[0];
-      xy+=load*axis[1];
+    const m=b.motion, ms=dt*16.7, cfg=DEFORMATION_CONFIG;
+    if (m.pending && !m.pressing) {
+      m.quietMs+=ms;
+      // A dent can briefly separate the outlines while the finger is
+      // still pushing. Wait for most of that compression to unwind.
+      if (m.quietMs>=cfg.releaseDelayMs && m.compression<.05) {
+        const {x,y,impact}=m.pending;
+        m.pending=null;
+        excite(m,x,y,impact);
+      }
     }
-    // Let the local impact lead the whole-ring squeeze by a few frames.
-    // Two shared coefficients keep the response independent of contact count.
-    const factor=4.6/Math.sqrt(N*N+190*(xx*xx+xy*xy));
-    const follow=1-Math.exp(-.32*dt);
-    m.squeezeX=lerp(m.squeezeX,xx*factor,follow);
-    m.squeezeY=lerp(m.squeezeY,xy*factor,follow);
-    if (Math.abs(m.squeezeX)<1e-6) m.squeezeX=0;
-    if (Math.abs(m.squeezeY)<1e-6) m.squeezeY=0;
-    let deformed=0;
+    const pressed=!!m.pending;
+    if (m.flex) {
+      advanceFlex(m,ms);
+      m.flexGain=lerp(m.flexGain,pressed?0:1,1-Math.exp(-ms/32));
+      if (pressed && m.flexGain<.01) m.flex=null;
+    } else m.flexGain=pressed?0:1;
+
+    const attack=1-Math.exp(-ms/cfg.compressionMs);
+    const release=1-Math.exp(-ms/(cfg.recoveryMs*lerp(.7,1,m.impact)));
+    let remaining=0;
     for (let k=0;k<N;k++) {
-      const axis=dirs[2*k%N];
-      const stress=m.squeezeX*axis[0]+m.squeezeY*axis[1];
-      const load=m.load[k];
-      const squeeze=.64*load+stress;
-      const r=squeeze ? 1-dentLimit*Math.tanh(squeeze/dentLimit) : 1;
-      m.profile[k]=r;
-      deformed+=r*r;
-    }
-    // One area correction for the whole ring. Couple neighboring points so
-    // pressure and recovery spread without sharp corners or clipped flats.
-    const scale=Math.sqrt(N/deformed);
-    const damping=Math.exp(-.245*dt);
-    for (let k=0;k<N;k++) {
-      const prev=(k+N-1)%N,next=(k+1)%N;
-      const r=m.profile[k];
-      const smooth=r+.19*(m.profile[prev]+m.profile[next]-2*r);
-      const raw=smooth*scale;
-      const target=raw>1 ? 1+bulgeLimit*Math.tanh((raw-1)/bulgeLimit) : raw;
-      const tension=m.base[prev]+m.base[next]-2*m.base[k];
-      // Ease into compression and its lateral bulge, keep recovery responsive.
-      const delta=target-m.base[k];
-      const stiffness=delta*(target-1)>0 ? .019 : recovery;
-      m.spring[k]=m.spring[k]*damping+(delta*stiffness+tension*.011)*dt;
-    }
-    for (let k=0;k<N;k++) {
-      const next=m.base[k]+clamp(m.spring[k],-.04,.04)*dt;
-      m.base[k]=clamp(next,1-dentLimit,1+bulgeLimit);
-      if (m.base[k]!==next) m.spring[k]=0;
-      let radius=m.base[k];
+      // An ellipse on the contact-facing half keeps the shoulders rounded
+      // even for deep dents. No area compensation or mirrored indentation.
+      const target=1/Math.sqrt(1+m.hit[k]);
+      m.hit[k]=0;
+      const base=m.base[k]=lerp(m.base[k],target,target<m.base[k]?attack:release);
+      remaining=Math.max(remaining,1-base);
+      let radius=base;
       if (m.flex) {
         const axis=dirs[2*k%N];
-        const offset=m.flex.x*axis[0]+m.flex.y*axis[1];
-        const room=offset>0 ? 1+bulgeLimit-radius : radius-(1-dentLimit);
+        const offset=(m.flex.x*axis[0]+m.flex.y*axis[1])*m.flexGain;
+        const room=offset>0 ? 1+bulgeLimit-base : base-(1-dentLimit);
         if (room>0) radius+=room*Math.tanh(offset/room);
       }
       b.shape[k]=radius;
-      remaining=Math.max(remaining,Math.abs(next-1),Math.abs(m.spring[k]));
     }
-    if (!m.flex && remaining<.0001 && Math.abs(m.squeezeX)+Math.abs(m.squeezeY)<.0001) {
+    m.pressing=false;
+    m.compression=remaining;
+    m.impact*=Math.exp(-.025*dt);
+    if (!pressed && !m.flex && remaining<.0001) {
       m.active=false;
       m.impact=0;
       m.base.fill(1);
-      m.squeezeX=m.squeezeY=0;
-      m.spring.fill(0);
-      m.hit.fill(0);
       b.shape.fill(1);
     }
   }
@@ -298,7 +277,7 @@ const bubblePhysics = (() => {
   function reflect(b,x,y,depth) {
     const m=b.motion, closing=m.vx*x+m.vy*y;
     const impact=strength(closing,depth,b.r,m.unit);
-    imprint(b,x,y,impact,closing);
+    imprint(b,x,y,impact,closing,m.dragging);
     steer(m,x,y);
     if (closing>0 && !b.fresh && !m.mini && !m.pinned) {
       setNormal(b,x,y,-releaseSpeed(closing,dent(b,x,y),false,impact));
@@ -326,8 +305,9 @@ const bubblePhysics = (() => {
     if (ma.mini || a.edit || b.edit) return;
     if (closing<=0 && depth<=tolerance && ma.lastX!==undefined && mb.lastX!==undefined) return;
     const impact=strength(closing,depth,Math.min(a.r,b.r),ma.unit);
-    imprint(a,x,y,impact,closing);
-    imprint(b,-x,-y,impact,closing);
+    const pressing=ma.dragging || mb.dragging;
+    imprint(a,x,y,impact,closing,pressing);
+    imprint(b,-x,-y,impact,closing,pressing);
     if (closing<=0 || a.fresh || b.fresh) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
@@ -346,21 +326,25 @@ const bubblePhysics = (() => {
     }
   }
 
-  // Keep a short-lived imprint of real contact, even after the solver has
-  // separated the contours. Repeated constraint passes must not add force.
-  function imprint(b,x,y,impact,closing) {
-    if (b.edit || !b.r || b.motion.mini) return;
-    b.motion.active=true;
-    b.motion.impact=Math.max(b.motion.impact,impact);
-    if (closing>0) excite(b.motion,x,y,impact);
-    const load=.72*impact;
-    const hit=b.motion.hit;
+  function imprint(b,x,y,impact,closing,pressing) {
+    const m=b.motion;
+    if (b.edit || !b.r || m.mini || impact<=0) return;
+    m.active=true;
+    m.impact=Math.max(m.impact,impact);
+    if (pressing) {
+      // Keep just the strongest release impulse, including repeated wall
+      // passes. It drives shape only, never translational recoil.
+      if (!m.pending || impact>m.pending.impact) m.pending={x,y,impact};
+      m.pressing=true;
+      m.quietMs=0;
+    } else if (!m.pending && closing>0) excite(m,x,y,impact);
+
+    const ease=1.2*sample(compliance,m.size);
+    const radius=1-dentLimit*Math.tanh(.72*impact*ease/dentLimit);
+    const pressure=1/(radius*radius)-1;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
-      if (dot>0) {
-        const lobe=dot*dot;
-        hit[k]=Math.max(hit[k],load*lobe*(.75+.25*lobe));
-      }
+      if (dot>0) m.hit[k]=Math.max(m.hit[k],pressure*dot*dot);
     }
   }
 
@@ -496,6 +480,7 @@ const bubblePhysics = (() => {
       const m=b.motion;
       m.unit=box.unit ?? 1;
       m.pinned=b===fixed;
+      m.dragging=m.pinned && box.dragging;
       if (m.pinned) {
         m.recoil=null;
         m.resistance*=Math.exp(-.32*dt);

@@ -2962,7 +2962,7 @@ function draw(b, note=false, alpha=1, showContent=true) {
   const p = preview || screen(b,note);
   if (p.r < .3 || (b.rise && !b.rise.position)) return;
   c.save();
-  path(p.x,p.y,p.r,!preview && b.motion?.active ? b.shape : null);
+  path(p.x,p.y,p.r,preview ? preview.shape : b.motion?.active ? b.shape : null);
   const rgb = b.col.map(Math.round).join(',');
   const {x,y,r} = p;
   // Keep the tinted edge visible when a drag compresses the outline or
@@ -3426,11 +3426,16 @@ function highlightBottle(id) {
   showBottleTooltip(target, bottles.find(bottle => bottle.id === id).name, 65);
 }
 
+const depositShrinkMs = 240;
 function scrollDeckDuringDrag(dt) {
   if (inside || bottleScroll.inert || !held?.drag) return;
   const bounds = bottleScroll.getBoundingClientRect();
   const { clientX, clientY } = held;
-  const inDeck = clientY >= bounds.top && clientY <= bounds.bottom &&
+  // Once selected, keep the preview and edge scrolling through the side
+  // controls. Only the visible glass or lid can accept the actual drop.
+  const inDeck = held.preview
+    ? clientY >= bounds.top-10 && clientY <= bounds.bottom+10
+    : clientY >= bounds.top && clientY <= bounds.bottom &&
       clientX >= bounds.left - 12 && clientX <= bounds.right + 12;
   if (inDeck) {
     scrollDeckAtEdge(clientX, bounds, dt, held);
@@ -3444,14 +3449,19 @@ function scrollDeckDuringDrag(dt) {
     return;
   }
   const rect = target?.rect, b = held.b;
-  const t = reduceMotion.matches ? 1 : Math.min(1,(held.previewProgress || 0)+dt/6);
+  const t = reduceMotion.matches ? 1 : Math.min(1,(held.previewProgress || 0)+dt*16.7/depositShrinkMs);
   held.previewProgress = t;
   const mix = t*t*(3-2*t);
   const x = clamp(rect ? held.x + rect.left + rect.width/2 - clientX : held.x, 18, w-18);
   const y = held.y + bounds.top - clientY - 40;
   const follow = reduceMotion.matches ? 1 : 1-Math.exp(-.48*dt);
   const px = held.preview && t===1 ? held.preview.x+(x-held.preview.x)*follow : b.x+(x-b.x)*mix;
-  held.preview = {x:px, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix};
+  let shape = null;
+  if (t<1 && b.motion?.active) {
+    shape = held.preview?.shape ?? new Float32Array(b.shape.length);
+    for (let i=0;i<shape.length;i++) shape[i]=b.shape[i]+(1-b.shape[i])*mix;
+  }
+  held.preview = {x:px, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix, shape};
 }
 
 function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {
@@ -3804,6 +3814,7 @@ function animateBottleDeposit(record, bubble, point, destination) {
   const x = bottle.left - canvas.left + bottle.width / 2 - point.x;
   const y = bottle.top - canvas.top + 10 - point.y;
   const size = clamp((point.r ?? bubble.r) * 2, 24, 96);
+  const startScale = point.r ? 2*point.r/size : 1;
   const incoming = document.createElement('div');
   incoming.className = 'bottle-incoming';
   incoming.setAttribute('aria-hidden', 'true');
@@ -3817,7 +3828,7 @@ function animateBottleDeposit(record, bubble, point, destination) {
   });
   stage.append(incoming);
   incoming.animate([
-    { transform: 'none', opacity: 1 },
+    { transform: 'scale(' + startScale + ')', opacity: 1 },
     { transform: 'translate(' + x + 'px,' + (y - 26) + 'px) scale(.66)', opacity: 1, offset: .32 },
     { transform: 'translate(' + x + 'px,' + (y + 21) + 'px) scale(.24)', opacity: .85, offset: .76 },
     { transform: 'translate(' + x + 'px,' + (y + 34) + 'px) scale(.13)', opacity: 0 },

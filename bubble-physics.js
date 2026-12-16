@@ -1,7 +1,7 @@
 'use strict';
 
 const DRAG_DEFORMATION_CONFIG = {
-  softness: .85, // 圧縮のしやすさ
+  softness: .90, // 圧縮のしやすさ
   lateralStretch: 0, // 押し込みに対する横への伸び（0で無効）
   compressionShrink: .55, // 逃げ場がないときの全体の縮み
   minRadiusRatio: .17, // 最小半径比
@@ -14,7 +14,7 @@ const DRAG_DEFORMATION_CONFIG = {
 
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 1.5,
-  restitution: .85,
+  restitution: .91,
   flexAmplitude: .22, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
   flexDamping: 2.6, // 大きいほど早く減衰
@@ -125,8 +125,9 @@ const bubblePhysics = (() => {
   // the angle combines opposite contacts and cancels perpendicular ones.
   // Reserve an 11px core for the pencil inside the 20px edit bubble.
   const editCore = .55;
+  const editCompliance = 1.45;
   function deform(b,dt) {
-    const m=b.motion, ease=1.2*sample(compliance,m.size);
+    const m=b.motion, ease=1.28*sample(compliance,m.size)*(b.edit ? editCompliance : 1);
     if (m.flex) advanceFlex(m,dt*16.7);
     // Release the local dent first so the alternating axes remain visible.
     const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);
@@ -563,7 +564,8 @@ const bubblePhysics = (() => {
     if (compression<=0) return;
     const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
-    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
+    const softness=cfg.softness*(b.edit ? editCompliance : 1);
+    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-softness*compression);
     m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {

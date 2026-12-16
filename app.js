@@ -61,6 +61,8 @@ const BURST_CONFIG = {
   expandScale: 1.13, // 破裂直前の大きさ（1.13で113%）
   particleSizeMultiplier: 1.3, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
   particleCount: 70, // 気泡の数
+  particleLeadMin: 12, // 膜の外側へ飛ぶ最短距離（px）
+  particleLeadMax: 58, // 膜の外側へ飛ぶ最長距離（px）
   particleRadiusMin: .5, // 倍率をかける前の最小半径（px）
   particleRadiusMax: 2.5, // 倍率をかける前の最大半径（px）
   rippleSegmentsMin: 9, // ????????
@@ -3405,9 +3407,8 @@ function makeFilm(b,cfg) {
 }
 
 const filmEdge=new Float64Array((filmSteps+1)*2);
-function drawFilm(effect,u) {
-  const t=u*BURST_CONFIG.afterglowDurationMs/1000;
-  const radius=effect.r*(1+.82*(1-Math.exp(-3.7*t)));
+function drawFilm(effect,u,scale) {
+  const radius=effect.r*scale;
   const lengthScale=1-.48*u;
   const width=2.5*(1-u)+.3;
   c.globalAlpha=(1-u)**1.7;
@@ -3443,26 +3444,28 @@ function makeAfterglow(b) {
   for (let i=0;i<cfg.particleCount;i++) {
     const t=(i+Math.random())/cfg.particleCount;
     const [x,y]=burstPoint(b,t,r);
-    const angle=Math.atan2(y,x)+(Math.random()-.5)*.52;
-    const distance=20+Math.random()*96;
+    const distance=cfg.particleLeadMin+Math.random()*(cfg.particleLeadMax-cfg.particleLeadMin);
+    const lead=distance/(Math.hypot(x,y)||1);
     const radius=cfg.particleRadiusMin+Math.random()*(cfg.particleRadiusMax-cfg.particleRadiusMin);
-    particles.push({x,y,dx:Math.cos(angle)*distance,dy:Math.sin(angle)*distance,
+    particles.push({x,y,dx:x*lead,dy:y*lead,
       radius:radius*cfg.particleSizeMultiplier});
   }
   return {x:b.x,y:b.y,r,color:css(b.col),film,stops,particles};
 }
 
 function drawAfterglow(effect,t) {
-  const travel=1-(1-t)**3, fade=(1-t)**1.6;
+  const seconds=t*BURST_CONFIG.afterglowDurationMs/1000;
+  const scale=1+.82*(1-Math.exp(-3.7*seconds));
+  const travel=1-(1-t)**5, fade=(1-t)**1.6;
   c.save();
   c.translate(effect.x,effect.y);
-  drawFilm(effect,t);
+  drawFilm(effect,t,scale);
   c.fillStyle=effect.color;
   // One canvas fill for all droplets.
   c.globalAlpha=.78*fade;
   c.beginPath();
   for (const p of effect.particles) {
-    const x=p.x+p.dx*travel, y=p.y+p.dy*travel, r=p.radius*(1-.65*t);
+    const x=p.x*scale+p.dx*travel, y=p.y*scale+p.dy*travel, r=p.radius*(1-.65*t);
     c.moveTo(x+r,y);
     c.arc(x,y,r,0,T);
   }

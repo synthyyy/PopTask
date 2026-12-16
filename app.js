@@ -2879,10 +2879,11 @@ function drawEditBubble() {
   draw(editBubble);
 }
 function draw(b, note=false, alpha=1, text=true) {
-  const p = screen(b,note);
+  const preview = !note && held?.b === b && held.preview;
+  const p = preview || screen(b,note);
   if (p.r < .3 || (b.rise && !b.rise.position)) return;
   c.save();
-  path(p.x,p.y,p.r,b.shape);
+  path(p.x,p.y,p.r,preview ? null : b.shape);
   const rgb = b.col.map(Math.round).join(',');
   const {x,y,r} = p;
   // Leave the label area clear and concentrate the task color in the film.
@@ -2927,7 +2928,7 @@ function draw(b, note=false, alpha=1, text=true) {
     c.lineWidth = 2;
     c.lineCap = c.lineJoin = 'round';
     c.stroke(penPath);
-  } else if (text) {
+  } else if (text && (!preview || p.r > 16)) {
     drawBubbleLabel(b,p,alpha);
   }
   c.restore();
@@ -3004,7 +3005,11 @@ function layout(arr,t,dt,note,mini=false) {
   Object.assign(box,{rx,ry,unit,fixed:held?.b,tolerance:(mini ? .5 : .002)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
+  // The bottle preview follows the pointer independently of canvas walls.
+  // Keep the original size weights and last valid position for cancellation.
+  const preview = !note && held?.preview ? held.b : null;
   arr.forEach((b,i)=>{
+    if (b === preview) return;
     const target = b.edit ? EDIT_RADIUS : base*weights[i];
     const motion = b.motion ?? bubblePhysics.start(b);
     motion.size = b.edit || !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
@@ -3070,7 +3075,7 @@ function layout(arr,t,dt,note,mini=false) {
       bubblePhysics.drift(b,dt,speed,unit,rx,ry);
     }
   });
-  bubblePhysics.solve(arr,box,dt,mini);
+  bubblePhysics.solve(preview ? arr.filter(b=>b!==preview) : arr,box,dt,mini);
 }
 
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {
@@ -3168,18 +3173,18 @@ function pos(event) {
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
-function bottleAt(x, y) {
+const dropMargin = 16;
+function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (bottleScroll.inert) return null;
-  const bounds = bottleScroll.getBoundingClientRect();
-  if (x < bounds.left || x > bounds.right || y < bounds.top - 16 || y > bounds.bottom) return null;
+  if (x < bounds.left || x > bounds.right || y < bounds.top - dropMargin || y > bounds.bottom) return null;
   let closest = null;
   let closestDistance = Infinity;
   for (const [id, button] of deckButtons) {
     const rect = button.getBoundingClientRect();
-    if (rect.right < bounds.left || rect.left > bounds.right) continue;
+    if (rect.right <= bounds.left || rect.left >= bounds.right) continue;
     const distance = Math.abs(x - (rect.left + rect.width / 2));
     if (distance <= rect.width / 2 + 10 && distance < closestDistance) {
-      closest = id;
+      closest = {id, rect};
       closestDistance = distance;
     }
   }
@@ -3188,7 +3193,7 @@ function bottleAt(x, y) {
 
 bottleScroll.addEventListener('scroll', () => {
   const target = held?.drag && deckButtons.get(highlightedBottle);
-  if (target) positionBottleTooltip(target, 17);
+  if (target) positionBottleTooltip(target, 65);
   else hideBottleTooltip();
 });
 let deckClickAfter = 0;
@@ -3238,25 +3243,39 @@ function highlightBottle(id) {
   deckButtons.get(highlightedBottle)?.classList.remove('drop-target');
   highlightedBottle = id;
   const target = deckButtons.get(id);
+  bottleScroll.classList.toggle('targeting', !!target);
+  bottleTooltip.classList.toggle('drop-label', !!target);
   if (!target) {
     hideBottleTooltip();
     return;
   }
   target.classList.add('drop-target');
-  showBottleTooltip(target, bottles.find(bottle => bottle.id === id).name, 17);
+  showBottleTooltip(target, bottles.find(bottle => bottle.id === id).name, 65);
 }
 
 function scrollDeckDuringDrag(dt) {
   if (inside || bottleScroll.inert || !held?.drag) return;
   const bounds = bottleScroll.getBoundingClientRect();
   const { clientX, clientY } = held;
-  if (clientY < bounds.top - 18 || clientY > bounds.bottom ||
+  const approach = clamp(held.b.r, 48, 90);
+  const distance = bounds.top - dropMargin - clientY;
+  held.preview = null;
+  if (distance > approach || clientY > bounds.bottom ||
       clientX < bounds.left - 12 || clientX > bounds.right + 12) {
     highlightBottle(null);
     return;
   }
-  scrollDeckAtEdge(clientX, bounds, dt);
-  highlightBottle(bottleAt(clientX, clientY));
+  if (distance <= 0) scrollDeckAtEdge(clientX, bounds, dt);
+  const target = bottleAt(clientX, Math.max(clientY, bounds.top), bounds);
+  highlightBottle(distance <= 0 && target ? target.id : null);
+  if (!target) return;
+  // Shrink towards the mouth before the finger enters the actual drop zone.
+  const {rect} = target, b = held.b;
+  const t = clamp(1 - distance / approach, 0, 1);
+  const mix = t*t*(3-2*t);
+  const x = clamp(held.x + rect.left + rect.width/2 - clientX, 18, w-18);
+  const y = held.y + rect.top - clientY - 40;
+  held.preview = {x:b.x+(x-b.x)*mix, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix};
 }
 
 function scrollDeckAtEdge(clientX, bounds, dt) {
@@ -3420,7 +3439,7 @@ cv.onpointerup = event => {
   const drag = held, point = pos(event);
   const dx = point.x - drag.sx, dy = point.y - drag.sy;
   const record = records.find(task => task.id === drag.b.id);
-  const destination = !inside && bottleAt(event.clientX, event.clientY);
+  const destination = inside ? null : bottleAt(event.clientX, event.clientY)?.id ?? null;
   endCanvasDrag();
   if (!record) return;
   const cap = inside ? bottleCap(geo()) : null;
@@ -3430,7 +3449,7 @@ cv.onpointerup = event => {
   } else if (drag.drag || Math.hypot(dx, dy) > 4) {
     if (!inside && destination !== null) {
       change(record, 'jar', destination);
-      animateBottleDeposit(record, drag.b, point, destination);
+      animateBottleDeposit(record, drag.b, drag.preview || point, destination);
     } else if (drag.drag && performance.now()-drag.lastMove < 90 &&
                !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const scale = inside ? 100/Math.max(1,Math.min(w-12,h-12)) : 1;
@@ -3458,15 +3477,15 @@ function animateBottleDeposit(record, bubble, point, destination) {
   const bottle = thumbnail.getBoundingClientRect();
   const x = bottle.left - canvas.left + bottle.width / 2 - point.x;
   const y = bottle.top - canvas.top + 10 - point.y;
-  const size = clamp(bubble.r * 2, 24, 96);
+  const size = clamp((point.r ?? bubble.r) * 2, 24, 96);
   const incoming = document.createElement('div');
   incoming.className = 'bottle-incoming';
   incoming.setAttribute('aria-hidden', 'true');
-  const label = bubbleLabel(record.name, size/2);
-  incoming.textContent = label.lines.join('\n');
+  const label = point.r ? null : bubbleLabel(record.name, size/2);
+  if (label) incoming.textContent = label.lines.join('\n');
   Object.assign(incoming.style, {
     left: (point.x - size / 2) + 'px', top: (point.y - size / 2) + 'px',
-    width: size + 'px', height: size + 'px', fontSize: label.size + 'px',
+    width: size + 'px', height: size + 'px', fontSize: label ? label.size + 'px' : '',
     backgroundImage: 'radial-gradient(ellipse at 70% 24%, #ffffffcf, transparent 33%), radial-gradient(circle, #ffffff9c, transparent 72%)',
     borderColor: css(bubble.col), backgroundColor: 'rgba(' + bubble.col.join(',') + ',.65)',
   });

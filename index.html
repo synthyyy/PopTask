@@ -48,6 +48,9 @@
 @media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#toggle-bottles>svg{transition:none}}
 .bottle-scroll::-webkit-scrollbar{display:none}
 .bottle-scroll.dragging{scroll-snap-type:none}
+.bottle-scroll.targeting .bottle-item:not(.drop-target),.bottle-scroll.targeting #add-bottle{opacity:.4}
+.bottle-tooltip.drop-label{background:var(--action,#34465f);color:white;border:0;font-weight:600;animation:none}
+.bottle-tooltip.drop-label::before{content:"↓ ";font-weight:700}
 .sort-neighbor{transition:transform .18s ease-out}
 .sorting{position:relative;z-index:5}
 .bottle-item.sorting{transform:translateY(-5px) scale(1.08);filter:drop-shadow(0 3px 3px #34465f30)}

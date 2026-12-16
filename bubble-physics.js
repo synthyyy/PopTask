@@ -130,7 +130,10 @@ const bubblePhysics = (() => {
       const raw=smooth*scale;
       const target=raw>1.12 ? 1.12+.25*Math.tanh((raw-1.12)/.25) : raw;
       const tension=b.shape[prev]+b.shape[next]-2*b.shape[k];
-      m.spring[k]=m.spring[k]*damping+((target-b.shape[k])*.035+tension*.011)*dt;
+      // Ease into compression and its lateral bulge, keep recovery responsive.
+      const delta=target-b.shape[k];
+      const stiffness=delta*(target-b.rest[k])>0 ? .019 : .035;
+      m.spring[k]=m.spring[k]*damping+(delta*stiffness+tension*.011)*dt;
     }
     for (let k=0;k<N;k++) {
       const next=b.shape[k]+clamp(m.spring[k],-.04,.04)*dt;

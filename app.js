@@ -53,7 +53,21 @@ const BOTTLE_COLORS = [
   ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const COMPLETE_HOLD_MS = 35;
+const COMPLETE_HOLD_MS = 300;
+const BURST_CONFIG = {
+  shrinkDurationMs: 120,
+  expandDurationMs: 150,
+  shrinkScale: 0,
+  expandScale: 1.13,
+  particleSizeMultiplier: 1,
+  particleCount: 70,
+  particleRadiusMin: .5,
+  particleRadiusMax: 2.5,
+  rippleSegmentsMin: 9,
+  rippleSegmentsMax: 12,
+  afterglowDurationMs: 1300,
+  preserveBurstShape: true,
+};
 const BOTTLE_DELETE_SWIPE_PX = 120;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
@@ -165,7 +179,7 @@ const deckButtons = new Map();
 const bottleScenes = new Map();
 let activeSceneTime = 0;
 let tab = 'bubble';
-let inside=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],bits=[],waves=[],last=0;
+let inside=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pops=[],afterglows=[],waves=[],last=0;
 function persist(overrides = {}) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -2276,7 +2290,7 @@ undoButton.onclick = async () => {
   }
   held = null;
   pops = [];
-  bits = [];
+  afterglows = [];
   waves = [];
   bottleFlights = [];
   sync();
@@ -3311,29 +3325,31 @@ function endCanvasDrag() {
 }
 
 
-const POP_SHRINK_MS = 65;
-const POP_DURATION_MS = 180;
-const POP_MIN_SCALE = .83;
-const POP_BURST_SCALE = 1.12;
-
 function popScale(age) {
-  if (age <= POP_SHRINK_MS) {
-    const t = age / POP_SHRINK_MS;
-    return 1 - (1 - POP_MIN_SCALE) * t * (2 - t);
+  const {shrinkDurationMs,expandDurationMs,shrinkScale,expandScale}=BURST_CONFIG;
+  if (age<shrinkDurationMs) {
+    const t=age/shrinkDurationMs;
+    return 1-(1-shrinkScale)*t*t;
   }
-  const t = (age - POP_SHRINK_MS) / (POP_DURATION_MS - POP_SHRINK_MS);
-  return POP_MIN_SCALE + (POP_BURST_SCALE - POP_MIN_SCALE) * t * t * (3 - 2 * t);
+  const t=Math.min(1,(age-shrinkDurationMs)/expandDurationMs);
+  return shrinkScale+(expandScale-shrinkScale)*t*(2-t);
 }
 
 function drawPoppingBubble(b) {
-  const scale = popScale(b.age);
-  // Scale the label with the outline without changing its line breaks.
+  const scale=popScale(b.age);
+  if (!scale) return;
   c.save();
-  c.translate(b.x, b.y);
-  c.scale(scale, scale);
-  c.translate(-b.x, -b.y);
-  draw(b);
+  c.translate(b.x,b.y);
+  c.scale(scale,scale);
+  c.translate(-b.x,-b.y);
+  draw(b,false,1,b.age<BURST_CONFIG.shrinkDurationMs);
   c.restore();
+}
+
+function snapshotBurst(b,note) {
+  const active=BURST_CONFIG.preserveBurstShape && !!b.motion?.active;
+  return {...b,...screen(b,note),shape:active ? b.shape.slice() : null,
+    motion:{active},age:0,started:performance.now()};
 }
 
 function stopCelebration() {
@@ -3348,25 +3364,129 @@ document.addEventListener('visibilitychange', () => {
 function pop(b) {
   const record = records.find(task => task.id === b.id);
   if (!record) return;
-  const burst = { ...b, ...screen(b,inside), shape:b.shape.slice(), age:0 };
+  const burst = snapshotBurst(b,inside);
   pops.push(burst);
   held = null;
   burst.finishing = tab === 'bubble' && !inside && record.status === 'active' && balls.length === 1;
   if (burst.finishing && editBubble) {
-    pops.push({...editBubble,shape:editBubble.shape.slice(),age:0});
+    pops.push(snapshotBurst(editBubble,false));
   }
   change(record, 'done');
 }
 
-function finishPop(b) {
-  const r = b.r * POP_BURST_SCALE;
-  waves.push({x:b.x,y:b.y,r,shape:b.shape,age:0});
-  for (let i=0; i<18; i++) {
-    const a=(i+Math.random()*.7)*T/18, s=1+Math.random()*2.4;
-    const d=r*b.shape[Math.floor(a/T*48)%48];
-    bits.push({x:b.x+Math.cos(a)*d,y:b.y+Math.sin(a)*d,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
-      life:1,size:1.6+Math.random()*2.2,color:css(b.col)});
+// Evaluate the same 48 midpoint quadratic arcs used by path(). All sampling
+// happens once at rupture. Fragments reuse their paths for the entire fade.
+function burstPoint(b,t,r) {
+  if (!b.shape) return [r*Math.cos(T*t),r*Math.sin(T*t)];
+  const u=t*48+.5, i=Math.floor(u), f=u-i;
+  const k=i%48, prev=(k+47)%48, next=(k+1)%48;
+  const a=.5*(1-f)**2, d=.5*f*f;
+  const left=a*b.shape[prev], mid=(1-a-d)*b.shape[k], right=d*b.shape[next];
+  return [0,1].map(axis=>r*(left*dirs[prev][axis]+mid*dirs[k][axis]+right*dirs[next][axis]));
+}
+
+function burstArc(b,start,end,r,film) {
+  const arc=new Path2D(), steps=Math.max(3,Math.ceil((end-start)*144));
+  for (let i=0;i<=steps;i++) {
+    const [x,y]=burstPoint(b,start+(end-start)*i/steps,r);
+    if (i) arc.lineTo(x,y);
+    else arc.moveTo(x,y);
   }
+  if (film) {
+    const thickness=Math.min(9,r*.13)*(.45+Math.random()*.55);
+    for (let i=steps;i>=0;i--) {
+      const f=i/steps;
+      arc.lineTo(...burstPoint(b,start+(end-start)*f,r-thickness*Math.sin(Math.PI*f)));
+    }
+    arc.closePath();
+  }
+  return arc;
+}
+
+function makeAfterglow(b) {
+  const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
+  const particles=[], fragments=[];
+  const count=cfg.rippleSegmentsMin+Math.floor(Math.random()*(cfg.rippleSegmentsMax-cfg.rippleSegmentsMin+1));
+  const offset=Math.random();
+  for (let i=0;i<count;i++) {
+    const start=offset+i/count, end=start+(.4+Math.random()*.53)/count;
+    const [x,y]=burstPoint(b,(start+end)/2,r);
+    const distance=(28+Math.random()*52)/(Math.hypot(x,y)||1);
+    fragments.push({
+      wave:burstArc(b,start,end,r,false),
+      film:burstArc(b,start,start+(end-start)*(.38+.5*Math.random()),r,true),
+      dx:x*distance,dy:y*distance,spin:(Math.random()-.5)*.45,
+    });
+  }
+  for (let i=0;i<cfg.particleCount;i++) {
+    const t=(i+Math.random())/cfg.particleCount;
+    const [x,y]=burstPoint(b,t,r);
+    const angle=Math.atan2(y,x)+(Math.random()-.5)*.52;
+    const distance=20+Math.random()*96;
+    const radius=cfg.particleRadiusMin+Math.random()*(cfg.particleRadiusMax-cfg.particleRadiusMin);
+    particles.push({x,y,dx:Math.cos(angle)*distance,dy:Math.sin(angle)*distance,
+      radius:radius*cfg.particleSizeMultiplier});
+  }
+  return {x:b.x,y:b.y,r,color:css(b.col),fragments,particles};
+}
+
+function drawAfterglow(effect,t) {
+  const travel=1-(1-t)**3, fade=(1-t)**1.6;
+  c.save();
+  c.translate(effect.x,effect.y);
+  c.lineCap='round';
+  c.strokeStyle=effect.color;
+  c.fillStyle=effect.color;
+  c.save();
+  const scale=1+travel*65/Math.max(1,effect.r);
+  c.scale(scale,scale);
+  c.lineWidth=(1.6-.9*t)/scale;
+  c.globalAlpha=.52*fade;
+  for (const f of effect.fragments) c.stroke(f.wave);
+  c.restore();
+  c.globalAlpha=.58*fade;
+  for (const f of effect.fragments) {
+    c.save();
+    c.translate(f.dx*travel,f.dy*travel);
+    c.rotate(f.spin*travel);
+    c.fill(f.film);
+    c.restore();
+  }
+  // One canvas fill for all droplets.
+  c.globalAlpha=.78*fade;
+  c.beginPath();
+  for (const p of effect.particles) {
+    const x=p.x+p.dx*travel, y=p.y+p.dy*travel, r=p.radius*(1-.65*t);
+    c.moveTo(x+r,y);
+    c.arc(x,y,r,0,T);
+  }
+  c.fill();
+  c.restore();
+}
+
+function drawBursts(now) {
+  const cfg=BURST_CONFIG, duration=cfg.shrinkDurationMs+cfg.expandDurationMs;
+  if (pops.length) pops=pops.filter(b=>{
+    b.age=Math.max(0,now-b.started);
+    if (b.age<duration) {
+      drawPoppingBubble(b);
+      return true;
+    }
+    if (!b.edit && b.age<duration+cfg.afterglowDurationMs) finishPop(b,duration);
+    return false;
+  });
+  if (afterglows.length) afterglows=afterglows.filter(effect=>{
+    const t=(now-effect.started)/cfg.afterglowDurationMs;
+    if (t>=1) return false;
+    drawAfterglow(effect,t);
+    return true;
+  });
+}
+
+function finishPop(b,duration) {
+  const effect=makeAfterglow(b);
+  effect.started=b.started+duration;
+  afterglows.push(effect);
   if (b.finishing && preferences.effects) {
     const rect = cv.getBoundingClientRect();
     celebrations.play({x:rect.left+b.x,y:rect.top+b.y});
@@ -3615,7 +3735,7 @@ function updateBottleScenes(ms,dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

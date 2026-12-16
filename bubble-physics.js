@@ -1,12 +1,17 @@
 'use strict';
 
+const REBOUND_CONFIG = {
+  restoringForceMultiplier: 1.5,
+  restitution: .85,
+};
+
 // Simulation coordinates are pixels on the main canvas and isotropic bottle
 // units in the expanded view. Only positions need the rx/ry conversion.
 const bubblePhysics = (() => {
   const N = 48, TAU = 2*Math.PI;
   const dirs = Array.from({length:N}, (_,k) => [Math.cos(TAU*k/N), Math.sin(TAU*k/N)]);
   const dentLimit = .80, bulgeLimit = .10;
-  const reboundFactor = .025, correction = .8, maxPasses = 3;
+  const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const circle = new Float64Array(dirs.flat());
   const compliance = [.85, 1, 1.15];
   const lerp = (a,b,t) => a+(b-a)*t;
@@ -32,6 +37,7 @@ const bubblePhysics = (() => {
     m.speed ??= speed;
     m.speed = lerp(m.speed,speed,1-Math.exp(-.115*dt));
     if (Math.abs(m.speed-speed)<.001) m.speed=speed;
+    m.propulsion=unit*(.23-.09*m.size)*m.speed;
     if (!m.speed) return;
     m.next-=dt;
     if (m.next<=0) {
@@ -44,7 +50,7 @@ const bubblePhysics = (() => {
     const length=Math.sqrt(x*x+y*y);
     m.x=x/length;
     m.y=y/length;
-    const step=unit*(.23-.09*m.size)*m.speed*dt;
+    const step=m.propulsion*dt;
     b.x+=m.x*step*rx;
     b.y+=m.y*step*ry;
   }
@@ -95,7 +101,7 @@ const bubblePhysics = (() => {
       const tension=b.shape[prev]+b.shape[next]-2*b.shape[k];
       // Ease into compression and its lateral bulge, keep recovery responsive.
       const delta=target-b.shape[k];
-      const stiffness=delta*(target-1)>0 ? .019 : .035;
+      const stiffness=delta*(target-1)>0 ? .019 : recoveryStiffness;
       m.spring[k]=m.spring[k]*damping+(delta*stiffness+tension*.011)*dt;
     }
     for (let k=0;k<N;k++) {
@@ -189,38 +195,55 @@ const bubblePhysics = (() => {
     return reach;
   }
 
-  function reflect(b,x,y,wall=true) {
-    const m=b.motion;
+  function steer(m,x,y) {
     const inward=m.x*x+m.y*y;
     if (inward>0) {
       m.x-=2*inward*x;
       m.y-=2*inward*y;
     }
-    if (m.recoil) {
-      const v=m.recoil, normal=v.x*x+v.y*y;
-      if (normal>0) {
-        v.x-=1.5*normal*x;
-        v.y-=1.5*normal*y;
-      }
-    }
-    if (wall && m.vx*x+m.vy*y>0) kick(b,-x,-y,reboundFactor*b.r*.5);
-    if (b.glide) {
-      const g=b.glide.x*x+b.glide.y*y;
-      if (g>0) {
-        b.glide.x-=1.45*g*x;
-        b.glide.y-=1.45*g*y;
-      }
-    }
   }
 
-  // Recoil is separate from propulsion and the user's drag momentum. Store
-  // time in 60 Hz steps and integrate the quadratic decay over each frame.
-  function kick(b,x,y,amount) {
+  // Convert the dent facing the contact into an equivalent spring speed.
+  // Use a single energy budget: the impact and dent describe the same hit.
+  function dent(b,x,y) {
+    if (!b.motion.active) return 0;
+    const k=(Math.round(Math.atan2(y,x)*N/TAU)+N)%N;
+    return Math.max(0,1-b.shape[k])*b.r;
+  }
+
+  function releaseSpeed(closing,compression,dragged) {
+    const spring=Math.sqrt(recoveryStiffness*REBOUND_CONFIG.restoringForceMultiplier)*compression;
+    // Only a pointer can supply extra work. For passive contacts bound the
+    // elastic return by the incoming speed, even during a deep recovery.
+    const speed=REBOUND_CONFIG.restitution*Math.max(dragged ? closing*.25 : closing,spring);
+    return dragged ? speed : Math.min(closing,speed);
+  }
+
+  // Replace the normal component, keeping tangential motion. Subtract the
+  // already redirected drift so that it cannot add a second bounce.
+  function setNormal(b,x,y,target) {
     const m=b.motion;
-    if (m.mini || b.fresh || b.edit || m.pinned || m.cooldown>0 || amount<=0) return;
+    if (m.pinned || b.edit || m.mini) return;
+    const delta=target-(m.vx*x+m.vy*y);
+    m.vx+=delta*x; m.vy+=delta*y;
+    if (b.glide) {
+      const normal=b.glide.x*x+b.glide.y*y;
+      b.glide.x-=normal*x; b.glide.y-=normal*y;
+    }
+    const v=m.recoil, decay=v ? (v.remaining/v.duration)**2 : 0;
+    let vx=v ? v.x*decay : 0, vy=v ? v.y*decay : 0;
+    const normal=target-(m.propulsion || 0)*(m.x*x+m.y*y)-(vx*x+vy*y);
+    vx+=normal*x; vy+=normal*y;
     const duration=clamp(1500-4*(b.r/m.unit-80),1200,1800)/16.7;
-    m.recoil={x:x*amount,y:y*amount,remaining:duration,duration};
-    m.cooldown=12;
+    m.recoil={x:vx,y:vy,remaining:duration,duration};
+  }
+
+  function reflect(b,x,y) {
+    const m=b.motion, closing=m.vx*x+m.vy*y;
+    steer(m,x,y);
+    if (closing>0 && !b.fresh && !m.mini && !m.pinned) {
+      setNormal(b,x,y,-releaseSpeed(closing,dent(b,x,y),false));
+    }
   }
 
   function coast(b,dt,rx,ry) {
@@ -235,20 +258,32 @@ const bubblePhysics = (() => {
     if (!v.remaining) m.recoil=null;
   }
 
-  function contact(a,b,x,y,depth,tolerance) {
-    if (a.edit || b.edit) return;
+  function contact(a,b,x,y,distance,depth,tolerance) {
     const ma=a.motion, mb=b.motion;
-    const closing=(ma.vx-mb.vx)*x+(ma.vy-mb.vy)*y;
-    // A tiny residual overlap during recovery needs position correction
-    // only. It is not another impact on two stationary bubbles.
+    const va=ma.vx*x+ma.vy*y, vb=mb.vx*x+mb.vy*y;
+    const closing=va-vb;
+    if (!ma.pinned) steer(ma,x,y);
+    if (!mb.pinned) steer(mb,-x,-y);
+    if (ma.mini || a.edit || b.edit) return;
     if (closing<=0 && depth<=tolerance && ma.lastX!==undefined && mb.lastX!==undefined) return;
     imprint(a,x,y,depth);
     imprint(b,-x,-y,depth);
     if (closing<=0 || a.fresh || b.fresh) return;
-    const impulse=reboundFactor*Math.min(a.r,b.r);
-    const share=b.r/(a.r+b.r);
-    kick(a,-x,-y,impulse*share);
-    kick(b,x,y,impulse*(1-share));
+    const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
+    const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
+    const outgoing=releaseSpeed(closing,compression,dragged);
+    if (ma.pinned || mb.pinned) {
+      // The pointer's constrained displacement is not a free-body velocity.
+      // Transfer only the released motion, with a bound for fast swipes.
+      const push=dragged ? Math.min(outgoing,.065*Math.min(a.r,b.r)) : outgoing;
+      if (ma.pinned) setNormal(b,x,y,Math.max(vb,push));
+      else setNormal(a,x,y,Math.min(va,-push));
+    } else {
+      const share=b.r/(a.r+b.r);
+      const impulse=closing+outgoing;
+      setNormal(a,x,y,va-impulse*share);
+      setNormal(b,x,y,vb+impulse*(1-share));
+    }
   }
 
   // Keep a short-lived imprint of real contact, even after the solver has
@@ -416,7 +451,6 @@ const bubblePhysics = (() => {
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
-      m.cooldown=Math.max(0,(m.cooldown || 0)-dt);
       if (!mini && m.active) deform(b,dt);
       if (mini || !m.active) {
         m.outline=circle;
@@ -445,9 +479,7 @@ const bubblePhysics = (() => {
           const overlap=span(a,b,x,y,d)-d;
           if (overlap<=0) continue;
           if (!pass) {
-            if (a!==fixed) reflect(a,x,y,false);
-            if (b!==fixed) reflect(b,-x,-y,false);
-            if (!mini) contact(a,b,x,y,overlap,box.tolerance);
+            contact(a,b,x,y,d,overlap,box.tolerance);
             if (a===fixed || b===fixed) {
               fixed.motion.resistance=Math.max(fixed.motion.resistance,overlap/fixed.motion.unit);
             }

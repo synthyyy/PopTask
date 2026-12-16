@@ -53,7 +53,7 @@ const BOTTLE_COLORS = [
   ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const COMPLETE_HOLD_MS = 300;
+const COMPLETE_HOLD_MS = 30;
 const BURST_CONFIG = {
   shrinkDurationMs: 120,
   expandDurationMs: 150,

@@ -66,7 +66,15 @@ const bubblePhysics = (() => {
       m.next=45+Math.random()*135;
     }
     m.turn=lerp(m.turn,m.target,1-Math.exp(-.035*dt));
-    const angle=m.turn*dt, cos=Math.cos(angle), sin=Math.sin(angle);
+    let turn=m.turn;
+    if (m.route) {
+      const [x,y]=m.route;
+      const delta=Math.atan2(m.x*y-m.y*x,m.x*x+m.y*y);
+      turn+=clamp(delta*.12,-.055,.055);
+      m.routeTime-=dt;
+      if (m.routeTime<=0) m.route=null;
+    }
+    const angle=turn*dt, cos=Math.cos(angle), sin=Math.sin(angle);
     const x=m.x*cos-m.y*sin, y=m.y*cos+m.x*sin;
     const length=Math.sqrt(x*x+y*y);
     m.x=x/length;
@@ -270,6 +278,7 @@ const bubblePhysics = (() => {
   }
 
   function steer(m,x,y) {
+    if (m.route) return;
     const inward=m.x*x+m.y*y;
     if (inward>0) {
       m.x-=2*inward*x;
@@ -314,6 +323,9 @@ const bubblePhysics = (() => {
 
   function reflect(b,x,y,depth) {
     const m=b.motion, closing=m.vx*x+m.vy*y;
+    // A constraint pass may push a neighbor into a wall. Resolve its
+    // position only; it did not arrive with a new impact velocity.
+    if (m.correcting) return;
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
     m.walls.set(side,m.clock);
@@ -321,7 +333,7 @@ const bubblePhysics = (() => {
     const impact=strike ? strength(closing,depth,b.r,m.unit) : depth/(2*Math.max(b.r,m.unit));
     imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
-    if (closing>0 && !b.fresh && !m.mini && !m.pinned) {
+    if (closing>0 && !b.fresh && !m.mini && !m.pinned && (strike || !m.route)) {
       setNormal(b,x,y,strike ? -releaseSpeed(closing,dent(b,x,y),false,impact) : 0);
     }
   }
@@ -363,7 +375,7 @@ const bubblePhysics = (() => {
       : Math.min(1,2*depth/(a.r+b.r));
     imprint(a,x,y,impact,strike?closing:0);
     imprint(b,-x,-y,impact,strike?closing:0);
-    if (closing<=0 || a.fresh || b.fresh) return;
+    if (closing<=0 || a.fresh || b.fresh || (!strike && (ma.route || mb.route))) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
     const outgoing=strike ? releaseSpeed(closing,compression,dragged,impact) : 0;
@@ -668,14 +680,10 @@ const bubblePhysics = (() => {
 
   // With opposing contacts the normal forces can cancel. Probe a short
   // distance in 12 directions and slide toward the least obstructed one.
-  function releasePressure(b,group,box,dt) {
-    const m=b.motion, {rx,ry,unit}=box;
-    const strain=b.r*Math.max(0,1-m.narrowest);
-    const pressure=m.blocked;
-    m.blocked=0;
-    if (b.edit || m.pinned || pressure<=.04*unit || strain<=.02*unit) return;
+  function openDirection(b,group,box,biasX,biasY) {
+    const {rx,ry,unit}=box;
     const probe=Math.min(b.r*.5,32*unit);
-    let best=-Infinity, ux=0, uy=0;
+    let best=-Infinity, direction=dirs[0];
     for (let k=0;k<N;k+=4) {
       const [x,y]=dirs[k];
       const px=b.x+probe*x*rx, py=b.y+probe*y*ry;
@@ -686,11 +694,48 @@ const bubblePhysics = (() => {
         const dx=(px-o.x)/rx, dy=(py-o.y)/ry;
         gap=Math.min(gap,Math.sqrt(dx*dx+dy*dy)-b.r-o.r);
       }
-      // Keep the previous route through nearly equal openings. Opposite
-      // sides of a contact prefer opposite tangents in a symmetric jam.
-      const score=gap+probe*(.18*(m.slideX*x+m.slideY*y)+.04*(m.blockX*y-m.blockY*x));
-      if (score>best) { best=score; ux=x; uy=y; }
+      const score=gap+probe*(biasX*x+biasY*y);
+      if (score>best) { best=score; direction=dirs[k]; }
     }
+    return direction;
+  }
+
+  // Compare net travel after all constraints with the distance requested
+  // by propulsion. Back-and-forth jitter does not count as progress.
+  function checkProgress(b,group,box,dt) {
+    const m=b.motion;
+    if (m.pinned || m.pressed || b.fresh || !m.propulsion) {
+      m.tracking=false;
+      m.route=null;
+      return;
+    }
+    if (!m.tracking) {
+      m.originX=b.x; m.originY=b.y;
+      m.expected=0; m.elapsed=0;
+      m.tracking=true;
+    }
+    m.elapsed+=dt;
+    m.expected+=m.propulsion*dt;
+    if (m.elapsed<72) return;
+    m.tracking=false;
+    const dx=(b.x-m.originX)/box.rx, dy=(b.y-m.originY)/box.ry;
+    if (Math.hypot(dx,dy)<.32*m.expected) {
+      // A curved wall or another drifting bubble can block a promising
+      // opening. On another stalled interval, favor a different route.
+      const bias=m.route ? -.9 : .08;
+      m.route=openDirection(b,group,box,bias*m.x,bias*m.y);
+      m.routeTime=78;
+    }
+  }
+
+  function releasePressure(b,group,box,dt) {
+    const m=b.motion, {rx,ry,unit}=box;
+    const strain=b.r*Math.max(0,1-m.narrowest);
+    const pressure=m.blocked;
+    m.blocked=0;
+    if (b.edit || m.pinned || pressure<=.04*unit || strain<=.02*unit) return;
+    const [ux,uy]=openDirection(b,group,box,
+      .18*m.slideX-.04*m.blockY,.18*m.slideY+.04*m.blockX);
     m.slideX=ux; m.slideY=uy;
     const step=Math.min(strain*DRAG_DEFORMATION_CONFIG.releaseMobility,
       1.6*unit,pressure*6)*dt;
@@ -718,33 +763,63 @@ const bubblePhysics = (() => {
     if (changed) outline(b);
   }
 
-  function settleGrowth(group,box) {
+  // When walls leave too little room to separate centers, constrain only
+  // the facing arcs. The existing springs restore them as space opens.
+  function constrainFilm(b,x,y,depth,dt) {
+    const m=b.motion;
+    const amount=Math.min(.035*dt,depth/b.r);
+    for (let k=0;k<N;k++) {
+      const dot=dirs[k][0]*x+dirs[k][1]*y;
+      if (dot<=0) continue;
+      const delta=Math.min(amount*dot*dot,b.shape[k]-(b.edit ? editCore : 1-dentLimit));
+      if (delta<=0) continue;
+      b.shape[k]-=delta;
+      m.base[k]=Math.max(1-dentLimit,m.base[k]-delta);
+      if (m.spring[k]>0) m.spring[k]=0;
+    }
+    m.active=true;
+    outline(b);
+  }
+
+  function settleContours(group,box,dt) {
     const {rx,ry}=box;
     for (let i=0;i<group.length;i++) {
       const a=group[i];
       for (let j=i+1;j<group.length;j++) {
         const b=group[j];
-        if (!a.motion.soft && !b.motion.soft) continue;
+        const soft=a.motion.soft || b.motion.soft;
+        if (!soft && box.dragging) continue;
         const dx=(b.x-a.x)/rx,dy=(b.y-a.y)/ry;
         const reach=a.r*a.motion.radius+b.r*b.motion.radius;
         if (dx*dx+dy*dy>=reach*reach) continue;
         const d=Math.hypot(dx,dy),x=d?dx/d:1,y=d?dy/d:0;
-        const depth=span(a,b,x,y,d)-d;
+        let depth=span(a,b,x,y,d)-d;
         if (depth<=.02*box.unit) continue;
-        const share=a.motion.soft && b.motion.soft ? depth*.5 : depth;
-        deferGrowth(a,x,y,share);
-        deferGrowth(b,-x,-y,share);
+        if (soft) {
+          const share=a.motion.soft && b.motion.soft ? depth*.5 : depth;
+          deferGrowth(a,x,y,share);
+          deferGrowth(b,-x,-y,share);
+          if (depth<=box.tolerance) continue;
+          depth=span(a,b,x,y,d)-d;
+          if (depth<=box.tolerance) continue;
+        }
+        const compression=depth/(a.r+b.r);
+        constrainFilm(a,x,y,a.r*compression,dt);
+        constrainFilm(b,-x,-y,b.r*compression,dt);
       }
     }
   }
 
   function solve(group,box,dt,mini) {
     const {rx,ry,fixed}=box;
-    let recovering=false;
+    let recovering=false, needsCheck=false;
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
+      if (m.pressed || b===fixed || !m.propulsion) m.route=null;
+      // Ease the transition between center correction and film compression.
+      if (!mini) m.yielding=lerp(m.yielding || 0,m.route ? 1 : 0,1-Math.exp(-.15*dt));
       if (m.pressed && m.active) beginSoftContour(b);
       m.clock+=dt*16.7;
       m.pinned=b===fixed;
@@ -806,15 +881,24 @@ const bubblePhysics = (() => {
             }
           }
           error=Math.max(error,overlap);
-          separate(a,b,x,y,overlap*correction,box);
+          const finish=!mini && !recovering && !box.dragging && overlap<=box.tolerance;
+          const yieldRatio=mini || recovering || box.dragging ? 0 : Math.max(a.motion.yielding,b.motion.yielding);
+          const gain=lerp(finish ? 1 : correction,.06,yieldRatio);
+          separate(a,b,x,y,overlap*gain,box);
         }
       }
+      needsCheck=error>0;
       if (!error) break;
-      for (const b of group) error=Math.max(error,contain(b,box));
+      for (const b of group) {
+        b.motion.correcting=!mini;
+        error=Math.max(error,contain(b,box));
+        b.motion.correcting=false;
+      }
       if (error<=box.tolerance) break;
     }
-    if (recovering) settleGrowth(group,box);
+    if (!mini && (recovering || (!box.dragging && needsCheck))) settleContours(group,box,dt);
     for (const b of group) {
+      if (!mini && !b.edit) checkProgress(b,group,box,dt);
       b.motion.lastX=b.x;
       b.motion.lastY=b.y;
     }

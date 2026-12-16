@@ -2965,8 +2965,18 @@ function draw(b, note=false, alpha=1, showContent=true) {
   path(p.x,p.y,p.r,!preview && b.motion?.active ? b.shape : null);
   const rgb = b.col.map(Math.round).join(',');
   const {x,y,r} = p;
+  // Keep the tinted edge visible when a drag compresses the outline or
+  // shrinks the bubble into a bottle preview.
+  let compression = 0;
+  if (!b.edit && preview) {
+    compression = clamp(1-r/b.r,0,1);
+  } else if (!b.edit && b.motion?.soft) {
+    const m = b.motion;
+    compression = clamp(1-(m.left+m.right+m.top+m.bottom)/4,0,1);
+  }
+  const filmRadius = r*(1-.85*compression);
   // Leave the label area clear and concentrate the task color in the film.
-  const film = c.createRadialGradient(x+.12*r,y-.04*r,0,x,y,r);
+  const film = c.createRadialGradient(x+.12*filmRadius,y-.04*filmRadius,0,x,y,filmRadius);
   film.addColorStop(0, 'rgba('+rgb+',.035)');
   film.addColorStop(.43, 'rgba('+rgb+',.085)');
   film.addColorStop(.75, 'rgba('+rgb+',.24)');
@@ -2976,6 +2986,10 @@ function draw(b, note=false, alpha=1, showContent=true) {
   c.fillStyle = film;
   c.fill();
   c.clip();
+  if (compression>0) {
+    c.fillStyle = 'rgba('+rgb+','+(.16*compression)+')';
+    c.fill();
+  }
   if (r >= 12) {
     const {sway,shine} = lightPhase(b.id);
     const shift = .18*r*sway;
@@ -3094,6 +3108,8 @@ function layout(arr,t,dt,note,mini=false) {
   const spread = preferences.size === 'equal' ? 0 : note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE;
   const weights = arr.map((_,i)=>1-spread*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
+  // Preserve the original size budget for the other two tasks.
+  const largestScale = !mini && spread && arr.length===3 ? .95 : 1;
   const space = note ? null : activeSpace(dt);
   const base = note
     ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
@@ -3113,7 +3129,7 @@ function layout(arr,t,dt,note,mini=false) {
   const preview = !note && held?.preview ? held.b : null;
   arr.forEach((b,i)=>{
     if (b === preview) return;
-    const target = b.edit ? EDIT_RADIUS : base*weights[i];
+    const target = b.edit ? EDIT_RADIUS : base*weights[i]*(i===0 ? largestScale : 1);
     if (!b.motion) {
       if (b.fresh) placeFreshBubble(b,arr,box,target);
       bubblePhysics.start(b).initialRadius=target;

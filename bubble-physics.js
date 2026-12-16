@@ -14,7 +14,8 @@ const DRAG_DEFORMATION_CONFIG = {
 
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 1.5,
-  restitution: .91,
+  restitution: .97,
+  inertiaDurationMs: 2100, // 半径80pxの反発後の慣性。大きいほど短くする
   flexAmplitude: .22, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
   flexDamping: 2.6, // 大きいほど早く減衰
@@ -320,7 +321,7 @@ const bubblePhysics = (() => {
     let vx=v ? v.x*decay : 0, vy=v ? v.y*decay : 0;
     const normal=target-(m.propulsion || 0)*(m.x*x+m.y*y)-(vx*x+vy*y);
     vx+=normal*x; vy+=normal*y;
-    const duration=clamp(1500-4*(b.r/m.unit-80),1200,1800)/16.7;
+    const duration=REBOUND_CONFIG.inertiaDurationMs*clamp(1-(b.r/m.unit-80)/375,.8,1.2)/16.7;
     m.recoil={x:vx,y:vy,remaining:duration,duration};
   }
 

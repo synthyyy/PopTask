@@ -3161,7 +3161,7 @@ function layout(arr,t,dt,note,mini=false) {
         // move the center through a neighbor and reverse the contact normal.
         const dx=((note?(held.x-g.x)/g.sx:held.x)-b.x)/rx;
         const dy=((note?(held.y-g.y)/g.sy:held.y)-b.y)/ry;
-        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt,note)/(Math.hypot(dx,dy)||1));
+        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt)/(Math.hypot(dx,dy)||1));
         b.x+=dx*rx*step;
         b.y+=dy*ry*step;
       }
@@ -3326,21 +3326,32 @@ function pos(event) {
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
+const dropPadding = 3;
+const dropOffsets = dirs.filter((_,i)=>i%6===0);
 function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (bottleScroll.inert) return null;
   if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  let nearby = null;
   for (const [id, button] of deckButtons) {
     const svg = button.firstElementChild;
     const rect = svg.getBoundingClientRect();
-    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+    if (x < rect.left-dropPadding || x > rect.right+dropPadding ||
+        y < rect.top-dropPadding || y > rect.bottom+dropPadding) continue;
     // Map the fingertip into the bottle's 100 × 100 viewBox, including the
     // highlight transform. Only the glass and lid are drop targets.
     const point = new DOMPoint(100*(x-rect.left)/rect.width, 100*(y-rect.top)/rect.height);
-    if (svg.firstElementChild.isPointInFill(point) || svg.lastElementChild.isPointInFill(point)) {
-      return {id, rect};
+    const insideBottle = p => svg.firstElementChild.isPointInFill(p) || svg.lastElementChild.isPointInFill(p);
+    if (insideBottle(point)) return {id, rect};
+    // A direct hit on another bottle always wins over this small allowance.
+    for (const [dx,dy] of dropOffsets) {
+      if (insideBottle(new DOMPoint(point.x+dx*dropPadding*100/rect.width,
+                                    point.y+dy*dropPadding*100/rect.height))) {
+        nearby = {id, rect};
+        break;
+      }
     }
   }
-  return null;
+  return nearby;
 }
 
 // Ignore automatic scrolls when restoring the saved deck position.
@@ -3419,24 +3430,28 @@ function scrollDeckDuringDrag(dt) {
   if (inside || bottleScroll.inert || !held?.drag) return;
   const bounds = bottleScroll.getBoundingClientRect();
   const { clientX, clientY } = held;
-  if (clientY >= bounds.top && clientY <= bounds.bottom &&
-      clientX >= bounds.left - 12 && clientX <= bounds.right + 12) {
+  const inDeck = clientY >= bounds.top && clientY <= bounds.bottom &&
+      clientX >= bounds.left - 12 && clientX <= bounds.right + 12;
+  if (inDeck) {
     scrollDeckAtEdge(clientX, bounds, dt, held);
   } else held.edgeDirection = 0;
   const target = bottleAt(clientX, clientY, bounds);
   highlightBottle(target?.id ?? null);
-  if (!target) {
+  // Keep the preview small between bottles without accepting a drop in the gap.
+  if (!target && !(held.preview && inDeck)) {
     held.preview = null;
     held.previewProgress = 0;
     return;
   }
-  const {rect} = target, b = held.b;
+  const rect = target?.rect, b = held.b;
   const t = reduceMotion.matches ? 1 : Math.min(1,(held.previewProgress || 0)+dt/6);
   held.previewProgress = t;
   const mix = t*t*(3-2*t);
-  const x = clamp(held.x + rect.left + rect.width/2 - clientX, 18, w-18);
-  const y = held.y + rect.top - clientY - 40;
-  held.preview = {x:b.x+(x-b.x)*mix, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix};
+  const x = clamp(rect ? held.x + rect.left + rect.width/2 - clientX : held.x, 18, w-18);
+  const y = held.y + bounds.top - clientY - 40;
+  const follow = reduceMotion.matches ? 1 : 1-Math.exp(-.48*dt);
+  const px = held.preview && t===1 ? held.preview.x+(x-held.preview.x)*follow : b.x+(x-b.x)*mix;
+  held.preview = {x:px, y:b.y+(y-b.y)*mix, r:b.r+(16-b.r)*mix};
 }
 
 function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {

@@ -54,7 +54,7 @@ const bubblePhysics = (() => {
     const m=b.motion;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
-      if (dot>0) m.pressure[k]+=force*dot*dot*dot*dot;
+      if (dot>0) m.pressure[k]+=force*dot*dot*dot*(.35+.65*dot);
     }
   }
 
@@ -100,7 +100,7 @@ const bubblePhysics = (() => {
     // Approximate polar area with sum(r^2). Solve for a single outward
     // displacement weighted toward sectors free of contact.
     const bulge=Math.min(.24,missing/(cross+Math.sqrt(cross*cross+room*missing)+1e-8));
-    const damping=Math.exp(-.27*dt);
+    const damping=Math.exp(-.245*dt);
     for (let k=0;k<N;k++) {
       const target=m.profile[k]+bulge*m.free[k];
       m.spring[k]=m.spring[k]*damping+(target-b.shape[k])*.035*dt;
@@ -182,6 +182,27 @@ const bubblePhysics = (() => {
     }
   }
 
+  // Add a short, damped kick along the impact normal. Use actual approach
+  // speed so tangential motion and resting pressure cannot drive a bounce.
+  function rebound(a,b,x,y,fixed) {
+    if (a.edit || b.edit || a.fresh || b.fresh) return;
+    const ma=a.motion, mb=b.motion;
+    const closing=(ma.vx-mb.vx)*x+(ma.vy-mb.vy)*y;
+    if (closing<=0) return;
+    const impulse=Math.min(.012*Math.min(a.r,b.r),closing*1.15);
+    const share=b.r/(a.r+b.r);
+    kick(a,-impulse*share);
+    kick(b,impulse*(1-share));
+
+    function kick(body,amount) {
+      if (body===fixed || body.motion.cooldown>0) return;
+      const glide=body.glide ??= {x:0,y:0};
+      glide.x+=amount*x;
+      glide.y+=amount*y;
+      body.motion.cooldown=10;
+    }
+  }
+
   function contain(b,box) {
     if (b===box.fixed) return 0;
     const {rx,ry}=box, m=b.motion, x=b.x, y=b.y;
@@ -207,6 +228,9 @@ const bubblePhysics = (() => {
     }
     for (const b of group) {
       const m=b.motion;
+      m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
+      m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
+      m.cooldown=Math.max(0,(m.cooldown || 0)-dt);
       if (mini) {
         m.left=m.right=m.top=m.bottom=m.radius=1;
       } else {
@@ -237,6 +261,7 @@ const bubblePhysics = (() => {
           if (!pass) {
             if (a!==fixed) reflect(a,x,y);
             if (b!==fixed) reflect(b,-x,-y);
+            if (!mini) rebound(a,b,x,y,fixed);
           }
           error=Math.max(error,overlap);
           // Follow the pointer exactly while there is space. Yield under
@@ -266,6 +291,10 @@ const bubblePhysics = (() => {
           }
         }
       }
+    }
+    for (const b of group) {
+      b.motion.lastX=b.x;
+      b.motion.lastY=b.y;
     }
   }
   return {dirs,start,drift,solve,reflect};

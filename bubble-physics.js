@@ -13,7 +13,7 @@ const bubblePhysics = (() => {
   const dentLimit = .80, bulgeLimit = .10;
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const circle = new Float64Array(dirs.flat());
-  const compliance = [.85, 1, 1.15];
+  const compliance = [1.15, 1, .85]; // Small, medium, large.
   const lerp = (a,b,t) => a+(b-a)*t;
   const sample = (values,s) => s < .5 ? lerp(values[0],values[1],2*s) : lerp(values[1],values[2],2*s-1);
   const clamp = (x,low,high) => Math.max(low,Math.min(high,x));

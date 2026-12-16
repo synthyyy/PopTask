@@ -2898,7 +2898,7 @@ function drawEditBubble() {
   editTasks.style.transform = 'translate('+(x-editBubble.r)+'px,'+(y-editBubble.r)+'px)';
   draw(editBubble);
 }
-function draw(b, note=false, alpha=1, text=true) {
+function draw(b, note=false, alpha=1, showContent=true) {
   const preview = !note && held?.b === b && held.preview;
   const p = preview || screen(b,note);
   if (p.r < .3 || (b.rise && !b.rise.position)) return;
@@ -2940,7 +2940,7 @@ function draw(b, note=false, alpha=1, text=true) {
     reflection(-.32,.72,.52,.18+.02*shine,.42,.62-.11*shine);
     c.restore();
   }
-  if (b.edit) {
+  if (showContent && b.edit) {
     c.globalAlpha = alpha;
     c.translate(x-9,y-9);
     c.scale(.75,.75);
@@ -2948,7 +2948,7 @@ function draw(b, note=false, alpha=1, text=true) {
     c.lineWidth = 2;
     c.lineCap = c.lineJoin = 'round';
     c.stroke(penPath);
-  } else if (text && (!preview || p.r > 16)) {
+  } else if (showContent && (!preview || p.r > 16)) {
     drawBubbleLabel(b,p,alpha);
   }
   c.restore();
@@ -3375,8 +3375,7 @@ function pop(b) {
   change(record, 'done');
 }
 
-// Evaluate the same 48 midpoint quadratic arcs used by path(). All sampling
-// happens once at rupture. Fragments reuse their paths for the entire fade.
+// Emit droplets from the captured midpoint quadratic outline.
 function burstPoint(b,t,r) {
   if (!b.shape) return [r*Math.cos(T*t),r*Math.sin(T*t)];
   const u=t*48+.5, i=Math.floor(u), f=u-i;
@@ -3386,38 +3385,14 @@ function burstPoint(b,t,r) {
   return [0,1].map(axis=>r*(left*dirs[prev][axis]+mid*dirs[k][axis]+right*dirs[next][axis]));
 }
 
-function burstArc(b,start,end,r,film) {
-  const arc=new Path2D(), steps=Math.max(3,Math.ceil((end-start)*144));
-  for (let i=0;i<=steps;i++) {
-    const [x,y]=burstPoint(b,start+(end-start)*i/steps,r);
-    if (i) arc.lineTo(x,y);
-    else arc.moveTo(x,y);
-  }
-  if (film) {
-    const thickness=Math.min(9,r*.13)*(.45+Math.random()*.55);
-    for (let i=steps;i>=0;i--) {
-      const f=i/steps;
-      arc.lineTo(...burstPoint(b,start+(end-start)*f,r-thickness*Math.sin(Math.PI*f)));
-    }
-    arc.closePath();
-  }
-  return arc;
-}
-
 function makeAfterglow(b) {
   const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
   const particles=[], fragments=[];
   const count=cfg.rippleSegmentsMin+Math.floor(Math.random()*(cfg.rippleSegmentsMax-cfg.rippleSegmentsMin+1));
-  const offset=Math.random();
+  const offset=Math.random()*T, step=T/count;
   for (let i=0;i<count;i++) {
-    const start=offset+i/count, end=start+(.4+Math.random()*.53)/count;
-    const [x,y]=burstPoint(b,(start+end)/2,r);
-    const distance=(28+Math.random()*52)/(Math.hypot(x,y)||1);
-    fragments.push({
-      wave:burstArc(b,start,end,r,false),
-      film:burstArc(b,start,start+(end-start)*(.38+.5*Math.random()),r,true),
-      dx:x*distance,dy:y*distance,spin:(Math.random()-.5)*.45,
-    });
+    const start=offset+i*step;
+    fragments.push({start,end:start+step*(.28+Math.random()*.54)});
   }
   for (let i=0;i<cfg.particleCount;i++) {
     const t=(i+Math.random())/cfg.particleCount;
@@ -3438,21 +3413,16 @@ function drawAfterglow(effect,t) {
   c.lineCap='round';
   c.strokeStyle=effect.color;
   c.fillStyle=effect.color;
-  c.save();
-  const scale=1+travel*65/Math.max(1,effect.r);
-  c.scale(scale,scale);
-  c.lineWidth=(1.6-.9*t)/scale;
+  // Separate subpaths keep every fragment on the same circle without chords.
+  const radius=effect.r+travel*65;
+  c.lineWidth=1.4-.7*t;
   c.globalAlpha=.52*fade;
-  for (const f of effect.fragments) c.stroke(f.wave);
-  c.restore();
-  c.globalAlpha=.58*fade;
-  for (const f of effect.fragments) {
-    c.save();
-    c.translate(f.dx*travel,f.dy*travel);
-    c.rotate(f.spin*travel);
-    c.fill(f.film);
-    c.restore();
+  c.beginPath();
+  for (const {start,end} of effect.fragments) {
+    c.moveTo(radius*Math.cos(start),radius*Math.sin(start));
+    c.arc(0,0,radius,start,end);
   }
+  c.stroke();
   // One canvas fill for all droplets.
   c.globalAlpha=.78*fade;
   c.beginPath();

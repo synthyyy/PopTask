@@ -59,12 +59,13 @@ const BURST_CONFIG = {
   expandDurationMs: 150, // 膨張時間（ミリ秒）
   shrinkScale: 0, // 収縮後の大きさ（1で元の大きさ）
   expandScale: 1.13, // 破裂直前の大きさ（1.13で113%）
-  particleSizeMultiplier: 1.2, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
+  particleSizeMultiplier: 1.4, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
   particleCount: 70, // 気泡の数
   particleRadiusMin: .5, // 倍率をかける前の最小半径（px）
   particleRadiusMax: 2.5, // 倍率をかける前の最大半径（px）
-  rippleSegmentsMin: 10, // 波紋の断片の最小数
-  rippleSegmentsMax: 13, // 波紋の断片の最大数
+  rippleCount: 2, // 波紋の輪の数
+  rippleSegmentsMin: 9, // 1つの輪に含まれる断片の最小数
+  rippleSegmentsMax: 12, // 1つの輪に含まれる断片の最大数
   afterglowDurationMs: 1300, // 破裂後の余韻（ミリ秒）
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
@@ -3385,9 +3386,8 @@ function burstPoint(b,t,r) {
   return [0,1].map(axis=>r*(left*dirs[prev][axis]+mid*dirs[k][axis]+right*dirs[next][axis]));
 }
 
-function makeAfterglow(b) {
-  const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
-  const particles=[], ripple=new Path2D();
+function makeRipple(b) {
+  const cfg=BURST_CONFIG, ripple=new Path2D();
   const count=cfg.rippleSegmentsMin+Math.floor(Math.random()*(cfg.rippleSegmentsMax-cfg.rippleSegmentsMin+1));
   const offset=Math.random()*T, step=T/count;
   for (let i=0;i<count;i++) {
@@ -3404,6 +3404,12 @@ function makeAfterglow(b) {
       }
     }
   }
+  return ripple;
+}
+
+function makeAfterglow(b) {
+  const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
+  const particles=[], ripples=Array.from({length:cfg.rippleCount},()=>makeRipple(b));
   for (let i=0;i<cfg.particleCount;i++) {
     const t=(i+Math.random())/cfg.particleCount;
     const [x,y]=burstPoint(b,t,r);
@@ -3413,7 +3419,7 @@ function makeAfterglow(b) {
     particles.push({x,y,dx:Math.cos(angle)*distance,dy:Math.sin(angle)*distance,
       radius:radius*cfg.particleSizeMultiplier});
   }
-  return {x:b.x,y:b.y,r,color:css(b.col),ripple,particles};
+  return {x:b.x,y:b.y,r,color:css(b.col),ripples,particles};
 }
 
 function drawAfterglow(effect,t) {
@@ -3423,14 +3429,19 @@ function drawAfterglow(effect,t) {
   c.lineCap='round';
   c.strokeStyle=effect.color;
   c.fillStyle=effect.color;
-  const radius=Math.max(.01,effect.r+travel*65);
-  c.save();
-  c.scale(radius,radius);
-  c.lineJoin='round';
-  c.lineWidth=(1.4-.7*t)/radius;
-  c.globalAlpha=.52*fade;
-  c.stroke(effect.ripple);
-  c.restore();
+  for (let i=0;i<effect.ripples.length;i++) {
+    const delay=.07*i;
+    if (t<delay) break;
+    const phase=(t-delay)/(1-delay);
+    const radius=Math.max(.01,effect.r+(1-(1-phase)**3)*65*.72**i);
+    c.save();
+    c.scale(radius,radius);
+    c.lineJoin='round';
+    c.lineWidth=(1.4-.7*phase)/radius;
+    c.globalAlpha=.52*(1-phase)**1.6;
+    c.stroke(effect.ripples[i]);
+    c.restore();
+  }
   // One canvas fill for all droplets.
   c.globalAlpha=.78*fade;
   c.beginPath();

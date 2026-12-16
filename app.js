@@ -53,20 +53,20 @@ const BOTTLE_COLORS = [
   ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const COMPLETE_HOLD_MS = 30;
+const COMPLETE_HOLD_MS = 30; // 指を離したときに完了と判定する最短時間（ミリ秒）
 const BURST_CONFIG = {
-  shrinkDurationMs: 120,
-  expandDurationMs: 150,
-  shrinkScale: 0,
-  expandScale: 1.13,
-  particleSizeMultiplier: 1,
-  particleCount: 70,
-  particleRadiusMin: .5,
-  particleRadiusMax: 2.5,
-  rippleSegmentsMin: 9,
-  rippleSegmentsMax: 12,
-  afterglowDurationMs: 1300,
-  preserveBurstShape: true,
+  shrinkDurationMs: 120, // 収縮時間（ミリ秒）
+  expandDurationMs: 150, // 膨張時間（ミリ秒）
+  shrinkScale: 0, // 収縮後の大きさ（1で元の大きさ）
+  expandScale: 1.13, // 破裂直前の大きさ（1.13で113%）
+  particleSizeMultiplier: 1.2, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
+  particleCount: 70, // 気泡の数
+  particleRadiusMin: .5, // 倍率をかける前の最小半径（px）
+  particleRadiusMax: 2.5, // 倍率をかける前の最大半径（px）
+  rippleSegmentsMin: 9, // 波紋の円弧の最小数
+  rippleSegmentsMax: 12, // 波紋の円弧の最大数
+  afterglowDurationMs: 1300, // 破裂後の余韻（ミリ秒）
+  preserveBurstShape: true, // trueで完了時の凹みを維持
 };
 const BOTTLE_DELETE_SWIPE_PX = 120;
 const ACTIVE_MIN_PRIORITY_SCALE = .47;

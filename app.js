@@ -152,6 +152,9 @@ let bottleTooltipTimeout;
 let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let bottleSwipe = null;
+let bottleBarUntil = 0;
+let deckInputUntil = 0;
+const BOTTLE_BAR_MS = 550;
 let bottlePull = 0;
 let bottleSession = null;
 let undoSlideFrom = null;
@@ -2179,7 +2182,10 @@ function open(value, id = selectedBottle) {
     bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top, width: origin.width, height: origin.height };
     notes = bottleScenes.get(id)?.bubbles ?? [];
   }
-  if (inside !== value) bottleSession = value ? new WeakMap() : null;
+  if (inside !== value) {
+    bottleSession = value ? new WeakMap() : null;
+    bottleBarUntil = 0;
+  }
   inside = value;
   document.documentElement.classList.toggle('bottle-open', value);
   updateUndoButton();
@@ -3200,7 +3206,43 @@ function drawBottleCap(g, bottle, scale) {
   c.restore();
 }
 
+function drawBottlePosition() {
+  const now = performance.now();
+  if (inside ? bottleSwipe?.axis === 'horizontal' : deckGesture?.drag) {
+    bottleBarUntil = now + BOTTLE_BAR_MS;
+  }
+  if (now >= bottleBarUntil || bottlePull || (inside ? bottles.length < 2 : bottleScroll.inert)) return;
+  let x = w/2, y = h - 12, fraction, position;
+  if (inside) {
+    fraction = 1 / bottles.length;
+    position = (bottles.findIndex(item => item.id === selectedBottle) - bottleSlide) / (bottles.length - 1);
+  } else {
+    const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
+    if (range <= 0) return;
+    const bounds = bottleScroll.getBoundingClientRect();
+    x = bounds.left + bounds.width/2 - cv.getBoundingClientRect().left;
+    y = h - 2;
+    fraction = bounds.width / bottleScroll.scrollWidth;
+    position = bottleScroll.scrollLeft / range;
+  }
+  const width = Math.min(88, w * .28);
+  const thumb = Math.max(9, width * fraction);
+  const fade = reduceMotion.matches ? 1 : Math.min(1, (bottleBarUntil - now) / 230);
+  c.save();
+  c.fillStyle = '#8096ac';
+  c.globalAlpha = .19 * fade;
+  c.beginPath();
+  c.roundRect(x-width/2, y, width, 2, 1);
+  c.fill();
+  c.globalAlpha = .68 * fade;
+  c.beginPath();
+  c.roundRect(x-width/2 + (width-thumb)*clamp(position,0,1), y, thumb, 2, 1);
+  c.fill();
+  c.restore();
+}
+
 function bottle(dt) {
+  drawBottlePosition();
   if (!bottleSwipe && !undoSlideFrom) {
     bottlePull *= Math.pow(.80, dt);
     if (bottlePull < .3) bottlePull = 0;
@@ -3261,7 +3303,16 @@ function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   return closest;
 }
 
+// Ignore automatic scrolls when restoring the saved deck position.
+function markDeckInput() { deckInputUntil = performance.now() + 700; }
+bottleScroll.addEventListener('touchmove', markDeckInput, {passive:true});
+bottleScroll.addEventListener('wheel', markDeckInput, {passive:true});
 bottleScroll.addEventListener('scroll', () => {
+  const now = performance.now();
+  if (!inside && (deckGesture?.drag || now < deckInputUntil)) {
+    bottleBarUntil = now + BOTTLE_BAR_MS;
+    deckInputUntil = now + 180;
+  }
   const target = held?.drag && deckButtons.get(highlightedBottle);
   if (target) positionBottleTooltip(target, 65);
   else hideBottleTooltip();
@@ -3299,6 +3350,7 @@ function endDeckGesture(event) {
       bottleScroll.scrollBy({ left: distance, behavior: 'smooth' });
     }
     deckClickAfter = performance.now() + 250;
+    markDeckInput();
     bottleScroll.classList.remove('dragging');
   }
   deckGesture = null;
@@ -3568,11 +3620,13 @@ function moveBottleSwipe(event) {
   if (swipe.cap && Math.hypot(dx,dy)>9) capSwipeMoved = true;
   if (swipe.axis !== 'down' && dy > 9 && dy >= sideways * .8) {
     swipe.axis = 'down';
+    bottleBarUntil = 0;
     bottleSlide = 0;
   } else if (!swipe.cap && !swipe.axis && sideways > 20 && sideways > Math.abs(dy) * 1.6) {
     swipe.axis = 'horizontal';
   }
   if (swipe.axis === 'horizontal') {
+    bottleBarUntil = performance.now() + BOTTLE_BAR_MS;
     bottleSlide = clamp(dx / w, -1, 1);
     if (!adjacentBottle()) bottleSlide = 0;
   }

@@ -2699,13 +2699,18 @@ function updateReminderFlights(ms) {
 }
 const dirs = bubblePhysics.dirs;
 function path(x,y,r,shape) {
+  if (!shape) {
+    c.beginPath();
+    c.arc(x,y,r,0,T);
+    return;
+  }
   // Reuse adjacent control points rather than allocating 48 pairs per draw.
-  let radius=r*(shape?.[47] ?? 1);
+  let radius=r*shape[47];
   let px=x+dirs[47][0]*radius, py=y+dirs[47][1]*radius;
   c.beginPath();
   for (let i=0;i<=48;i++) {
     const k=i%48;
-    radius=r*(shape?.[k] ?? 1);
+    radius=r*shape[k];
     const nx=x+dirs[k][0]*radius, ny=y+dirs[k][1]*radius;
     if (!i) c.moveTo((px+nx)/2,(py+ny)/2);
     else c.quadraticCurveTo(px,py,(px+nx)/2,(py+ny)/2);
@@ -2883,7 +2888,7 @@ function draw(b, note=false, alpha=1, text=true) {
   const p = preview || screen(b,note);
   if (p.r < .3 || (b.rise && !b.rise.position)) return;
   c.save();
-  path(p.x,p.y,p.r,preview ? null : b.shape);
+  path(p.x,p.y,p.r,!preview && b.motion?.active ? b.shape : null);
   const rgb = b.col.map(Math.round).join(',');
   const {x,y,r} = p;
   // Leave the label area clear and concentrate the task color in the film.
@@ -2974,12 +2979,37 @@ function avoidDeckToggle(b,space) {
 
 
 function extent(b, ux, uy) {
+  if (!b.motion.active) return b.r;
+  const {outline,n}=b.motion;
   let max = 0;
-  for (let i = 0; i < dirs.length; i++) {
-    const [x,y] = dirs[i];
-    max = Math.max(max, b.shape[i] * (x*ux + y*uy));
+  for (let i = 0; i < n; i+=2) {
+    max = Math.max(max,outline[i]*ux+outline[i+1]*uy);
   }
   return b.r * max;
+}
+
+function placeFreshBubble(b,neighbors,box,radius) {
+  // Pick a random starting point with room to grow. Existing bubbles
+  // keep their coordinates, including those already restoring their shape.
+  const {left,right,top,bottom,rx,ry}=box;
+  const r=Math.min(radius,(right-left)/(2*rx),(bottom-top)/(2*ry));
+  let best=-Infinity;
+  for (let attempt=0;attempt<12;attempt++) {
+    const x=left+r*rx+Math.random()*(right-left-2*r*rx);
+    const y=top+r*ry+Math.random()*(bottom-top-2*r*ry);
+    let room=Infinity;
+    for (let j=0;j<neighbors.length;j++) {
+      const other=neighbors[j];
+      if (other===b || !other.motion) continue;
+      const dx=(x-other.x)/rx, dy=(y-other.y)/ry;
+      room=Math.min(room,Math.sqrt(dx*dx+dy*dy)-(other.fresh ? other.motion.initialRadius : other.r));
+    }
+    if (room>best) {
+      best=room;
+      b.x=x; b.y=y;
+      if (room>=r) break;
+    }
+  }
 }
 
 function layout(arr,t,dt,note,mini=false) {
@@ -3002,7 +3032,7 @@ function layout(arr,t,dt,note,mini=false) {
     ? {left:5+inset*rx,right:95-inset*rx,top:mini?31:16,bottom:96-inset*ry,bottle:!mini,inset}
     : {left:0,right:w,top:0,bottom:space.height,
        corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
-  Object.assign(box,{rx,ry,unit,fixed:held?.b,tolerance:(mini ? .5 : .002)*unit});
+  Object.assign(box,{rx,ry,unit,fixed:held?.b,tolerance:(mini ? .5 : .65)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   // The bottle preview follows the pointer independently of canvas walls.
@@ -3011,7 +3041,11 @@ function layout(arr,t,dt,note,mini=false) {
   arr.forEach((b,i)=>{
     if (b === preview) return;
     const target = b.edit ? EDIT_RADIUS : base*weights[i];
-    const motion = b.motion ?? bubblePhysics.start(b);
+    if (!b.motion) {
+      if (b.fresh) placeFreshBubble(b,arr,box,target);
+      bubblePhysics.start(b).initialRadius=target;
+    }
+    const motion = b.motion;
     motion.size = b.edit || !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
     const rate = b.fresh ? .09 : note ? .016 : .055;
     b.r += (target-b.r)*(1-Math.exp(-rate*dt));
@@ -3032,21 +3066,6 @@ function layout(arr,t,dt,note,mini=false) {
     b.lightX = (b.lightX || 0)*(1-blend) - (lag ? .055*blend*lag*Math.tanh(held.vx/7) : 0);
     b.lightY = (b.lightY || 0)*(1-blend) - (lag ? .055*blend*lag*Math.tanh(held.vy/7) : 0);
 
-    // Only low harmonics: broad, smoothly curved lobes without sharp corners.
-    const seed = b.id*2.4;
-    const phase = t*.00042+seed;
-    const stretch = .062+.019*Math.sin(phase);
-    const angle = seed+.43*Math.sin(phase*.7);
-    const ripple = .016*Math.sin(t*.0015+b.id*1.7);
-    const x2 = stretch*Math.cos(angle)+ripple*Math.sin(b.id);
-    const y2 = -stretch*Math.sin(angle)+ripple*Math.cos(b.id);
-    const x3 = .018*Math.sin(seed+t*.00045);
-    const y3 = .018*Math.cos(seed+t*.00045);
-    for(let k=0;k<48;k++){
-      const d2=dirs[k*2%48], d3=dirs[k*3%48];
-      const v=1+x2*d2[0]+y2*d2[1]+x3*d3[0]+y3*d3[1];
-      b.rest[k]+=(v-b.rest[k])*Math.min(1,.023*dt);
-    }
     if(held?.b===b){
       if(held.drag){
         // Advance from the last resolved center. A distant pointer must not

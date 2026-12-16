@@ -5,7 +5,9 @@
 const bubblePhysics = (() => {
   const N = 48, TAU = 2*Math.PI;
   const dirs = Array.from({length:N}, (_,k) => [Math.cos(TAU*k/N), Math.sin(TAU*k/N)]);
-  const dentLimit = .70;
+  const dentLimit = .80, bulgeLimit = .10;
+  const reboundFactor = .025, correction = .8, maxPasses = 3;
+  const circle = new Float64Array(dirs.flat());
   const compliance = [.85, 1, 1.15];
   const lerp = (a,b,t) => a+(b-a)*t;
   const sample = (values,s) => s < .5 ? lerp(values[0],values[1],2*s) : lerp(values[1],values[2],2*s-1);
@@ -15,11 +17,11 @@ const bubblePhysics = (() => {
     const angle = Math.random()*TAU;
     b.motion = {
       x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
-      hit:new Float32Array(N), pressure:new Float32Array(N), spring:new Float32Array(N),
+      active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
       profile:new Float32Array(N), load:new Float32Array(N),
-      outline:new Float64Array(4*N), radius:1,
+      outline:circle, n:circle.length, radius:1,
     };
-    b.rest = b.shape.slice();
+    b.shape.fill(1);
     return b.motion;
   }
 
@@ -47,59 +49,20 @@ const bubblePhysics = (() => {
     b.y+=m.y*step*ry;
   }
 
-  // A broad, smooth lobe per contact. Sum before saturating so simultaneous
-  // contacts do not depend on pair order.
-  function press(b,x,y,force) {
-    if (b.edit || force<=0) return;
-    const m=b.motion;
-    for (let k=0;k<N;k++) {
-      const dot=dirs[k][0]*x+dirs[k][1]*y;
-      if (dot>0) m.pressure[k]+=force*dot*dot*dot*(.35+.65*dot);
-    }
-  }
-
-  function loadContacts(group,rx,ry) {
-    for (let i=0;i<group.length;i++) {
-      const a=group[i];
-      for (let j=i+1;j<group.length;j++) {
-        const b=group[j], sum=a.r+b.r;
-        const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
-        const d2=dx*dx+dy*dy;
-        if (d2>sum*sum*1.25 || sum<.001) continue;
-        const d=Math.sqrt(d2), x=d?dx/d:1, y=d?dy/d:0;
-        // Measure compression against the undented shapes, not the already
-        // corrected contours. Increase pressure only after the surfaces meet.
-        const angle=Math.atan2(y,x)*N/TAU+N;
-        const index=Math.floor(angle), t=angle-index;
-        const k=index%N, opposite=(k+N/2)%N;
-        const ar=lerp(a.rest[k],a.rest[(k+1)%N],t);
-        const br=lerp(b.rest[opposite],b.rest[(opposite+1)%N],t);
-        const compression=a.r*ar+b.r*br-d;
-        const scale=Math.max(.001,Math.min(a.r,b.r));
-        if (compression<=0) continue;
-        const force=.048*clamp(compression/(.04*scale),0,1)
-          + .82*Math.max(0,compression)/sum;
-        press(a,x,y,force*(.8+.4*b.r/sum));
-        press(b,-x,-y,force*(.8+.4*a.r/sum));
-      }
-    }
-  }
-
   // Resolve the full ring's stress into an oriented squeeze/stretch. Doubling
   // the angle combines opposite contacts and cancels perpendicular ones.
   function deform(b,dt) {
-    const m=b.motion, ease=sample(compliance,m.size);
+    const m=b.motion, ease=1.2*sample(compliance,m.size);
     const decay=Math.exp(-.08*dt);
-    let xx=0,xy=0,area=0;
+    let xx=0,xy=0,remaining=0;
     for (let k=0;k<N;k++) {
-      const pressure=m.pressure[k], hit=m.hit[k];
-      const load=(pressure+hit/(1+2*pressure))*ease;
+      const hit=m.hit[k], load=hit*ease;
+      remaining=Math.max(remaining,hit);
       m.hit[k]=hit<.00001 ? 0 : hit*decay*(hit<.005 ? decay : 1);
       m.load[k]=load;
       const axis=dirs[2*k%N];
       xx+=load*axis[0];
       xy+=load*axis[1];
-      area+=b.rest[k]*b.rest[k];
     }
     // Let the local impact lead the whole-ring squeeze by a few frames.
     // Two shared coefficients keep the response independent of contact count.
@@ -115,52 +78,59 @@ const bubblePhysics = (() => {
       const stress=m.squeezeX*axis[0]+m.squeezeY*axis[1];
       const load=m.load[k];
       const squeeze=.64*load+stress;
-      const r=squeeze ? b.rest[k]-dentLimit*Math.tanh(squeeze/dentLimit) : b.rest[k];
+      const r=squeeze ? 1-dentLimit*Math.tanh(squeeze/dentLimit) : 1;
       m.profile[k]=r;
       deformed+=r*r;
     }
     // One area correction for the whole ring. Couple neighboring points so
     // pressure and recovery spread without sharp corners or clipped flats.
-    const scale=Math.sqrt(area/deformed);
+    const scale=Math.sqrt(N/deformed);
     const damping=Math.exp(-.245*dt);
     for (let k=0;k<N;k++) {
       const prev=(k+N-1)%N,next=(k+1)%N;
       const r=m.profile[k];
       const smooth=r+.19*(m.profile[prev]+m.profile[next]-2*r);
       const raw=smooth*scale;
-      const target=raw>1.12 ? 1.12+.25*Math.tanh((raw-1.12)/.25) : raw;
+      const target=raw>1 ? 1+bulgeLimit*Math.tanh((raw-1)/bulgeLimit) : raw;
       const tension=b.shape[prev]+b.shape[next]-2*b.shape[k];
       // Ease into compression and its lateral bulge, keep recovery responsive.
       const delta=target-b.shape[k];
-      const stiffness=delta*(target-b.rest[k])>0 ? .019 : .035;
+      const stiffness=delta*(target-1)>0 ? .019 : .035;
       m.spring[k]=m.spring[k]*damping+(delta*stiffness+tension*.011)*dt;
     }
     for (let k=0;k<N;k++) {
       const next=b.shape[k]+clamp(m.spring[k],-.04,.04)*dt;
-      b.shape[k]=clamp(next,1-dentLimit,1.4);
+      b.shape[k]=clamp(next,1-dentLimit,1+bulgeLimit);
       if (b.shape[k]!==next) m.spring[k]=0;
+      remaining=Math.max(remaining,Math.abs(next-1),Math.abs(m.spring[k]));
+    }
+    if (remaining<.0001 && Math.abs(m.squeezeX)+Math.abs(m.squeezeY)<.0001) {
+      m.active=false;
+      m.squeezeX=m.squeezeY=0;
+      m.spring.fill(0);
+      m.hit.fill(0);
+      b.shape.fill(1);
     }
   }
 
-  // Bound each quadratic arc by its tangents on convex sections and its
-  // endpoint chord in dents. This preserves concavities in collision tests.
+  // Sample the same midpoint quadratic arcs as the canvas, including the
+  // arc midpoint instead of the control vertex outside the painted edge.
   function outline(b) {
-    const m=b.motion, p=m.outline;
+    const m=b.motion, p=m.detail ??= new Float64Array(4*N);
+    m.outline=p;
     let n=0, radius=0, left=0, right=0, top=0, bottom=0;
     for (let k=0;k<N;k++) {
       const prev=(k+N-1)%N, next=(k+1)%N;
       const r=b.shape[k], x=dirs[k][0]*r, y=dirs[k][1]*r;
       const ax=dirs[prev][0]*b.shape[prev], ay=dirs[prev][1]*b.shape[prev];
       const bx=dirs[next][0]*b.shape[next], by=dirs[next][1]*b.shape[next];
-      if ((x-ax)*(by-y)<(y-ay)*(bx-x)) {
-        p[n++]=(ax+x)/2; p[n++]=(ay+y)/2;
-        p[n++]=(bx+x)/2; p[n++]=(by+y)/2;
-      } else {
-        p[n++]=x; p[n++]=y;
-      }
+      const x0=(ax+x)/2, y0=(ay+y)/2;
+      const xm=(ax+6*x+bx)/8, ym=(ay+6*y+by)/8;
+      p[n++]=x0; p[n++]=y0;
+      p[n++]=xm; p[n++]=ym;
       radius=Math.max(radius,r);
-      left=Math.max(left,-x); right=Math.max(right,x);
-      top=Math.max(top,-y); bottom=Math.max(bottom,y);
+      left=Math.max(left,-x0,-xm); right=Math.max(right,x0,xm);
+      top=Math.max(top,-y0,-ym); bottom=Math.max(bottom,y0,ym);
     }
     m.n=n; m.radius=radius; m.left=left; m.right=right; m.top=top; m.bottom=bottom;
   }
@@ -179,7 +149,26 @@ const bubblePhysics = (() => {
     }
     return max;
   }
+  // For a circle facing a deformed bubble, maximize the segment's reach
+  // plus the circle's half chord. No polygon approximation of the circle.
+  function circleSpan(b,x,y,r,d) {
+    if (project(b,x,y,first)+r<=d) return 0;
+    let reach=0;
+    for (let i=0,prev=b.motion.n-2;i<b.motion.n;prev=i,i+=2) {
+      const lo=first[prev+1], hi=first[i+1];
+      const u=first[prev], v=first[i];
+      if (hi<=lo || lo>r || hi< -r || Math.max(u,v)+r<=d) continue;
+      const slope=(v-u)/(hi-lo);
+      const t=clamp(r*slope/Math.sqrt(1+slope*slope),lo,hi);
+      reach=Math.max(reach,u+(t-lo)*slope+Math.sqrt(Math.max(0,r*r-t*t)));
+    }
+    return reach;
+  }
   function span(a,b,x,y,d) {
+    if (a.motion.outline===circle) {
+      return b.motion.outline===circle ? a.r+b.r : circleSpan(b,-x,-y,a.r,d);
+    }
+    if (b.motion.outline===circle) return circleSpan(a,x,y,b.r,d);
     const right=project(a,x,y,first), left=project(b,-x,-y,second);
     if (right+left<=d) return 0;
     let reach=0;
@@ -214,7 +203,7 @@ const bubblePhysics = (() => {
         v.y-=1.5*normal*y;
       }
     }
-    if (wall) kick(b,-x,-y,.8*(m.vx*x+m.vy*y));
+    if (wall && m.vx*x+m.vy*y>0) kick(b,-x,-y,reboundFactor*b.r*.5);
     if (b.glide) {
       const g=b.glide.x*x+b.glide.y*y;
       if (g>0) {
@@ -230,8 +219,7 @@ const bubblePhysics = (() => {
     const m=b.motion;
     if (m.mini || b.fresh || b.edit || m.pinned || m.cooldown>0 || amount<=0) return;
     const duration=clamp(1500-4*(b.r/m.unit-80),1200,1800)/16.7;
-    const strength=Math.min(.009*b.r,amount);
-    m.recoil={x:x*strength,y:y*strength,remaining:duration,duration};
+    m.recoil={x:x*amount,y:y*amount,remaining:duration,duration};
     m.cooldown=12;
   }
 
@@ -247,12 +235,17 @@ const bubblePhysics = (() => {
     if (!v.remaining) m.recoil=null;
   }
 
-  function rebound(a,b,x,y) {
-    if (a.edit || b.edit || a.fresh || b.fresh) return;
+  function contact(a,b,x,y,depth,tolerance) {
+    if (a.edit || b.edit) return;
     const ma=a.motion, mb=b.motion;
     const closing=(ma.vx-mb.vx)*x+(ma.vy-mb.vy)*y;
-    if (closing<=0) return;
-    const impulse=Math.min(.011*Math.min(a.r,b.r),closing*.94);
+    // A tiny residual overlap during recovery needs position correction
+    // only. It is not another impact on two stationary bubbles.
+    if (closing<=0 && depth<=tolerance && ma.lastX!==undefined && mb.lastX!==undefined) return;
+    imprint(a,x,y,depth);
+    imprint(b,-x,-y,depth);
+    if (closing<=0 || a.fresh || b.fresh) return;
+    const impulse=reboundFactor*Math.min(a.r,b.r);
     const share=b.r/(a.r+b.r);
     kick(a,-x,-y,impulse*share);
     kick(b,x,y,impulse*(1-share));
@@ -262,13 +255,16 @@ const bubblePhysics = (() => {
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,depth) {
     if (b.edit || !b.r || b.motion.mini) return;
-    const load=.29+Math.min(.12,depth/b.r*.65);
+    b.motion.active=true;
+    // Ordinary drift has a fixed response. Extra pressure comes from
+    // sustained compression or a drag, independent of the speed setting.
+    const load=.29+Math.min(.65,Math.max(0,depth-b.motion.unit)/b.r);
     const hit=b.motion.hit;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) {
-        const lobe=dot*dot*dot;
-        hit[k]=Math.max(hit[k],load*lobe*(.6+.4*lobe));
+        const lobe=dot*dot;
+        hit[k]=Math.max(hit[k],load*lobe*(.75+.25*lobe));
       }
     }
   }
@@ -292,8 +288,12 @@ const bubblePhysics = (() => {
   const shoulders=wallCurve(25,t=>[25*t*t*(3-2*t),34-33*t+33*t*t-20*t*t*t]);
   const baseCurve=wallCurve(10,t=>[10*t*t,88+8*t*(2-t)]);
 
-  function dragStep(b,unit,dt) {
+  function travelLimit(b,unit,dt) {
     return Math.min(18*unit,b.r*.16+2*unit)*dt;
+  }
+
+  function dragStep(b,unit,dt) {
+    return travelLimit(b,unit,dt)/(1+2*b.motion.resistance);
   }
 
   function curveContact(b,box) {
@@ -304,7 +304,7 @@ const bubblePhysics = (() => {
     const lower=bottom>88;
     // Project the deepest offending contour point onto the curved wall.
     // Include edge midpoints near the concave shoulder.
-    for (let pass=0;pass<5;pass++) {
+    for (let pass=0;pass<maxPasses;pass++) {
       let depth=0,nx=0,ny=0;
       const p=m.outline;
       for (let i=0;i<m.n;i+=2) {
@@ -370,33 +370,59 @@ const bubblePhysics = (() => {
     return Math.max(Math.abs(x-b.x)/rx,Math.abs(y-b.y)/ry);
   }
 
+  // Resolve along the contact normal, allowing motion tangent to a wall.
+  // If one axis runs out of room, redistribute the remaining correction.
+  function separate(a,b,x,y,depth,box) {
+    const {rx,ry}=box, ma=a.motion, mb=b.motion;
+    const ax=Math.max(0,x>0 ? (a.x-box.left)/rx-a.r*ma.left : (box.right-a.x)/rx-a.r*ma.right);
+    const ay=Math.max(0,y>0 ? (a.y-box.top)/ry-a.r*ma.top : (box.bottom-a.y)/ry-a.r*ma.bottom);
+    const bx=Math.max(0,x>0 ? (box.right-b.x)/rx-b.r*mb.right : (b.x-box.left)/rx-b.r*mb.left);
+    const by=Math.max(0,y>0 ? (box.bottom-b.y)/ry-b.r*mb.bottom : (b.y-box.top)/ry-b.r*mb.top);
+    const u=Math.abs(x), v=Math.abs(y);
+    // Inverse area favors the larger bubble. A pointer pushing into a
+    // crowded group yields first, instead of driving through the group.
+    const wa=b.r*b.r*(ma.pinned?12:1), wb=b.edit ? 0 : a.r*a.r*(mb.pinned?12:1);
+    const scale=depth/(wa+wb || 1);
+    let da=Math.min(ax,scale*wa*u), ea=Math.min(ay,scale*wa*v);
+    let db=Math.min(bx,scale*wb*u), eb=Math.min(by,scale*wb*v);
+    const left=depth-u*(da+db)-v*(ea+eb);
+    if (left>1e-6) {
+      const free=u*u*((ax>da?wa:0)+(bx>db?wb:0))+v*v*((ay>ea?wa:0)+(by>eb?wb:0));
+      const extra=free ? Math.min(left/free,3*depth/Math.max(wa,wb)) : 0;
+      da=Math.min(ax,da+extra*wa*u); ea=Math.min(ay,ea+extra*wa*v);
+      db=Math.min(bx,db+extra*wb*u); eb=Math.min(by,eb+extra*wb*v);
+    }
+    a.x-=Math.sign(x)*rx*da; a.y-=Math.sign(y)*ry*ea;
+    b.x+=Math.sign(x)*rx*db; b.y+=Math.sign(y)*ry*eb;
+  }
+
   function solve(group,box,dt,mini) {
     const {rx,ry,fixed}=box;
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
       m.pinned=b===fixed;
-      if (m.pinned) m.recoil=null;
-      else coast(b,dt,rx,ry);
-    }
-    if (!mini) {
-      for (const b of group) b.motion.pressure.fill(0);
-      loadContacts(group,rx,ry);
-    }
-    for (const b of group) {
-      const m=b.motion;
-      const unit=box.unit ?? 1;
-      m.travel=mini || b.fresh || b.edit ? 0 : b===fixed
-        ? dragStep(b,unit,dt)
-        : Math.min(9*unit,b.r*.08+2*unit)*dt;
+      if (m.pinned) {
+        m.recoil=null;
+        m.resistance*=Math.exp(-.32*dt);
+      } else {
+        m.resistance=0;
+        coast(b,dt,rx,ry);
+      }
+      const unit=m.unit;
+      // Resistance slows pointer input only. Corrections still need space
+      // to move the bubble out of an obstructed corner.
+      m.travel=mini || b.fresh || b.edit ? 0 : travelLimit(b,unit,dt);
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
       m.cooldown=Math.max(0,(m.cooldown || 0)-dt);
-      if (mini) {
+      if (!mini && m.active) deform(b,dt);
+      if (mini || !m.active) {
+        m.outline=circle;
+        m.n=circle.length;
         m.left=m.right=m.top=m.bottom=m.radius=1;
       } else {
-        deform(b,dt);
         outline(b);
       }
       // Only constrains growth if a changing viewport cannot fit the outline.
@@ -404,8 +430,7 @@ const bubblePhysics = (() => {
         (box.bottom-box.top)/(ry*(m.top+m.bottom)));
       contain(b,box);
     }
-    const passes=mini?3:36;
-    for (let pass=0;pass<passes;pass++) {
+    for (let pass=0;pass<maxPasses;pass++) {
       let error=0;
       for (let i=0;i<group.length;i++) {
         const a=group[i];
@@ -417,46 +442,23 @@ const bubblePhysics = (() => {
           const d2=dx*dx+dy*dy;
           if (d2>=reach*reach) continue;
           const d=Math.sqrt(d2), x=d?dx/d:1, y=d?dy/d:0;
-          const required=mini?reach:span(a,b,x,y,d);
-          const overlap=required-d;
+          const overlap=span(a,b,x,y,d)-d;
           if (overlap<=0) continue;
-          if (!mini && !b.edit && pass<2) {
-            imprint(a,x,y,overlap);
-            imprint(b,-x,-y,overlap);
-          }
           if (!pass) {
             if (a!==fixed) reflect(a,x,y,false);
             if (b!==fixed) reflect(b,-x,-y,false);
-            if (!mini) rebound(a,b,x,y);
+            if (!mini) contact(a,b,x,y,overlap,box.tolerance);
+            if (a===fixed || b===fixed) {
+              fixed.motion.resistance=Math.max(fixed.motion.resistance,overlap/fixed.motion.unit);
+            }
           }
           error=Math.max(error,overlap);
-          // Follow the pointer exactly while there is space. Yield under
-          // sustained pressure rather than crushing a neighbor against a wall.
-          const lock=pass===0 ? fixed : null;
-          const share=a===lock ? 0 : b===lock || b.edit ? 1 : b.r/(a.r+b.r || 1);
-          a.x-=x*rx*overlap*share; a.y-=y*ry*overlap*share;
-          b.x+=x*rx*overlap*(1-share); b.y+=y*ry*overlap*(1-share);
+          separate(a,b,x,y,overlap*correction,box);
         }
       }
       if (!error) break;
       for (const b of group) error=Math.max(error,contain(b,box));
-      if (error<box.tolerance) break;
-      if (!mini && pass===passes-1) {
-        // Limit growth only for trapped pairs, after all position constraints.
-        for (let i=0;i<group.length;i++) {
-          const a=group[i];
-          for (let j=i+1;j<group.length;j++) {
-            const b=group[j];
-            const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry, d=Math.hypot(dx,dy);
-            if (!d || d>=a.r*a.motion.radius+b.r*b.motion.radius || (a===fixed && b.edit)) continue;
-            const required=span(a,b,dx/d,dy/d,d);
-            if (required<=d) continue;
-            const ratio=d/required;
-            a.r*=ratio;
-            if (!b.edit) b.r*=ratio;
-          }
-        }
-      }
+      if (error<=box.tolerance) break;
     }
     for (const b of group) {
       b.motion.lastX=b.x;

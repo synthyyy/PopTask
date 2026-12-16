@@ -59,13 +59,12 @@ const BURST_CONFIG = {
   expandDurationMs: 150, // 膨張時間（ミリ秒）
   shrinkScale: 0, // 収縮後の大きさ（1で元の大きさ）
   expandScale: 1.13, // 破裂直前の大きさ（1.13で113%）
-  particleSizeMultiplier: 1.4, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
+  particleSizeMultiplier: 1.3, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
   particleCount: 70, // 気泡の数
   particleRadiusMin: .5, // 倍率をかける前の最小半径（px）
   particleRadiusMax: 2.5, // 倍率をかける前の最大半径（px）
-  rippleCount: 2, // 波紋の輪の数
-  rippleSegmentsMin: 9, // 1つの輪に含まれる断片の最小数
-  rippleSegmentsMax: 12, // 1つの輪に含まれる断片の最大数
+  rippleSegmentsMin: 9, // ????????
+  rippleSegmentsMax: 12, // ????????
   afterglowDurationMs: 1300, // 破裂後の余韻（ミリ秒）
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
@@ -3385,30 +3384,62 @@ function burstPoint(b,t,r) {
   return [0,1].map(axis=>r*(left*dirs[prev][axis]+mid*dirs[k][axis]+right*dirs[next][axis]));
 }
 
-function makeRipple(b) {
-  const cfg=BURST_CONFIG, ripple=new Path2D();
+const filmSteps=16, filmSamples=64;
+const filmTaper=Array.from({length:filmSteps+1},(_,i)=>
+  i===filmSteps ? 0 : Math.sin(Math.PI*i/filmSteps)**.55);
+
+function makeFilm(b,cfg) {
   const count=cfg.rippleSegmentsMin+Math.floor(Math.random()*(cfg.rippleSegmentsMax-cfg.rippleSegmentsMin+1));
-  const offset=Math.random()*T, step=T/count;
-  for (let i=0;i<count;i++) {
-    const start=offset+i*step;
-    const end=start+step*(.28+Math.random()*.54);
-    // Cache separate, open sections of the captured outline at unit radius.
-    ripple.moveTo(...burstPoint(b,start/T,1));
-    if (!b.shape) {
-      ripple.arc(0,0,1,start,end);
-    } else {
-      const steps=Math.ceil((end-start)*192/T);
-      for (let j=1;j<=steps;j++) {
-        ripple.lineTo(...burstPoint(b,(start+(end-start)*j/steps)/T,1));
-      }
+  const pieces=Array.from({length:count},()=>({
+    length:.35+Math.random()*.75, gap:.12+Math.random()*.42
+  }));
+  const total=pieces.reduce((sum,p)=>sum+p.length+p.gap,0);
+  let start=Math.random();
+  // Cache the original contour once. Trim both ends along that contour.
+  return pieces.map(({length,gap})=>{
+    const points=Array.from({length:filmSamples+1},(_,i)=>
+      burstPoint(b,start+length*i/(filmSamples*total),1));
+    start+=(length+gap)/total;
+    return points;
+  });
+}
+
+const filmEdge=new Float64Array((filmSteps+1)*2);
+function drawFilm(effect,u) {
+  const t=u*BURST_CONFIG.afterglowDurationMs/1000;
+  const radius=effect.r*(1+.82*(1-Math.exp(-3.7*t)));
+  const lengthScale=1-.48*u;
+  const width=2.5*(1-u)+.3;
+  c.globalAlpha=(1-u)**1.7;
+  for (const points of effect.film) {
+    // A single tapered ribbon avoids seams between translucent strokes.
+    c.beginPath();
+    for (let i=0;i<=filmSteps;i++) {
+      const pos=filmSamples*(.5+(i/filmSteps-.5)*lengthScale);
+      const k=Math.min(filmSamples-1,Math.floor(pos)), f=pos-k;
+      const a=points[k], b=points[k+1];
+      const dx=b[0]-a[0], dy=b[1]-a[1];
+      const x=(a[0]+f*dx)*radius, y=(a[1]+f*dy)*radius;
+      const half=.5*width*filmTaper[i]/(Math.hypot(dx,dy)||1);
+      if (!i) c.moveTo(x,y);
+      else c.lineTo(x+dy*half,y-dx*half);
+      filmEdge[2*i]=x-dy*half;
+      filmEdge[2*i+1]=y+dx*half;
     }
+    for (let i=filmSteps-1;i>=0;i--) c.lineTo(filmEdge[2*i],filmEdge[2*i+1]);
+    c.closePath();
+    const gradient=c.createLinearGradient(filmEdge[0],filmEdge[1],filmEdge[2*filmSteps],filmEdge[2*filmSteps+1]);
+    for (let i=0;i<=filmSteps;i++) gradient.addColorStop(i/filmSteps,effect.stops[i]);
+    c.fillStyle=gradient;
+    c.fill();
   }
-  return ripple;
 }
 
 function makeAfterglow(b) {
   const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
-  const particles=[], ripples=Array.from({length:cfg.rippleCount},()=>makeRipple(b));
+  const particles=[], film=makeFilm(b,cfg);
+  const rgb=b.col.map(Math.round).join(',');
+  const stops=filmTaper.map(alpha=>'rgba('+rgb+','+alpha+')');
   for (let i=0;i<cfg.particleCount;i++) {
     const t=(i+Math.random())/cfg.particleCount;
     const [x,y]=burstPoint(b,t,r);
@@ -3418,29 +3449,15 @@ function makeAfterglow(b) {
     particles.push({x,y,dx:Math.cos(angle)*distance,dy:Math.sin(angle)*distance,
       radius:radius*cfg.particleSizeMultiplier});
   }
-  return {x:b.x,y:b.y,r,color:css(b.col),ripples,particles};
+  return {x:b.x,y:b.y,r,color:css(b.col),film,stops,particles};
 }
 
 function drawAfterglow(effect,t) {
   const travel=1-(1-t)**3, fade=(1-t)**1.6;
   c.save();
   c.translate(effect.x,effect.y);
-  c.lineCap='round';
-  c.strokeStyle=effect.color;
+  drawFilm(effect,t);
   c.fillStyle=effect.color;
-  for (let i=0;i<effect.ripples.length;i++) {
-    const delay=.07*i;
-    if (t<delay) break;
-    const phase=(t-delay)/(1-delay);
-    const radius=Math.max(.01,effect.r+(1-(1-phase)**3)*65*.72**i);
-    c.save();
-    c.scale(radius,radius);
-    c.lineJoin='round';
-    c.lineWidth=(1.4-.7*phase)/radius;
-    c.globalAlpha=.52*(1-phase)**1.6;
-    c.stroke(effect.ripples[i]);
-    c.restore();
-  }
   // One canvas fill for all droplets.
   c.globalAlpha=.78*fade;
   c.beginPath();

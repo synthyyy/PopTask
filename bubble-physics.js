@@ -34,7 +34,9 @@ const bubblePhysics = (() => {
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
   const unstick = {window:72, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
-  const compliance = [1.15, 1, .85]; // Small, medium, large.
+  const compliance = [1.25, 1.10, .95]; // Small, medium, large (including edit).
+  const impactSpeedScale = 1.5;
+  const impactDepthScale = .14;
   const lerp = (a,b,t) => a+(b-a)*t;
   const sample = (values,s) => s < .5 ? lerp(values[0],values[1],2*s) : lerp(values[1],values[2],2*s-1);
   const clamp = (x,low,high) => Math.max(low,Math.min(high,x));
@@ -89,7 +91,7 @@ const bubblePhysics = (() => {
 
   // Speed in display pixels per simulation step and depth relative to radius.
   function strength(closing,depth,r,unit) {
-    return 1-Math.exp(-Math.max(0,closing)/(1.7*unit)-depth/Math.max(.16*r,unit));
+    return 1-Math.exp(-Math.max(0,closing)/(impactSpeedScale*unit)-depth/Math.max(impactDepthScale*r,unit));
   }
 
   // A rotating pair of coefficients per axis carries displacement and
@@ -128,9 +130,8 @@ const bubblePhysics = (() => {
   // the angle combines opposite contacts and cancels perpendicular ones.
   // Reserve an 11px core for the pencil inside the 20px edit bubble.
   const editCore = .55;
-  const editCompliance = 1.45;
   function deform(b,dt) {
-    const m=b.motion, ease=1.28*sample(compliance,m.size)*(b.edit ? editCompliance : 1);
+    const m=b.motion, ease=1.28*sample(compliance,b.edit ? 1 : m.size);
     if (m.flex) advanceFlex(m,dt*16.7);
     // Release the local dent first so the alternating axes remain visible.
     const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);
@@ -582,8 +583,7 @@ const bubblePhysics = (() => {
     if (compression<=0) return;
     const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
-    const softness=cfg.softness*(b.edit ? editCompliance : 1);
-    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-softness*compression);
+    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
     m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
@@ -625,15 +625,10 @@ const bubblePhysics = (() => {
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
         const overlap=span(a,b,x,y,d)-d;
         if (overlap<=0) continue;
-        if (b.edit) {
-          const moved=pushAside(b,x,y,overlap,box);
-          press(b,-x,-y,Math.min(1,(Math.max(overlap,r+b.r-d)-moved)/b.r));
-          continue;
-        }
-        const moved=m.pinned ? pushAside(b,x,y,overlap,box)
+        const moved=b.edit || m.pinned ? pushAside(b,x,y,overlap,box)
           : b.motion.pinned ? pushAside(a,-x,-y,overlap,box) : 0;
         const compression=(Math.max(overlap,r+b.r-d)-moved)/(r+b.r);
-        press(a,x,y,compression);
+        if (!b.edit) press(a,x,y,compression);
         press(b,-x,-y,compression);
       }
     }

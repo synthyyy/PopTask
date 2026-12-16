@@ -3326,7 +3326,8 @@ function pos(event) {
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
-const dropMargin = 16;
+const dropMargin = 10;
+const dropSideMargin = 4;
 function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (bottleScroll.inert) return null;
   if (x < bounds.left || x > bounds.right || y < bounds.top - dropMargin || y > bounds.bottom) return null;
@@ -3336,7 +3337,7 @@ function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
     const rect = button.getBoundingClientRect();
     if (rect.right <= bounds.left || rect.left >= bounds.right) continue;
     const distance = Math.abs(x - (rect.left + rect.width / 2));
-    if (distance <= rect.width / 2 + 10 && distance < closestDistance) {
+    if (distance <= rect.width / 2 + dropSideMargin && distance < closestDistance) {
       closest = {id, rect};
       closestDistance = distance;
     }

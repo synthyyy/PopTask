@@ -3083,7 +3083,7 @@ function layout(arr,t,dt,note,mini=false) {
     ? {left:5+inset*rx,right:95-inset*rx,top:mini?31:16,bottom:96-inset*ry,bottle:!mini,inset}
     : {left:0,right:w,top:0,bottom:space.height,
        corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
-  Object.assign(box,{rx,ry,unit,fixed:held?.b,dragging:!!held?.drag,tolerance:(mini ? .5 : .65)*unit});
+  Object.assign(box,{rx,ry,unit,fixed:held?.b,tolerance:(mini ? .5 : .65)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   // The bottle preview follows the pointer independently of canvas walls.

@@ -2985,8 +2985,7 @@ function avoidDeckToggle(b,space) {
   const ux=d ? dx/d : 0, uy=d ? dy/d : 1;
   const reach=extent(b,ux,uy);
   if (reach>d) {
-    bubblePhysics.reflect(b,ux,uy);
-    bubblePhysics.imprint(b,ux,uy,reach-d);
+    bubblePhysics.reflect(b,ux,uy,reach-d);
     b.x-=ux*(reach-d);
     b.y-=uy*(reach-d);
     if (!d) b.y=space.cornerY-reach;

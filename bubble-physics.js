@@ -3,6 +3,11 @@
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 1.5,
   restitution: .85,
+  flexAmplitude: .22, // 最大振幅（半径比）
+  flexDurationMs: 1500, // 強い衝突で撓みが続く時間
+  flexDamping: 2.6, // 大きいほど早く減衰
+  flexOscillationMin: 1.7,
+  flexOscillationMax: 2.4,
 };
 
 // Simulation coordinates are pixels on the main canvas and isotropic bottle
@@ -23,6 +28,7 @@ const bubblePhysics = (() => {
     b.motion = {
       x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
       active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
+      base:new Float64Array(N).fill(1), impact:0, flex:null,
       profile:new Float32Array(N), load:new Float32Array(N),
       outline:circle, n:circle.length, radius:1,
     };
@@ -55,11 +61,52 @@ const bubblePhysics = (() => {
     b.y+=m.y*step*ry;
   }
 
+  // Speed in display pixels per simulation step and depth relative to radius.
+  function strength(closing,depth,r,unit) {
+    return 1-Math.exp(-Math.max(0,closing)/(1.7*unit)-depth/Math.max(.16*r,unit));
+  }
+
+  // A rotating pair of coefficients per axis carries displacement and
+  // quadrature. New impacts change only quadrature, never current shape.
+  function excite(m,x,y,impact) {
+    const cfg=REBOUND_CONFIG;
+    const amplitude=cfg.flexAmplitude*impact;
+    const duration=cfg.flexDurationMs*(.35+.65*impact);
+    if (amplitude<.0001 || duration<=0) return;
+    const f=m.flex ??= {x:0,y:0,u:0,v:0,left:0};
+    f.u-=amplitude*(x*x-y*y);
+    f.v-=amplitude*2*x*y;
+    const limit=Math.max(1,Math.hypot(f.u,f.v)/cfg.flexAmplitude);
+    f.u/=limit; f.v/=limit;
+    if (duration>=f.left) {
+      f.left=f.duration=duration;
+      f.cycles=lerp(cfg.flexOscillationMin,cfg.flexOscillationMax,impact);
+    }
+  }
+
+  function advanceFlex(m,ms) {
+    const f=m.flex;
+    if (ms>=f.left) { m.flex=null; return; }
+    const step=ms/f.duration, angle=TAU*f.cycles*step;
+    const tail=f.duration*.15;
+    const fade=Math.min(tail,f.left-ms)/Math.min(tail,f.left);
+    const decay=Math.exp(-REBOUND_CONFIG.flexDamping*step)*fade;
+    const cos=Math.cos(angle)*decay, sin=Math.sin(angle)*decay;
+    const {x,y,u,v}=f;
+    f.x=x*cos+u*sin; f.u=u*cos-x*sin;
+    f.y=y*cos+v*sin; f.v=v*cos-y*sin;
+    f.left-=ms;
+  }
+
   // Resolve the full ring's stress into an oriented squeeze/stretch. Doubling
   // the angle combines opposite contacts and cancels perpendicular ones.
   function deform(b,dt) {
     const m=b.motion, ease=1.2*sample(compliance,m.size);
-    const decay=Math.exp(-.08*dt);
+    if (m.flex) advanceFlex(m,dt*16.7);
+    // Release the local dent first so the alternating axes remain visible.
+    const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);
+    const recovery=recoveryStiffness*lerp(1.25,.85,m.impact);
+    m.impact*=Math.exp(-.025*dt);
     let xx=0,xy=0,remaining=0;
     for (let k=0;k<N;k++) {
       const hit=m.hit[k], load=hit*ease;
@@ -98,20 +145,30 @@ const bubblePhysics = (() => {
       const smooth=r+.19*(m.profile[prev]+m.profile[next]-2*r);
       const raw=smooth*scale;
       const target=raw>1 ? 1+bulgeLimit*Math.tanh((raw-1)/bulgeLimit) : raw;
-      const tension=b.shape[prev]+b.shape[next]-2*b.shape[k];
+      const tension=m.base[prev]+m.base[next]-2*m.base[k];
       // Ease into compression and its lateral bulge, keep recovery responsive.
-      const delta=target-b.shape[k];
-      const stiffness=delta*(target-1)>0 ? .019 : recoveryStiffness;
+      const delta=target-m.base[k];
+      const stiffness=delta*(target-1)>0 ? .019 : recovery;
       m.spring[k]=m.spring[k]*damping+(delta*stiffness+tension*.011)*dt;
     }
     for (let k=0;k<N;k++) {
-      const next=b.shape[k]+clamp(m.spring[k],-.04,.04)*dt;
-      b.shape[k]=clamp(next,1-dentLimit,1+bulgeLimit);
-      if (b.shape[k]!==next) m.spring[k]=0;
+      const next=m.base[k]+clamp(m.spring[k],-.04,.04)*dt;
+      m.base[k]=clamp(next,1-dentLimit,1+bulgeLimit);
+      if (m.base[k]!==next) m.spring[k]=0;
+      let radius=m.base[k];
+      if (m.flex) {
+        const axis=dirs[2*k%N];
+        const offset=m.flex.x*axis[0]+m.flex.y*axis[1];
+        const room=offset>0 ? 1+bulgeLimit-radius : radius-(1-dentLimit);
+        if (room>0) radius+=room*Math.tanh(offset/room);
+      }
+      b.shape[k]=radius;
       remaining=Math.max(remaining,Math.abs(next-1),Math.abs(m.spring[k]));
     }
-    if (remaining<.0001 && Math.abs(m.squeezeX)+Math.abs(m.squeezeY)<.0001) {
+    if (!m.flex && remaining<.0001 && Math.abs(m.squeezeX)+Math.abs(m.squeezeY)<.0001) {
       m.active=false;
+      m.impact=0;
+      m.base.fill(1);
       m.squeezeX=m.squeezeY=0;
       m.spring.fill(0);
       m.hit.fill(0);
@@ -208,15 +265,15 @@ const bubblePhysics = (() => {
   function dent(b,x,y) {
     if (!b.motion.active) return 0;
     const k=(Math.round(Math.atan2(y,x)*N/TAU)+N)%N;
-    return Math.max(0,1-b.shape[k])*b.r;
+    return Math.max(0,1-b.motion.base[k])*b.r;
   }
 
-  function releaseSpeed(closing,compression,dragged) {
+  function releaseSpeed(closing,compression,dragged,impact) {
     const spring=Math.sqrt(recoveryStiffness*REBOUND_CONFIG.restoringForceMultiplier)*compression;
     // Only a pointer can supply extra work. For passive contacts bound the
     // elastic return by the incoming speed, even during a deep recovery.
     const speed=REBOUND_CONFIG.restitution*Math.max(dragged ? closing*.25 : closing,spring);
-    return dragged ? speed : Math.min(closing,speed);
+    return (dragged ? speed : Math.min(closing,speed))*lerp(.65,1,impact);
   }
 
   // Replace the normal component, keeping tangential motion. Subtract the
@@ -238,11 +295,13 @@ const bubblePhysics = (() => {
     m.recoil={x:vx,y:vy,remaining:duration,duration};
   }
 
-  function reflect(b,x,y) {
+  function reflect(b,x,y,depth) {
     const m=b.motion, closing=m.vx*x+m.vy*y;
+    const impact=strength(closing,depth,b.r,m.unit);
+    imprint(b,x,y,impact,closing);
     steer(m,x,y);
     if (closing>0 && !b.fresh && !m.mini && !m.pinned) {
-      setNormal(b,x,y,-releaseSpeed(closing,dent(b,x,y),false));
+      setNormal(b,x,y,-releaseSpeed(closing,dent(b,x,y),false,impact));
     }
   }
 
@@ -266,12 +325,13 @@ const bubblePhysics = (() => {
     if (!mb.pinned) steer(mb,-x,-y);
     if (ma.mini || a.edit || b.edit) return;
     if (closing<=0 && depth<=tolerance && ma.lastX!==undefined && mb.lastX!==undefined) return;
-    imprint(a,x,y,depth);
-    imprint(b,-x,-y,depth);
+    const impact=strength(closing,depth,Math.min(a.r,b.r),ma.unit);
+    imprint(a,x,y,impact,closing);
+    imprint(b,-x,-y,impact,closing);
     if (closing<=0 || a.fresh || b.fresh) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
-    const outgoing=releaseSpeed(closing,compression,dragged);
+    const outgoing=releaseSpeed(closing,compression,dragged,impact);
     if (ma.pinned || mb.pinned) {
       // The pointer's constrained displacement is not a free-body velocity.
       // Transfer only the released motion, with a bound for fast swipes.
@@ -288,12 +348,12 @@ const bubblePhysics = (() => {
 
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
-  function imprint(b,x,y,depth) {
+  function imprint(b,x,y,impact,closing) {
     if (b.edit || !b.r || b.motion.mini) return;
     b.motion.active=true;
-    // Ordinary drift has a fixed response. Extra pressure comes from
-    // sustained compression or a drag, independent of the speed setting.
-    const load=.29+Math.min(.65,Math.max(0,depth-b.motion.unit)/b.r);
+    b.motion.impact=Math.max(b.motion.impact,impact);
+    if (closing>0) excite(b.motion,x,y,impact);
+    const load=.72*impact;
     const hit=b.motion.hit;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
@@ -367,8 +427,7 @@ const bubblePhysics = (() => {
         }
       }
       if (depth<=0) break;
-      imprint(b,nx,ny,depth);
-      reflect(b,nx,ny);
+      reflect(b,nx,ny,depth);
       b.x-=nx*depth*rx;
       b.y-=ny*depth*ry;
     }
@@ -389,10 +448,10 @@ const bubblePhysics = (() => {
         b.y=m.lastY+dy*ry*fraction;
       }
     }
-    if (b.x<l) { reflect(b,-1,0); imprint(b,-1,0,(l-b.x)/rx); }
-    if (b.x>r) { reflect(b,1,0); imprint(b,1,0,(b.x-r)/rx); }
-    if (b.y<t) { reflect(b,0,-1); imprint(b,0,-1,(t-b.y)/ry); }
-    if (b.y>u) { reflect(b,0,1); imprint(b,0,1,(b.y-u)/ry); }
+    if (b.x<l) reflect(b,-1,0,(l-b.x)/rx);
+    if (b.x>r) reflect(b,1,0,(b.x-r)/rx);
+    if (b.y<t) reflect(b,0,-1,(t-b.y)/ry);
+    if (b.y>u) reflect(b,0,1,(b.y-u)/ry);
     b.x=clamp(b.x,l,r); b.y=clamp(b.y,t,u);
     if (box.bottle) {
       curveContact(b,box);
@@ -497,5 +556,5 @@ const bubblePhysics = (() => {
       b.motion.lastY=b.y;
     }
   }
-  return {dirs,start,drift,solve,reflect,imprint,dragStep};
+  return {dirs,start,drift,solve,reflect,dragStep};
 })();

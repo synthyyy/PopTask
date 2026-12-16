@@ -2960,6 +2960,7 @@ function avoidDeckToggle(b,space) {
   const reach=extent(b,ux,uy);
   if (reach>d) {
     bubblePhysics.reflect(b,ux,uy);
+    bubblePhysics.imprint(b,ux,uy,reach-d);
     b.x-=ux*(reach-d);
     b.y-=uy*(reach-d);
     if (!d) b.y=space.cornerY-reach;
@@ -2990,11 +2991,13 @@ function layout(arr,t,dt,note,mini=false) {
     ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
     : bubbleBase(w,space.height,space.area,arr.length,sum,
         .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
+  // Contact falls within the bottle's 1.5px stroke, including its curved ends.
+  const inset=.4*unit;
   const box = note
-    ? {left:7,right:93,top:31,bottom:94}
+    ? {left:5+inset*rx,right:95-inset*rx,top:mini?31:16,bottom:96-inset*ry,bottle:!mini,inset}
     : {left:0,right:w,top:0,bottom:space.height,
        corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
-  Object.assign(box,{rx,ry,fixed:held?.b,tolerance:(mini ? .5 : .002)*unit});
+  Object.assign(box,{rx,ry,unit,fixed:held?.b,tolerance:(mini ? .5 : .002)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
   if (!note && arr === balls && editBubble) arr = [...arr, editBubble];
   arr.forEach((b,i)=>{
@@ -3037,8 +3040,13 @@ function layout(arr,t,dt,note,mini=false) {
     }
     if(held?.b===b){
       if(held.drag){
-        b.x=note?(held.x-g.x)/g.sx:held.x;
-        b.y=note?(held.y-g.y)/g.sy:held.y;
+        // Advance from the last resolved center. A distant pointer must not
+        // move the center through a neighbor and reverse the contact normal.
+        const dx=((note?(held.x-g.x)/g.sx:held.x)-b.x)/rx;
+        const dy=((note?(held.y-g.y)/g.sy:held.y)-b.y)/ry;
+        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt)/(Math.hypot(dx,dy)||1));
+        b.x+=dx*rx*step;
+        b.y+=dy*ry*step;
       }
       return;
     }
@@ -3141,6 +3149,7 @@ function drawBottlePage(selected, offset) {
   bottleScenes.get(selected.id)?.bubbles.forEach(bubble => {
     if (!(held?.b === bubble && held.drag)) draw(bubble, true, 1, zoom > .8);
   });
+  if (held?.drag && inside && selected.id===selectedBottle) draw(held.b,true);
   c.restore();
   bottlePath(g);
   c.strokeStyle = selected.color;
@@ -3527,7 +3536,7 @@ function updateBottleScenes(ms, dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag)draw(held.b,inside);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);pops=pops.filter(b=>{b.age+=ms;if(b.age<POP_DURATION_MS){drawPoppingBubble(b);return true}finishPop(b);return false});bits=bits.filter(p=>{p.life-=.048*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.97,dt);p.vy*=Math.pow(.97,dt);c.globalAlpha=Math.max(0,p.life)*.38;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.size*Math.max(.1,p.life),0,T);c.fill();return p.life>0});waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

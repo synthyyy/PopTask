@@ -513,7 +513,9 @@ const bubblePhysics = (() => {
     const u=Math.abs(x), v=Math.abs(y);
     // Inverse area favors the larger bubble. A pointer pushing into a
     // crowded group yields first, instead of driving through the group.
-    const wa=b.r*b.r*(ma.pinned && !ma.pressed?12:1), wb=b.edit ? 0 : a.r*a.r*(mb.pinned && !mb.pressed?12:1);
+    const wa=b.r*b.r*(ma.pinned && !ma.pressed?12:1);
+    // The edit control yields freely during drags, but has priority on its way home.
+    const wb=b.edit && !box.dragging ? .5*wa : a.r*a.r*(mb.pinned && !mb.pressed?12:1);
     const scale=depth/(wa+wb || 1);
     let da=Math.min(ax,scale*wa*u), ea=Math.min(ay,scale*wa*v);
     let db=Math.min(bx,scale*wb*u), eb=Math.min(by,scale*wb*v);
@@ -575,7 +577,7 @@ const bubblePhysics = (() => {
     for (let i=0;i<group.length;i++) {
       const a=group[i];
       const m=a.motion, r=a.r;
-      if (a.edit || !r) continue;
+      if (!r) continue;
       press(a,-1,0,1-(a.x-box.left)/(rx*r));
       press(a,1,0,1-(box.right-a.x)/(rx*r));
       press(a,0,-1,1-(a.y-box.top)/(ry*r));
@@ -590,7 +592,8 @@ const bubblePhysics = (() => {
         const overlap=span(a,b,x,y,d)-d;
         if (overlap<=0) continue;
         if (b.edit) {
-          press(b,-x,-y,Math.min(1,Math.max(overlap,r+b.r-d)/b.r));
+          const moved=pushAside(b,x,y,overlap,box);
+          press(b,-x,-y,Math.min(1,(Math.max(overlap,r+b.r-d)-moved)/b.r));
           continue;
         }
         const moved=m.pinned ? pushAside(b,x,y,overlap,box)
@@ -616,7 +619,7 @@ const bubblePhysics = (() => {
         vertical/(ry*r*Math.abs(y)||1e-9)));
     }
     for (const other of group) {
-      if (other===b || other.edit) continue;
+      if (other===b) continue;
       const x=(other.x-b.x)/rx,y=(other.y-b.y)/ry;
       const reach=max*r+other.motion.radius*other.r;
       if (x*x+y*y>=reach*reach) continue;
@@ -755,7 +758,7 @@ const bubblePhysics = (() => {
       const unit=m.unit;
       // Resistance slows pointer input only. Corrections still need space
       // to move the bubble out of an obstructed corner.
-      m.travel=mini || b.fresh || b.edit ? 0 : travelLimit(b,unit,dt);
+      m.travel=mini || b.fresh ? 0 : travelLimit(b,unit,dt);
       m.mini=mini;
       m.vx=(b.x-(m.lastX ?? b.x))/(rx*dt);
       m.vy=(b.y-(m.lastY ?? b.y))/(ry*dt);
@@ -789,7 +792,6 @@ const bubblePhysics = (() => {
         const a=group[i];
         for (let j=i+1;j<group.length;j++) {
           const b=group[j];
-          if (a===fixed && b.edit) continue;
           const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
           const reach=a.r*a.motion.radius+b.r*b.motion.radius;
           const d2=dx*dx+dy*dy;

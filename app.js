@@ -168,13 +168,14 @@ function adjacentBottle() {
 const editBottle = $('edit-bottle');
 const editTasks = $('edit-tasks');
 const EDIT_RADIUS = 20;
+const EDIT_INSET = EDIT_RADIUS + 14;
 editTasks.style.width = editTasks.style.height = 2 * EDIT_RADIUS + 'px';
 let editBubble = null;
 function syncEditBubble() {
   if (!balls.length) editBubble = null;
   else if (!editBubble) {
     const grey = [157,179,201];
-    editBubble = {id: 101, edit: true, x:w-34, y:34, r:EDIT_RADIUS, col:grey, target:grey, shape:Array(48).fill(1)};
+    editBubble = {id: 101, edit: true, x:w-EDIT_INSET, y:EDIT_INSET, r:EDIT_RADIUS, col:grey, target:grey, shape:Array(48).fill(1)};
   }
   editTasks.hidden = !editBubble || inside;
 }
@@ -3160,8 +3161,17 @@ function layout(arr,t,dt,note,mini=false) {
       if (Math.hypot(b.glide.x,b.glide.y)<.005) b.glide=null;
     }
     if (b.edit) {
-      b.x=w-EDIT_RADIUS-14;
-      b.y=EDIT_RADIUS+14;
+      // Return before collision resolution so an occupied corner can yield.
+      if (motion.lastX === undefined) {
+        b.x=w-EDIT_INSET;
+        b.y=EDIT_INSET;
+      } else if (!box.dragging) {
+        const dx=w-EDIT_INSET-b.x, dy=EDIT_INSET-b.y;
+        const distance=Math.hypot(dx,dy);
+        const step=distance<.1 ? 1 : Math.min(1-Math.exp(-.085*dt),3*dt/distance);
+        b.x+=dx*step;
+        b.y+=dy*step;
+      }
     } else {
       bubblePhysics.drift(b,dt,speed,unit,rx,ry);
     }

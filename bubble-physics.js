@@ -115,6 +115,8 @@ const bubblePhysics = (() => {
 
   // Resolve the full ring's stress into an oriented squeeze/stretch. Doubling
   // the angle combines opposite contacts and cancels perpendicular ones.
+  // Reserve an 11px core for the pencil inside the 20px edit bubble.
+  const editCore = .55;
   function deform(b,dt) {
     const m=b.motion, ease=1.2*sample(compliance,m.size);
     if (m.flex) advanceFlex(m,dt*16.7);
@@ -168,7 +170,7 @@ const bubblePhysics = (() => {
     }
     for (let k=0;k<N;k++) {
       const next=m.base[k]+clamp(m.spring[k],-.04,.04)*dt;
-      m.base[k]=clamp(next,1-dentLimit,1+bulgeLimit);
+      m.base[k]=clamp(next,b.edit ? editCore : 1-dentLimit,1+bulgeLimit);
       if (m.base[k]!==next) m.spring[k]=0;
       let radius=m.base[k];
       if (m.flex) {
@@ -342,7 +344,12 @@ const bubblePhysics = (() => {
     const closing=va-vb;
     if (!ma.pinned) steer(ma,x,y);
     if (!mb.pinned) steer(mb,-x,-y);
-    if (ma.mini || a.edit || b.edit) return;
+    if (ma.mini || a.edit) return;
+    // The edit control is appended last. Its film yields without recoil.
+    if (b.edit) {
+      imprint(b,-x,-y,strength(closing,depth,b.r,mb.unit),0);
+      return;
+    }
     // Keep contact history per pair, independent of task order. Recovery
     // can briefly open a gap without the bubbles actually flying apart.
     const last=ma.contacts.get(mb);
@@ -377,7 +384,7 @@ const bubblePhysics = (() => {
   // Keep a short-lived imprint of real contact, even after the solver has
   // separated the contours. Repeated constraint passes must not add force.
   function imprint(b,x,y,impact,closing) {
-    if (b.edit || !b.r || b.motion.mini || b.motion.pressed || b.motion.soft || impact<.0001) return;
+    if (!b.r || b.motion.mini || b.motion.pressed || b.motion.soft || impact<.0001) return;
     b.motion.active=true;
     b.motion.impact=Math.max(b.motion.impact,impact);
     if (closing>0) excite(b.motion,x,y,impact);
@@ -540,7 +547,7 @@ const bubblePhysics = (() => {
     if (compression<=0) return;
     const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
-    const ratio=Math.max(cfg.minRadiusRatio,1-cfg.softness*compression);
+    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
     m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
@@ -575,13 +582,17 @@ const bubblePhysics = (() => {
       press(a,0,1,1-(box.bottom-a.y)/(ry*r));
       for (let j=i+1;j<group.length;j++) {
         const b=group[j];
-        if (b.edit || !b.r) continue;
+        if (!b.r) continue;
         const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const reach=r*m.radius+b.r*b.motion.radius;
         if (dx*dx+dy*dy>=reach*reach) continue;
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
         const overlap=span(a,b,x,y,d)-d;
         if (overlap<=0) continue;
+        if (b.edit) {
+          press(b,-x,-y,Math.min(1,Math.max(overlap,r+b.r-d)/b.r));
+          continue;
+        }
         const moved=m.pinned ? pushAside(b,x,y,overlap,box)
           : b.motion.pinned ? pushAside(a,-x,-y,overlap,box) : 0;
         const compression=(Math.max(overlap,r+b.r-d)-moved)/(r+b.r);
@@ -638,7 +649,7 @@ const bubblePhysics = (() => {
       const old=b.shape[k];
       if (!m.pressed) m.profile[k]=old;
       const response=Math.abs(target-1)>Math.abs(old-1) || (target<1 && old>1) ? follow : recover;
-      const r=Math.min(old+growth,lerp(old,target,response));
+      const r=Math.max(b.edit ? editCore : 0,Math.min(old+growth,lerp(old,target,response)));
       b.shape[k]=m.base[k]=r;
       narrowest=Math.min(narrowest,r);
       remaining=Math.max(remaining,Math.abs(r-1));
@@ -659,7 +670,7 @@ const bubblePhysics = (() => {
     const strain=b.r*Math.max(0,1-m.narrowest);
     const pressure=m.blocked;
     m.blocked=0;
-    if (m.pinned || pressure<=.04*unit || strain<=.02*unit) return;
+    if (b.edit || m.pinned || pressure<=.04*unit || strain<=.02*unit) return;
     const probe=Math.min(b.r*.5,32*unit);
     let best=-Infinity, ux=0, uy=0;
     for (let k=0;k<N;k+=4) {
@@ -730,7 +741,7 @@ const bubblePhysics = (() => {
     for (const b of group) {
       const m=b.motion;
       m.unit=box.unit ?? 1;
-      m.pressed=!mini && !!box.dragging && !b.edit;
+      m.pressed=!mini && !!box.dragging;
       if (m.pressed && m.active) beginSoftContour(b);
       m.clock+=dt*16.7;
       m.pinned=b===fixed;

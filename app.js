@@ -2176,7 +2176,7 @@ function open(value, id = selectedBottle) {
   hideBottleTooltip();
   if (value) {
     const origin = deckButtons.get(id)?.querySelector('svg').getBoundingClientRect();
-    const canvas = cv.getBoundingClientRect();
+    const canvas = $('stage').getBoundingClientRect();
     if (!origin) return;
     selectedBottle = id;
     bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top, width: origin.width, height: origin.height };
@@ -2704,7 +2704,22 @@ document.addEventListener('visibilitychange', resumeTasks);
 setInterval(() => {
   if (!document.hidden) checkSchedules();
 }, 1000);
-function resize(){let z=cv.getBoundingClientRect();if(!z.width)return;w=z.width;h=z.height;let d=Math.min(2,devicePixelRatio||1);cv.width=w*d;cv.height=h*d;c.setTransform(d,0,0,d,0,0)}new ResizeObserver(resize).observe(cv);function geo() {
+// Extend the drawing surface while retaining stage coordinates for controls and bottles.
+const SIDE_BLEED = 6;
+cv.style.left = -SIDE_BLEED + 'px';
+cv.style.width = 'calc(100% + ' + 2*SIDE_BLEED + 'px)';
+function resize() {
+  const rect = $('stage').getBoundingClientRect();
+  if (!rect.width) return;
+  w = rect.width;
+  h = rect.height;
+  const d = Math.min(2,devicePixelRatio || 1);
+  cv.width = (w + 2*SIDE_BLEED)*d;
+  cv.height = h*d;
+  c.setTransform(d,0,0,d,SIDE_BLEED*d,0);
+}
+new ResizeObserver(resize).observe(cv);
+function geo() {
   const origin = bottleOrigin ?? { x: w - 94, y: h - 85, width: 50, height: 82 };
   return {
     x: origin.x * (1 - zoom) + 6 * zoom,
@@ -2733,7 +2748,7 @@ function updateReminderFlights(ms) {
       continue;
     }
     if (!rise.origin) {
-      const canvas = cv.getBoundingClientRect();
+      const canvas = $('stage').getBoundingClientRect();
       const deck = bottleScroll.getBoundingClientRect();
       const icon = deckButtons.get(rise.bottleId)?.querySelector('svg')?.getBoundingClientRect();
       const center = icon && icon.left + icon.width/2;
@@ -3087,7 +3102,7 @@ function layout(arr,t,dt,note,mini=false) {
   const inset=.4*unit;
   const box = note
     ? {left:5+inset*rx,right:95-inset*rx,top:mini?31:16,bottom:96-inset*ry,bottle:!mini,inset}
-    : {left:0,right:w,top:0,bottom:space.height,
+    : {left:-SIDE_BLEED,right:w+SIDE_BLEED,top:0,bottom:space.height,
        corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
   Object.assign(box,{rx,ry,unit,fixed:held?.b,dragging:note===inside && !!held?.drag,tolerance:(mini ? .5 : .65)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.
@@ -3220,7 +3235,7 @@ function drawBottlePosition() {
     const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
     if (range <= 0) return;
     const bounds = bottleScroll.getBoundingClientRect();
-    x = bounds.left + bounds.width/2 - cv.getBoundingClientRect().left;
+    x = bounds.left + bounds.width/2 - $('stage').getBoundingClientRect().left;
     y = h - 2;
     fraction = bounds.width / bottleScroll.scrollWidth;
     position = bottleScroll.scrollLeft / range;
@@ -3281,7 +3296,7 @@ function drawBottlePage(selected, offset) {
 }
 
 function pos(event) {
-  const rect = cv.getBoundingClientRect();
+  const rect = $('stage').getBoundingClientRect();
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
@@ -3597,7 +3612,7 @@ function finishPop(b,duration) {
   effect.started=b.started+duration;
   afterglows.push(effect);
   if (b.finishing && preferences.effects) {
-    const rect = cv.getBoundingClientRect();
+    const rect = $('stage').getBoundingClientRect();
     celebrations.play({x:rect.left+b.x,y:rect.top+b.y});
   }
 }
@@ -3734,7 +3749,7 @@ function animateBottleDeposit(record, bubble, point, destination) {
   const thumbnail = deckButtons.get(destination);
   if (!thumbnail || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const stage = $('stage');
-  const canvas = cv.getBoundingClientRect();
+  const canvas = $('stage').getBoundingClientRect();
   const bottle = thumbnail.getBoundingClientRect();
   const x = bottle.left - canvas.left + bottle.width / 2 - point.x;
   const y = bottle.top - canvas.top + 10 - point.y;
@@ -3857,7 +3872,7 @@ function updateBottleScenes(ms,dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(0,0,w,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

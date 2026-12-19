@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bubble Lab · PopTask</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:#233649;font:14px system-ui,sans-serif;--green:#087967;--line:#dee6ed}
+main{max-width:1160px;margin:auto;padding:0 24px 40px}
+header,.row,nav,.bar,label{display:flex;align-items:center;gap:8px}
+header,label,.bar{justify-content:space-between}header{height:76px}
+h1{font-size:21px;letter-spacing:-.7px;margin:0}h1 span{color:var(--green);font-weight:500;margin-left:7px}
+.logo{width:29px;height:29px;border-radius:50%;background:#94daca;border:1px solid #55b6a4;position:relative}
+.logo:after{content:"";position:absolute;border-radius:50%;width:12px;height:12px;background:#ffb6aa;border:2px solid #f4f7fa;right:-5px;top:-3px}
+button,select,input,a{font:inherit;color:inherit}button,select,a{background:white;border:1px solid var(--line);border-radius:11px;padding:9px 12px;cursor:pointer;white-space:nowrap;font-weight:600;text-decoration:none;touch-action:manipulation}
+button:hover,a:hover{border-color:#78b7af}button:active{transform:scale(.98)}
+button[aria-pressed=true],.primary{background:var(--green);border-color:var(--green);color:white}
+nav{background:#edf2f6;border-radius:12px;gap:3px;padding:3px}
+nav button{flex:1;background:none;border:0;padding:8px}
+nav button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #28495d1c}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:20px;align-items:start}
+section,aside{background:white;border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 7px 24px #26476306}
+section{position:sticky;top:12px;z-index:2}
+canvas{display:block;width:100%;height:clamp(260px,55dvh,610px);background:radial-gradient(#d8e3eb 1px,transparent 1px) 0 0/20px 20px,#f8fbfd;border-radius:16px;margin:14px 0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+small,p{font-size:12px;color:#586e81;line-height:1.6}p{margin:10px 0 0}
+h2{font-size:16px;margin:0}aside nav{margin:14px 0 6px}
+h3{font-size:12px;letter-spacing:.08em;color:var(--green);margin:22px 0 10px}
+label{font-size:14px;font-weight:500}output{color:var(--green);font:600 14px ui-monospace,monospace}
+input{width:100%;height:29px;accent-color:var(--green);margin:2px 0 8px;cursor:pointer}
+.controls{border-top:1px solid var(--line);padding-top:14px;margin-top:10px}
+.controls select{flex:1;min-width:0;width:100%}.controls .row{margin:8px 0}
+#copy{flex:1}#status{min-height:18px}textarea{width:100%;height:100px}
+@media(max-width:850px){
+main{max-width:640px;padding:0 10px 30px}.grid{display:block}header{height:54px;padding:0 4px}h1{font-size:18px}
+section{top:0;padding:10px;border-radius:16px;box-shadow:0 6px 14px #20394b0c}
+aside{margin-top:10px;padding:15px}canvas{height:clamp(160px,33dvh,360px);margin:8px 0}
+button,select,a,nav button{font-size:13px;padding:8px}section p{display:none}
+}
+@media(max-width:365px){button,select,a,nav button{font-size:12px;padding:7px 5px}.row,.bar{gap:4px}}
+@media(max-height:480px){section{position:static}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="row"><i class="logo"></i><h1>PopTask <span>Bubble Lab</span></h1></div><a href="./">アプリへ ↗</a></header>
+<div class="grid">
+<section>
+<div class="bar">
+<nav id="scene" aria-label="テスト環境"><button>2個</button><button>密集</button><button>ボトル</button></nav>
+<select id="speed" aria-label="再生速度"><option value="1">1× 速度</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+</div>
+<canvas aria-label="バブルをドラッグして壁や隣のバブルに押し当ててください"></canvas>
+<div class="bar"><button id="replay" class="primary">▶ 衝突テスト</button>
+<nav id="compare" aria-label="比較"><button>A 初期値</button><button>B 調整中</button></nav></div>
+<p>ドラッグで押し込み、指を離して復元を確認できます。A / B を切り替えると同じ配置から再生します。</p>
+</section>
+<aside>
+<div class="bar"><h2>質感の調整</h2><button id="reset">初期値に戻す</button></div>
+<p>通常版のタスクや設定には影響しません。調整値はこの端末に自動保存されます。</p>
+<nav id="size" aria-label="調整するサイズ"><button>全体</button><button>大</button><button>中</button><button>小</button></nav>
+<small id="help"></small>
+<div id="fields"></div>
+<div class="controls">
+<h2>プリセット</h2>
+<div class="row"><select id="presets" aria-label="保存した設定"></select><button id="load">読込</button><button id="delete">削除</button></div>
+<div class="row"><button id="save">名前を付けて保存</button><button id="copy" class="primary">JSONをコピー</button></div>
+<p id="status" role="status"></p><textarea hidden readonly aria-label="設定JSON"></textarea>
+</div>
+</aside>
+</div>
+</main>
+<script src="./bubble-physics.js"></script>
+<script src="./physics-lab.js"></script>
+</body>
+</html>

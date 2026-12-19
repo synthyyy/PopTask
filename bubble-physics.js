@@ -131,7 +131,7 @@ const bubblePhysics = (() => {
   // Reserve an 11px core for the pencil inside the 20px edit bubble.
   const editCore = .55;
   function deform(b,dt) {
-    const m=b.motion, ease=1.28*sample(compliance,m.size);
+    const m=b.motion, ease=1.28*(b.tuning?.compliance ?? sample(compliance,m.size));
     if (m.flex) advanceFlex(m,dt*16.7);
     // Release the local dent first so the alternating axes remain visible.
     const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);
@@ -425,7 +425,7 @@ const bubblePhysics = (() => {
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) {
-        const lobe=dot*dot;
+        const lobe=b.tuning ? dot**b.tuning.focus : dot*dot;
         hit[k]=Math.max(hit[k],load*lobe*(.75+.25*lobe));
       }
     }
@@ -581,14 +581,14 @@ const bubblePhysics = (() => {
 
   function press(b,x,y,compression) {
     if (compression<=0) return;
-    const cfg=DRAG_DEFORMATION_CONFIG, m=b.motion;
+    const cfg=b.tuning ?? DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
     const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
     m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
-      if (dot>0) m.load[k]=Math.max(m.load[k],pressure*dot*dot);
+      if (dot>0) m.load[k]=Math.max(m.load[k],pressure*(b.tuning ? dot**cfg.focus : dot*dot));
       m.profile[k]=Math.max(m.profile[k],(1-ratio)*(1-dot*dot));
     }
   }
@@ -638,7 +638,7 @@ const bubblePhysics = (() => {
   // block stretching, but cannot create a dent until there is contact.
   function freeStretch(b,group,box) {
     const m=b.motion, r=b.r, {rx,ry}=box;
-    const cfg=DRAG_DEFORMATION_CONFIG;
+    const cfg=b.tuning ?? DRAG_DEFORMATION_CONFIG;
     const max=Math.min(cfg.maxRadiusRatio,1+cfg.lateralStretch*(1-cfg.minRadiusRatio));
     for (let k=0;k<N;k++) {
       const [x,y]=dirs[k];
@@ -662,7 +662,7 @@ const bubblePhysics = (() => {
   }
 
   function dragContour(b,dt,group,box) {
-    const m=b.motion, cfg=DRAG_DEFORMATION_CONFIG;
+    const m=b.motion, cfg=b.tuning ?? DRAG_DEFORMATION_CONFIG;
     const follow=1-(1-cfg.deformationResponse)**dt;
     const recover=1-(1-cfg.recoveryResponse)**dt;
     const growth=cfg.growthPerFrame*box.unit*dt/Math.max(b.r,box.unit);
@@ -940,5 +940,5 @@ const bubblePhysics = (() => {
       b.motion.lastY=b.y;
     }
   }
-  return {dirs,start,drift,solve,reflect,dragStep};
+  return {compliance:compliance.slice(),dirs,start,drift,solve,reflect,dragStep};
 })();

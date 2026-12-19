@@ -39,6 +39,15 @@ button,select,a,nav button{font-size:13px;padding:8px}section p{display:none}
 }
 @media(max-width:365px){button,select,a,nav button{font-size:12px;padding:7px 5px}.row,.bar{gap:4px}}
 @media(max-height:480px){section{position:static}}
+
+[hidden]{display:none!important}
+#looks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}
+#looks button{padding:6px 2px;font-size:13px}
+#looks canvas{height:54px;width:100%;margin:0;background:none;pointer-events:none}
+#fields small{display:block;margin:4px 0}
+#mode{background:#e0f1ed}
+#pop{color:#96394c;background:#fff1f3;border-color:#ffced6}
+@media(max-width:500px){section .bar{gap:3px}section .bar button{padding:8px 6px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -51,13 +60,15 @@ button,select,a,nav button{font-size:13px;padding:8px}section p{display:none}
 <select id="speed" aria-label="再生速度"><option value="1">1× 速度</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
 </div>
 <canvas aria-label="バブルをドラッグして壁や隣のバブルに押し当ててください"></canvas>
-<div class="bar"><button id="replay" class="primary">▶ 衝突テスト</button>
+<div class="bar"><button id="replay" class="primary">▶ 衝突</button><button id="pop">破裂</button>
 <nav id="compare" aria-label="比較"><button>A 初期値</button><button>B 調整中</button></nav></div>
 <p>ドラッグで押し込み、指を離して復元を確認できます。A / B を切り替えると同じ配置から再生します。</p>
 </section>
 <aside>
-<div class="bar"><h2>質感の調整</h2><button id="reset">初期値に戻す</button></div>
+<div class="bar"><h2>バブルの調整</h2><button id="reset">初期値に戻す</button></div>
 <p>通常版のタスクや設定には影響しません。調整値はこの端末に自動保存されます。</p>
+<nav id="mode" aria-label="調整項目"><button>動き</button><button>色・質感</button><button>破裂</button></nav>
+<div id="looks" hidden></div>
 <nav id="size" aria-label="調整するサイズ"><button>全体</button><button>大</button><button>中</button><button>小</button></nav>
 <small id="help"></small>
 <div id="fields"></div>

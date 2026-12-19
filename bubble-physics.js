@@ -34,7 +34,7 @@ const bubblePhysics = (() => {
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
   const unstick = {window:72, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
-  const compliance = [1.25, 1.10, .95]; // Small, medium, large (including edit).
+  const compliance = [1.25, 1.10, .95]; // Small (including edit), medium, large.
   const impactSpeedScale = 1.5;
   const impactDepthScale = .14;
   const lerp = (a,b,t) => a+(b-a)*t;
@@ -131,7 +131,7 @@ const bubblePhysics = (() => {
   // Reserve an 11px core for the pencil inside the 20px edit bubble.
   const editCore = .55;
   function deform(b,dt) {
-    const m=b.motion, ease=1.28*sample(compliance,b.edit ? 1 : m.size);
+    const m=b.motion, ease=1.28*sample(compliance,m.size);
     if (m.flex) advanceFlex(m,dt*16.7);
     // Release the local dent first so the alternating axes remain visible.
     const decay=Math.exp(-lerp(.23,.135,m.impact)*dt);

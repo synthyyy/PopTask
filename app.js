@@ -704,10 +704,11 @@ function swipeableEditorRow(face, onDelete) {
 }
 
 function removeEditorTask(task) {
-  if (bottleForm.classList.contains('bubble-editor') && !reduceMotion.matches) {
-    const bubble = balls.find(b => b.id === task.id);
+  const inBottle = inside && task.bottleId === selectedBottle;
+  if ((inBottle || bottleForm.classList.contains('bubble-editor')) && !reduceMotion.matches) {
+    const bubble = (inBottle ? notes : balls).find(b => b.id === task.id);
     // The canvas pauses behind the editor. Start the fade when it resumes.
-    if (bubble) pops.push({...snapshotBurst(bubble,false), removed:true, started:null});
+    if (bubble) pops.push({...snapshotBurst(bubble,inBottle), removed:true, sourceBottle:inBottle ? selectedBottle : null, started:null});
   }
   remove(task);
 }
@@ -733,7 +734,7 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop, deletedId, swip
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'name';
-    name.textContent = task.name;
+    name.textContent = displayName(task.name);
     name.onclick = () => showTaskEditor(task, name);
     const handle = document.createElement('button');
     handle.type = 'button';
@@ -1208,6 +1209,7 @@ generationTime.addEventListener('change', () => {
   lastDate = dateKey(generationMinute);
   scheduleRevision++;
   persist();
+  scheduleResetBadge();
   calendar.refresh();
 });
 showGenerationTime();
@@ -1303,9 +1305,34 @@ function reconcileBubbles(previous, tasks, note) {
 }
 
 // Use the outer Bubble scene even when a bottle, List or Calendar is open.
+// Only project the count in the background. History and tasks still commit
+// together on resume, even if the OS freezes the page during the cutoff.
+let resetBadgeTimer;
+let badgeWrite = Promise.resolve();
+function scheduleResetBadge() {
+  clearTimeout(resetBadgeTimer);
+  if (typeof navigator.setAppBadge !== 'function') return;
+  const due = new Date(lastDate + 'T00:00:00');
+  due.setDate(due.getDate()+1);
+  due.setHours(0,generationMinute,0,0);
+  const count = records.filter(task => task.status === 'active' || task.auto).length;
+  const at = due.getTime();
+  resetBadgeTimer = setTimeout(() => {
+    if (document.hidden && Date.now() >= at) syncBadge(count);
+  }, Math.max(0,at-Date.now()));
+  if ('PeriodicSyncManager' in window && 'caches' in window) {
+    badgeWrite = badgeWrite.then(async () => {
+      const cache = await caches.open('poptask-reset:' + new URL('./',location.href).href);
+      await cache.put('./reset-badge', new Response(JSON.stringify({at,count})));
+    }).catch(() => {});
+  }
+}
+
 let badgeBusy = false;
+let badgeCount = 0;
 let badgePending = false;
-async function syncBadge() {
+async function syncBadge(count = balls.length) {
+  badgeCount = count;
   if (typeof navigator.setAppBadge !== 'function') return;
   badgePending = true;
   if (badgeBusy) return;
@@ -1314,10 +1341,10 @@ async function syncBadge() {
     while (badgePending) {
       badgePending = false;
       try {
-        if (!balls.length && typeof navigator.clearAppBadge === 'function') {
+        if (!badgeCount && typeof navigator.clearAppBadge === 'function') {
           await navigator.clearAppBadge();
         } else {
-          await navigator.setAppBadge(balls.length);
+          await navigator.setAppBadge(badgeCount);
         }
       } catch {
         // Badging can be restricted by the OS. Retry on the next sync.
@@ -1364,6 +1391,7 @@ function sync(write = true) {
   }
   balls = reconcileBubbles(balls, active, false);
   syncEditBubble();
+  scheduleResetBadge();
   syncBadge();
   for (const id of bottleScenes.keys()) {
     if (!stored.has(id)) bottleScenes.delete(id);
@@ -1480,7 +1508,7 @@ $('select-all').onclick = () => {
 function appendListLabel(container, task) {
   const title = document.createElement('span');
   title.className = 'task-title';
-  title.textContent = task.name;
+  title.textContent = displayName(task.name);
   if (task.status === 'done') {
     title.style.textDecoration = 'line-through';
     title.style.opacity = '.55';
@@ -2685,7 +2713,7 @@ function checkReminders() {
   let index = 0;
   for (const bubble of balls) {
     if (!moves.has(bubble.id)) continue;
-    bubble.rise = {bottleId:moves.get(bubble.id), fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*105};
+    bubble.rise = {bottleId:moves.get(bubble.id), fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*210};
   }
 }
 
@@ -2738,13 +2766,14 @@ function screen(b,note) {
   return b.rise?.position ?? b;
 }
 
+const REMINDER_RISE_MS = 1900;
 function updateReminderFlights(ms) {
   if (inside || zoom > .05 || !taskEdit.hidden || document.hidden) return;
   for (const b of balls) {
     const rise = b.rise;
     if (!rise) continue;
     rise.age += ms;
-    if (reduceMotion.matches || rise.age >= 950 || held?.b === b) {
+    if (reduceMotion.matches || rise.age >= REMINDER_RISE_MS || held?.b === b) {
       delete b.rise;
       continue;
     }
@@ -2761,8 +2790,8 @@ function updateReminderFlights(ms) {
         y:outside ? h*.78 : icon.top-canvas.top+icon.height*.1,
       };
     }
-    const t = Math.max(0,rise.age/950);
-    const progress = 1-(1-t)**3;
+    const t = Math.max(0,rise.age/REMINDER_RISE_MS);
+    const progress = t*t*(3-2*t);
     const from = rise.origin;
     rise.position = {
       x:from.x+(b.x-from.x)*progress,
@@ -2823,7 +2852,16 @@ function ellipsize(text, width) {
   return prefix.trimEnd() + '…';
 }
 
+const numericDate = /[0-9\uFF10-\uFF19]+(?:[\/\uFF0F][0-9\uFF10-\uFF19]+){1,2}/g;
+function displayName(name) {
+  return name.replace(numericDate, date => [...date].join('\u2060'));
+}
+
 function breakPoints(text) {
+  const protectedCuts = new Set();
+  for (const {index,0:date} of text.matchAll(numericDate)) {
+    for (let i=1;i<date.length;i++) protectedCuts.add(index+i);
+  }
   const boundaries = new Set();
   if (words) {
     for (const part of words.segment(text)) {
@@ -2837,6 +2875,7 @@ function breakPoints(text) {
   let end = 0;
   for (const part of graphemes ? graphemes.segment(text) : text) {
     end += (graphemes ? part.segment : part).length;
+    if (protectedCuts.has(end)) continue;
     const prev = text[end-1], next = text[end] || '';
     const forbidden = /[「『（【〈《〔(“]/.test(prev) ||
       /[、。，．！？：；」』）】〉》〕…ーぁぃぅぇぉゃゅょっァィゥェォャュョッ,.!?:;)]/.test(next);
@@ -3135,7 +3174,7 @@ function layout(arr,t,dt,note,mini=false) {
       bubblePhysics.start(b).initialRadius=target;
     }
     const motion = b.motion;
-    motion.size = b.edit || !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
+    motion.size = b.edit ? 0 : !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
     const rate = b.fresh ? .09 : note ? .016 : .055;
     b.r += (target-b.r)*(1-Math.exp(-rate*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;
@@ -3199,8 +3238,13 @@ function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveT
   return { x: g.x + 23 * g.sx, y: g.y + 5 * g.sy, width: 54 * g.sx, height: 11 * g.sy };
 }
 
-function crossesCap(from, to) {
+function exitBounds() {
   const cap = bottleCap(geo());
+  return {...cap, x:cap.x-12, width:cap.width+24, height:cap.height+12};
+}
+
+function crossesCap(from, to) {
+  const cap = exitBounds();
   const bottom = cap.y + cap.height;
   if (to.y > bottom) return false;
   if (to.y >= cap.y && to.x >= cap.x && to.x <= cap.x + cap.width) return true;
@@ -3436,8 +3480,9 @@ function scrollDeckDuringDrag(dt) {
   const inDeck = held.preview
     ? clientY >= bounds.top-10 && clientY <= bounds.bottom+10
     : clientY >= bounds.top && clientY <= bounds.bottom &&
-      clientX >= bounds.left - 12 && clientX <= bounds.right + 12;
+      clientX >= bounds.left - 36 && clientX <= bounds.right + 12;
   if (inDeck) {
+    bottleBarUntil = performance.now() + BOTTLE_BAR_MS;
     scrollDeckAtEdge(clientX, bounds, dt, held);
   } else held.edgeDirection = 0;
   const target = bottleAt(clientX, clientY, bounds);
@@ -3465,7 +3510,7 @@ function scrollDeckDuringDrag(dt) {
 }
 
 function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {
-  const edge = deposit ? 18 : 32;
+  const edge = deposit ? (clientX < bounds.left + bounds.width/2 ? 31 : 18) : 32;
   const speed = clientX < bounds.left + edge ? -clamp((bounds.left + edge - clientX) / edge, 0, 1)
     : clientX > bounds.right - edge ? clamp((clientX - bounds.right + edge) / edge, 0, 1) : 0;
   // Allow a drop on the outer bottles before scrolling. Reordering stays immediate.
@@ -3477,9 +3522,12 @@ function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {
     }
     if (!direction) return;
     deposit.edgeTime += dt * 16.7;
-    if (deposit.edgeTime < 180) return;
+    if (deposit.edgeTime < (direction < 0 ? 140 : 180)) return;
   }
-  if (speed) bottleScroll.scrollLeft += speed * (deposit ? 4 : 8) * dt;
+  if (speed) {
+    const delta = speed * (deposit ? 4 : 8) * dt;
+    bottleScroll.scrollLeft += Math.sign(delta) * Math.max(1,Math.abs(delta));
+  }
 }
 
 function endCanvasDrag() {
@@ -3641,7 +3689,7 @@ function drawBursts(now) {
     if (b.removed) {
       b.started ??= now;
       const t=Math.min(1,(now-b.started)/280);
-      if (t>=1 || inside || reduceMotion.matches || balls.some(item=>item.id===b.id)) return false;
+      if (t>=1 || b.sourceBottle !== (inside ? selectedBottle : null) || reduceMotion.matches || (inside ? notes : balls).some(item=>item.id===b.id)) return false;
       const scale=1-t*t*(3-2*t);
       c.save();
       c.translate(b.x,b.y);
@@ -3778,10 +3826,10 @@ bubbleStage.onpointerup = event => {
   const destination = inside ? null : bottleAt(event.clientX, event.clientY)?.id ?? null;
   endCanvasDrag();
   if (!record) return;
-  const cap = inside ? bottleCap(geo()) : null;
-  if (inside && dy <= -35 && point.y <= cap.y + cap.height && point.x >= cap.x &&
+  const cap = inside ? exitBounds() : null;
+  if (inside && dy <= -24 && point.y <= cap.y + cap.height && point.x >= cap.x &&
       point.x <= cap.x + cap.width && (drag.reachedCap || crossesCap(drag, point))) {
-    returnFromBottle(record, drag.b, point, cap);
+    returnFromBottle(record, drag.b, point, bottleCap(geo()));
   } else if (drag.drag || Math.hypot(dx, dy) > 4) {
     if (!inside && destination !== null) {
       change(record, 'jar', destination);
@@ -3941,6 +3989,11 @@ requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
   const workers = navigator.serviceWorker;
+  if (typeof navigator.setAppBadge === 'function') {
+    workers.ready.then(registration => registration.periodicSync?.register(
+      'reset-badge', {minInterval: 60*60*1000}
+    )).catch(() => {}); // Optional, subject to browser permission.
+  }
   let controller = workers.controller;
   let pendingReload = false;
   let reloadTimer;

@@ -41,7 +41,7 @@ button,select,a,nav button{font-size:13px;padding:8px}section p{display:none}
 @media(max-height:480px){section{position:static}}
 
 [hidden]{display:none!important}
-#looks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}
+#solo{width:20px;height:20px;margin:0}#lighting label{justify-content:flex-start;margin-bottom:10px}#effects button{padding:9px 2px}#effects,#looks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}
 #looks button{padding:6px 2px;font-size:13px}
 #looks canvas{height:54px;width:100%;margin:0;background:none;pointer-events:none}
 #fields small{display:block;margin:4px 0}
@@ -67,7 +67,11 @@ button,select,a,nav button{font-size:13px;padding:8px}section p{display:none}
 <aside>
 <div class="bar"><h2>バブルの調整</h2><button id="reset">初期値に戻す</button></div>
 <p>通常版のタスクや設定には影響しません。調整値はこの端末に自動保存されます。</p>
-<nav id="mode" aria-label="調整項目"><button>動き</button><button>色・質感</button><button>破裂</button></nav>
+<nav id="mode" aria-label="調整項目"><button>動き</button><button>色・質感</button><button>破裂</button><button>つや</button></nav>
+<div id="lighting" hidden>
+<div id="effects" aria-label="つやの動き"><button>通常版</button><button>一周</button><button>光が流れる</button><button>明滅</button><button>静止</button><button>つやなし</button></div>
+<label><input type="checkbox" id="solo" checked>1個を固定して光だけを見る</label>
+</div>
 <div id="looks" hidden></div>
 <nav id="size" aria-label="調整するサイズ"><button>全体</button><button>大</button><button>中</button><button>小</button></nav>
 <small id="help"></small>

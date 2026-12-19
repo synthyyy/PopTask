@@ -19,6 +19,7 @@ if (!bubblePhysics.compliance && navigator.serviceWorker) {
 const sizes = ['large','medium','small'];
 const initial = {
   look:'original',
+  gloss:{effect:'normal',lightSpeed:1,brightness:1,spotSize:1},
   burst:{shrinkDurationMs:120,expandDurationMs:150,shrinkScale:0,expandScale:1.13},
   rebound: {...REBOUND_CONFIG},
   ...Object.fromEntries(sizes.map((size,i) => [size, {
@@ -33,6 +34,7 @@ try {
     ({draft,presets}=saved);
     for (const settings of [draft,...presets.map(p=>p.data)]) {
       settings.look ??= initial.look;
+      settings.gloss ??= {...initial.gloss};
       settings.burst ??= {...initial.burst};
     }
   }
@@ -52,7 +54,11 @@ function bind(id,selected,onChange) {
     onChange(i);
   });
 }
+const effects=['normal','orbit','sweep','pulse','still','off'];
+const gloss=()=> (compare ? draft : initial).gloss;
+const solo=()=>mode===3 && $('solo').checked;
 function apply() {
+  buttons('effects',effects.indexOf(draft.gloss.effect));
   buttons('looks',looks.findIndex(([key])=>key===draft.look));
   Object.assign(REBOUND_CONFIG,(compare ? draft : initial).rebound);
   document.querySelector('textarea').hidden=true;
@@ -81,7 +87,15 @@ const groups=[
     ['flexDamping','揺れの減衰',.1,8,.1]
   ]]
 ];
+const lightGroups=[['白い反射の調整',[
+  ['lightSpeed','光の速さ',.1,4,.1],
+  ['brightness','つやの強さ',0,2,.05],
+  ['spotSize','光の大きさ',.25,2,.05]
+]]];
 const descriptions={
+  lightSpeed:'光だけの再生倍率。1が標準、2で倍速です。静止とつやなしには影響しません。',
+  brightness:'大きいほど白い反射がくっきり見えます。',
+  spotSize:'小さくすると点のように光り、大きくすると広い範囲に光が広がります。',
   softness:'手で押し込んだときの凹みやすさ。大きいほど軽い押し込みで凹みます。',
   minRadiusRatio:'中心から凹んだ縁までの距離の下限。0.17なら元の半径の17%まで縮められます。',
   compressionShrink:'壁や隣のバブルに挟まれたとき、全体をどれだけ小さくするか。',
@@ -110,6 +124,7 @@ const burstGroups=[['破裂のタイミング',[
   ['expandScale','膨張後の大きさ',1,1.8,.01]
 ]]];
 function fields() {
+  $('lighting').hidden=mode!==3;
   $('looks').hidden=mode!==1;
   $('size').hidden=mode!==0;
   $('fields').replaceChildren();
@@ -119,12 +134,13 @@ function fields() {
     return;
   }
   if(mode===2) $('help').textContent='全サイズ共通です。スライダーを離すと自動再生します。1000msで1秒。0.25倍速でも確認できます。';
-  for(const [heading,entries] of mode===2 ? burstGroups : groups) {
+  if(mode===3) $('help').textContent='「色・質感」と組み合わせて試せます。'+(reduceMotion.matches?'端末の設定に合わせ、動きは停止中です。':'');
+  for(const [heading,entries] of mode===3 ? lightGroups : mode===2 ? burstGroups : groups) {
     const title=document.createElement('h3');
     title.textContent=heading;
     $('fields').append(title);
     for(const [key,name,min,max,step] of entries) {
-      const keys=mode===2 ? ["burst"] : key in initial.rebound ? ['rebound'] : size ? [sizes[size-1]] : sizes;
+      const keys=mode===3 ? ["gloss"] : mode===2 ? ["burst"] : key in initial.rebound ? ['rebound'] : size ? [sizes[size-1]] : sizes;
       const values=keys.map(k=>draft[k][key]);
       const label=document.createElement('label'), out=document.createElement('output');
       label.htmlFor=key;
@@ -179,7 +195,7 @@ $('delete').onclick=()=>{
   }
 };
 $('copy').onclick=async()=>{
-  const text=JSON.stringify({version:2,...draft},null,2);
+  const text=JSON.stringify({version:3,...draft},null,2);
   try { await navigator.clipboard.writeText(text); status('B の設定をコピーしました'); }
   catch {
     const area=document.querySelector('textarea');
@@ -395,8 +411,9 @@ function reflection(x,y,width,height,angle,opacity) {
   c.save();
   c.translate(x,y);
   c.rotate(angle);
-  c.scale(width,height);
-  c.globalAlpha *= opacity * (preferences.dark ? .48 : 1);
+  const {spotSize,brightness}=gloss();
+  c.scale(width*spotSize,height*spotSize);
+  c.globalAlpha *= Math.min(1,opacity*brightness);
   c.fillStyle = glow;
   c.fillRect(-1,-1,2,2);
   c.restore();
@@ -404,7 +421,8 @@ function reflection(x,y,width,height,angle,opacity) {
 
 function lightPhase(id) {
   const phase = activeSceneTime*T/(8500+(id*997)%6300) + id*2.4;
-  return reduceMotion.matches ? {sway:0,shine:0} : {sway:Math.sin(phase),shine:Math.cos(phase)};
+  if(reduceMotion.matches || ['still','off'].includes(gloss().effect)) return {phase:0,sway:0,shine:0};
+  return {phase,sway:Math.sin(phase),shine:Math.cos(phase)};
 }
 
 
@@ -439,19 +457,31 @@ function originalFilm(x,y,r,rgb,b) {
     if (preferences.dark) c.globalAlpha *= .52;
     c.fillStyle = sheen;
     c.fill();
-    // Soft reflections in local bubble coordinates, clipped to the live outline.
-    c.save();
-    c.translate(x,y);
-    c.scale(r,r);
+  }
+}
+
+// The caller clips the reflections to the current deformed contour.
+function drawGloss(x,y,r,id) {
+  const {effect}=gloss();
+  if(effect==='off' || r<3) return;
+  const {phase,sway,shine}=lightPhase(id);
+  c.save();
+  c.translate(x,y);
+  c.scale(r,r);
+  if(effect==='orbit') c.rotate(phase);
+  if(effect==='pulse') c.globalAlpha*=.56+.44*shine;
+  if(effect==='sweep') {
+    c.rotate(.42);
+    reflection(1.6*sway,0,.27,1.7,0,.92);
+    reflection(1.6*sway-.3,0,.06,1.4,0,.56);
+  } else {
     reflection(.12,.02,.68,.63,0,.57);
-    c.translate(b.lightX || 0, b.lightY || 0);
     c.rotate(.15*sway);
     reflection(.42,-.55,.39+.04*shine,.24+.025*sway,.64,.79+.12*shine);
     reflection(.65,-.36,.14,.085,1.05,.44+.13*sway);
     reflection(-.32,.72,.52,.18+.02*shine,.42,.62-.11*shine);
-    c.restore();
   }
-
+  c.restore();
 }
 function paint(context,x,y,r,b,look,showLabel=true) {
   if(r<.1) return;
@@ -479,11 +509,12 @@ function paint(context,x,y,r,b,look,showLabel=true) {
     context.fill(); context.shadowBlur=0;
     context.lineWidth=look==='neon'?2:1;
     context.strokeStyle=color+(look==='matte'?'33':'99');context.stroke();context.clip();
-    if(['original','glass','jelly','pearl','rainbow'].includes(look)) {
+    if(context!==ctx && ['original','glass','jelly','pearl','rainbow'].includes(look)) {
       context.fillStyle='#ffffffbb';context.beginPath();
       context.ellipse(x+r*.4,y-r*.55,r*.25,r*.1,.58,0,T);context.fill();
     }
   }
+  if(context===ctx) drawGloss(x,y,r,b.id);
   context.restore();
   if(!showLabel) return;
   context.textAlign='center';context.textBaseline='middle';context.fillStyle='#233649';
@@ -525,6 +556,11 @@ function drawPop() {
 function draw() {
   ctx.clearRect(0,0,width,height);
   if(popping) return drawPop();
+  if(solo()) {
+    const kind=size ? size-1 : 0;
+    return paint(ctx,width/2,height/2,Math.min(width,height)*.41,
+      {id:1,kind,col:rgbColors[kind]},(compare?draft:initial).look,false);
+  }
   if(box.bottle) {
     ctx.save(); ctx.scale(box.sx,box.sy);
     ctx.strokeStyle='#829aad'; ctx.lineWidth=.65*box.unit;
@@ -537,7 +573,7 @@ function draw() {
   }
 };
 canvas.onpointerdown=e=>{
-  if(popping || held || e.button!==0) return;
+  if(solo() || popping || held || e.button!==0) return;
   for(const b of balls) {
     if(Math.hypot(e.offsetX-b.x*box.sx,e.offsetY-b.y*box.sy)>b.r/box.unit+4) continue;
     held={b,id:e.pointerId,x:e.offsetX,y:e.offsetY};
@@ -555,10 +591,19 @@ bind('looks',looks.findIndex(([key])=>key===draft.look),i=>{
   draft.look=looks[i][0];compare=1;buttons('compare',1);popping=null;apply();persist();
 });
 $('pop').onclick=startPop;
-bind('scene',scene,i=>{scene=i;replay();});
+bind('effects',effects.indexOf(draft.gloss.effect),i=>{
+  draft.gloss.effect=effects[i]; compare=1; buttons('compare',1);
+  popping=null; apply(); persist();
+});
+$('solo').onchange=()=>{popping=null;held=null;};
+function collisionTest() {
+  if(mode===3) $('solo').checked=false;
+  replay();
+}
+bind('scene',scene,i=>{scene=i;collisionTest();});
 bind('compare',compare,i=>{compare=i;apply();if(mode===2) startPop();else replay();});
 bind('size',size,i=>{size=i;fields();if(!scene) replay();});
-$('replay').onclick=replay;
+$('replay').onclick=collisionTest;
 fields();listPresets();apply();
 new ResizeObserver(()=>{
   width=canvas.clientWidth;height=canvas.clientHeight;
@@ -571,9 +616,9 @@ let last=0;
 function frame(now) {
   if(box) {
     const dt=Math.min(2,Math.max(.01,(now-last)/16.7))*Number($('speed').value);
-    activeSceneTime+=dt*16.7;
+    activeSceneTime+=dt*16.7*gloss().lightSpeed;
     if(popping) popping.age+=dt*16.7;
-    else step(dt);
+    else if(!solo()) step(dt);
     draw();
   }
   last=now;

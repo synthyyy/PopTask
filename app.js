@@ -211,7 +211,18 @@ function save(source) {
   if (history.length > 100) history.shift();
 }
 
+// Count local reset days, including across daylight saving changes.
+function repeatDate(task) {
+  const start = task.repeatStart || (task.completedAt ? dateKey(generationMinute,new Date(task.completedAt)) : lastDate);
+  return calendarHistory.shift(start, task.repeatDays || 1);
+}
+function repeatReady(task, day) {
+  return task.auto && (!task.repeatDays || repeatDate(task) <= day);
+}
+
 function assignLocation(record, status, bottleId) {
+  if (status === 'active') delete record.repeatStart;
+  else if (record.status !== status) record.repeatStart = dateKey(generationMinute);
   if (status === 'done' && record.status !== 'done') record.completedAt = Date.now();
   if (status !== 'done') delete record.completedAt;
   if (status === 'done' && record.status === 'jar') {
@@ -631,6 +642,7 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
     renderBottleTasks(0);
     if (bottle) setupTaskEntry($('add-bottle-task'), () => bottle.id, null, () => renderBottleTasks(0));
   }
+  bottleDraft = bottleValues();
   openEditor($('bottle-modal'), bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
   if (bubbleTasks) {
     // The stage freezes behind the editor. Remove the source bubble from that frame.
@@ -904,11 +916,18 @@ editBottle.onclick = event => {
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   if (bottle) showBottleEditor(bottle, event.currentTarget);
 };
-$('cancel-bottle').onclick = closeBottleEditor;
+let bottleDraft;
+function bottleValues() {
+  return JSON.stringify([bottleNameInput.value,bottleForm.elements['bottle-color'].value]);
+}
+function cancelBottleEditor() {
+  if (bottleDraft === bottleValues() || confirm(tr('Discard unsaved changes?'))) closeBottleEditor();
+}
+$('cancel-bottle').onclick = cancelBottleEditor;
 bottleForm.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   if (!bottleDeleteChoices.hidden) cancelBottleDelete();
-  else closeBottleEditor();
+  else cancelBottleEditor();
 });
 bottleForm.onsubmit = event => {
   event.preventDefault();
@@ -981,7 +1000,12 @@ function bindTaskOptions(form) {
   const field = key => form.querySelector('[data-field="' + key + '"]');
   const taskMemo = field('task-edit-memo');
   const taskRepeat = field('task-edit-repeat');
-  const repeatSelect = taskRepeat instanceof HTMLSelectElement;
+  const interval = field('repeat-days');
+  function refreshRepeat() {
+    interval.disabled = taskRepeat.value !== 'custom';
+    field('repeat-interval').hidden = interval.disabled;
+  }
+  taskRepeat.onchange = refreshRepeat;
   const taskColors = form.elements['task-color'];
   const dueDate = field('due-date');
   const remindDays = field('remind-days');
@@ -1007,19 +1031,20 @@ function bindTaskOptions(form) {
     refreshDueField();
     dueDate.focus();
   };
-  if (!repeatSelect) taskRepeat.onclick = () => setRepeatSwitch(taskRepeat, !taskRepeat.classList.contains('on'));
+  refreshRepeat();
   refreshDueField();
   function values() {
     const due = dueDate.value || undefined;
     return {
       memo:taskMemo.value.trim() ? taskMemo.value : '',
       color:taskColors.value || undefined,
-      auto:repeatSelect ? taskRepeat.value === 'daily' : taskRepeat.classList.contains('on'),
+      auto:taskRepeat.value !== 'none',
+      repeatDays:taskRepeat.value === 'custom' ? interval.valueAsNumber : undefined,
       dueDate:due,
       remindDays:!due ? undefined : remindDays.value === 'none' ? null : Number(remindDays.value),
     };
   }
-  return {taskMemo, taskRepeat, taskColors, dueDate, remindDays, refreshDueField, values};
+  return {interval, refreshRepeat, taskMemo, taskRepeat, taskColors, dueDate, remindDays, refreshDueField, values};
 }
 
 function setRepeatSwitch(button, enabled) {
@@ -1088,7 +1113,9 @@ function showTaskEditor(task, source, day = null) {
   if (day) $('task-edit-title').textContent = task.archived ? tr('Edit History') : tr('Edit Completed Task');
   taskName.value = task?.name ?? '';
   taskMemo.value = task?.memo ?? '';
-  setRepeatSwitch(taskRepeat, task?.auto);
+  taskRepeat.value = !task?.auto ? 'none' : task.repeatDays > 1 ? 'custom' : 'daily';
+  editOptions.interval.value = task?.repeatDays || 2;
+  editOptions.refreshRepeat();
   $('task-due').hidden = Boolean(day);
   $('task-due').open = false;
   dueDate.value = task?.dueDate || '';
@@ -1098,6 +1125,7 @@ function showTaskEditor(task, source, day = null) {
   $('task-repeat-field').hidden = Boolean(day);
   $('task-edit-form').classList.toggle('calendar-edit', Boolean(day));
   for (const radio of taskColors) radio.checked = radio.value === task?.color;
+  editingTask.original = taskDraft();
   openEditor(taskEdit, task ? $('cancel-task-edit') : taskName);
 }
 
@@ -1125,7 +1153,14 @@ function finishTaskEditor() {
   else if (editing) document.querySelector('.slot[data-id="' + editing.task.id + '"] .name')?.focus({ preventScroll: true });
 }
 
-$('cancel-task-edit').onclick = closeTaskEditor;
+function taskDraft() {
+  return JSON.stringify([taskName.value,taskMemo.value,editOptions.values(),taskRepeat.value,
+    taskRepeat.value === 'custom' ? editOptions.interval.value : null]);
+}
+function cancelTaskEditor() {
+  if (editingTask && (editingTask.original === taskDraft() || confirm(tr('Discard unsaved changes?')))) closeTaskEditor();
+}
+$('cancel-task-edit').onclick = cancelTaskEditor;
 $('restore-task-edit').onclick = () => {
   if (editingTask?.task?.archived) return updateArchivedTask(null, true);
 };
@@ -1148,7 +1183,7 @@ function deleteEditedTask(editor) {
   if (editor === editingTask) closeTaskEditor();
 }
 $('task-edit-form').addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeTaskEditor();
+  if (event.key === 'Escape') cancelTaskEditor();
 });
 $('task-edit-form').onsubmit = event => {
   event.preventDefault();
@@ -1167,14 +1202,18 @@ $('task-edit-form').onsubmit = event => {
   const auto = editingTask.day ? Boolean(editingTask.task.auto) : fields.auto;
   const changedDue = !editingTask.day && (editingTask.task?.dueDate !== due || editingTask.task?.remindDays !== days);
   const schedule = changedDue ? {dueDate:due, remindDays:days, reminded:false} : {};
+  const repeatDays = editingTask.day ? editingTask.task.repeatDays : fields.repeatDays;
   const selectedColor = editingTask.day ? editingTask.task.color : fields.color;
   if (!editingTask.task) {
-    editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto, schedule);
+    editingTask.task = addTask(name, editingBottle, selectedColor, memo, auto, {...schedule,repeatDays});
     editingTask.added = true;
-  } else if (changedDue || editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
+  } else if (changedDue || editingTask.task.repeatDays !== repeatDays || editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
              (editingTask.task.memo ?? '') !== memo || Boolean(editingTask.task.auto) !== auto) {
     save();
-    Object.assign(editingTask.task, { name, color: selectedColor, memo, auto, ...schedule });
+    const task = editingTask.task;
+    if (task.status === 'jar' && repeatDays && (!task.repeatStart || !task.auto)) task.repeatStart = dateKey(generationMinute);
+    Object.assign(task, { name, color: selectedColor, memo, auto, repeatDays, ...schedule });
+    if (task.status === 'waiting' && (!auto || repeatDate(task) <= lastDate)) assignLocation(task,'active');
     sync();
   }
   closeTaskEditor();
@@ -1241,25 +1280,35 @@ async function checkGeneration() {
     // Keep the original task state durable until the history transaction commits.
     // Both steps can be retried using the same cycle ID after a reload.
     await calendarHistory.commit(cycle, items);
-    const completed = records.filter(task => task.status === 'done');
-    let moved = false;
-    const next = records.filter(task => task.status !== 'done').map(task => {
-      if (task.status !== 'jar' || !task.auto) return task;
-      const copy = {...task};
-      assignLocation(copy, 'active');
-      moved = true;
-      return copy;
-    });
-    let nextId = uid;
-    for (const task of completed) {
-      if (!task.auto) continue;
-      const copy = {...task, id:nextId++};
-      assignLocation(copy, 'active');
-      next.push(copy);
+    const next = [], returning = [];
+    let nextId = uid, changed = false, sourceBottle;
+    for (const task of records) {
+      if (task.status === 'done') {
+        changed = true;
+        if (!task.auto) continue;
+        // Archive the completion only once. Waiting tasks have a new ID and
+        // are outside the active and completed counts until their reset day.
+        const copy = {...task, id:nextId++, repeatStart:task.repeatStart || lastDate};
+        delete copy.completedAt;
+        delete copy.completedBottleId;
+        copy.status = 'waiting';
+        if (repeatReady(task,today)) {
+          assignLocation(copy,'active');
+          returning.push(copy);
+        } else next.push(copy);
+      } else if ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today)) {
+        changed = true;
+        const copy = {...task};
+        assignLocation(copy,'active');
+        if (task.status === 'jar') {
+          sourceBottle ??= task.bottleId;
+          next.push(copy);
+        } else returning.push(copy);
+      } else next.push(task);
     }
-
+    next.push(...returning);
     const nextHistory = history.slice();
-    if (completed.length || moved) nextHistory.push(taskSnapshot(records.find(task => task.status === 'jar' && task.auto)?.bottleId));
+    if (changed) nextHistory.push(taskSnapshot(sourceBottle));
     const updated = {
       records:next, uid:nextId, history:nextHistory.slice(-100),
       lastDate:today, reportDay:today,
@@ -1315,7 +1364,8 @@ function scheduleResetBadge() {
   const due = new Date(lastDate + 'T00:00:00');
   due.setDate(due.getDate()+1);
   due.setHours(0,generationMinute,0,0);
-  const count = records.filter(task => task.status === 'active' || task.auto).length;
+  const nextDay = calendarHistory.key(due);
+  const count = records.filter(task => task.status === 'active' || repeatReady(task,nextDay)).length;
   const at = due.getTime();
   resetBadgeTimer = setTimeout(() => {
     if (document.hidden && Date.now() >= at) syncBadge(count);
@@ -1566,7 +1616,8 @@ function applyBulk(action, value) {
     if (!selectedIds.has(task.id)) return false;
     if (action === 'complete') return task.status !== 'done';
     if (action === 'restore') return task.status === 'done';
-    if (action === 'repeat') return task.auto !== value;
+    if (action === 'repeat') return Boolean(task.auto) !== Boolean(value) ||
+      (value && (task.repeatDays || 1) !== value);
     if (action !== 'move') return true;
     return task.status !== destination || (destination === 'jar' && task.bottleId !== value);
   });
@@ -1579,7 +1630,11 @@ function applyBulk(action, value) {
       assignLocation(task, status, bottleId);
     }
   } else if (action === 'repeat') {
-    for (const task of tasks) task.auto = value;
+    for (const task of tasks) {
+      if (value && task.status === 'jar' && (!task.auto || !task.repeatStart)) task.repeatStart = dateKey(generationMinute);
+      task.auto = Boolean(value);
+      if (value) task.repeatDays = value > 1 ? value : undefined;
+    }
   } else {
     const affected = new Set(tasks);
     records = records.filter(task => !affected.has(task));
@@ -1612,6 +1667,25 @@ function showBulkMenu(trigger, title, action, choices, message) {
     button.onclick = () => applyBulk(action, value);
     options.append(button);
   }
+  if (action === 'repeat') {
+    const row = document.createElement('div');
+    row.className = 'repeat-options';
+    const days = editOptions.interval.cloneNode();
+    days.disabled = false;
+    days.value = 2;
+    days.setAttribute('aria-label',tr('Repeat interval in days'));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = tr('Save');
+    button.onclick = () => {
+      if (days.reportValidity()) applyBulk('repeat',days.valueAsNumber);
+    };
+    days.onkeydown = event => {
+      if (event.key === 'Enter') { event.preventDefault(); button.click(); }
+    };
+    row.append(days,tr('day interval'),button);
+    options.append(row);
+  }
   root.inert = true;
   openEditor(bulkModal, $('close-bulk'));
 }
@@ -1621,7 +1695,7 @@ bulkComplete.onclick = () => {
 $('bulk-move').onclick = event => showBulkMenu(event.currentTarget, tr('Move to'), 'move',
   [[tr('Bubble'), null], ...bottles.map(bottle => [bottle.name, bottle.id])]);
 $('bulk-repeat').onclick = event => showBulkMenu(event.currentTarget, tr('Repeat'), 'repeat',
-  [[tr('Repeat ON'), true], [tr('Repeat OFF'), false]]);
+  [[tr('Daily'), 1], [tr('Repeat OFF'), 0]]);
 $('bulk-delete').onclick = event => showBulkMenu(event.currentTarget, tr('Delete Tasks'), 'delete',
   [[tr('Delete')]], selectedIds.size === 1 ? tr('Delete the selected task?') : isJapanese() ? '選択した' + selectedIds.size + '件を削除しますか？' : 'Delete ' + selectedIds.size + ' selected tasks?');
 $('close-bulk').onclick = closeBulkMenu;
@@ -1712,6 +1786,21 @@ function renderList() {
   const done = records.filter(task => task.status === 'done');
   if (done.length) renderGroup(tr('Completed'), 'done', done);
   if (selecting) { leavingRows.clear(); return updateSelection(); }
+  const waiting = records.filter(t=>t.status==='waiting').sort((a,b)=>repeatDate(a).localeCompare(repeatDate(b)));
+  if (waiting.length) {
+    const heading=document.createElement('div');
+    heading.className='sep';
+    heading.textContent=tr('Next repeat');
+    groups.append(heading);
+    for (const task of waiting) {
+      const row=document.createElement('button'), date=document.createElement('small');
+      row.className='repeat-wait';
+      date.textContent=uiDate(calendarHistory.date(repeatDate(task)),'detail');
+      row.append(task.name,date);
+      row.onclick=()=>showTaskEditor(task,row);
+      groups.append(row);
+    }
+  }
   restoreLeavingRows();
 }
 
@@ -1847,7 +1936,11 @@ function repeatSwitch(task) {
   toggle.innerHTML = '<i></i>';
   toggle.setAttribute('role', 'switch');
   setRepeatSwitch(toggle, task.auto);
-  toggle.setAttribute('aria-label', tr('Repeat'));
+  toggle.setAttribute('aria-label', tr('Repeat') + (task.repeatDays ? ' '+task.repeatDays+' '+tr('day interval') : ''));
+  if (task.auto && task.repeatDays) {
+    toggle.firstChild.textContent=task.repeatDays;
+    if (task.repeatDays >= 1000) toggle.firstChild.style.fontSize='7px';
+  }
   let start;
   toggle.onpointerdown = event => {
     start = { x: event.clientX, y: event.clientY, moved: !event.isPrimary };
@@ -1862,6 +1955,7 @@ function repeatSwitch(task) {
     start = null;
     save();
     task.auto = !task.auto;
+    if (task.auto && task.status==='jar') task.repeatStart=dateKey(generationMinute);
     sync();
   };
   return toggle;
@@ -2397,8 +2491,6 @@ function styleEntryFields(fields) {
   colors.querySelector('legend').insertAdjacentHTML('afterbegin', icon('M12 3a9 9 0 1 0 0 18c3 0-2-6 3-6h3c5 0 3-12-6-12ZM7 11h.5M11 7h.5M16 9h.5M8 15h.5'));
   const repeat = fields.querySelector('[data-field="task-repeat-field"]');
   repeat.querySelector('label').insertAdjacentHTML('afterbegin', icon('M3 11a9 9 0 0 1 16-5l1 2m0-5v5h-5M21 13A9 9 0 0 1 5 18l-1-2m0 5v-5h5'));
-  const sw = repeat.querySelector('button');
-  sw.outerHTML = '<select id="' + sw.id + '" data-field="task-edit-repeat"><option value="none">None</option><option value="daily">Daily</option></select>';
   const details = fields.querySelector('details');
   const date = document.createElement('div');
   date.dataset.field = 'task-due';
@@ -2624,13 +2716,13 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
       panel.reportValidity();
       return;
     }
-    const {memo,color,auto,dueDate,remindDays} = options?.values() ?? {};
+    const {memo,color,auto,repeatDays,dueDate,remindDays} = options?.values() ?? {};
     const schedule = dueDate ? {dueDate,remindDays,reminded:false} : {};
     dismiss();
     if (input) input.value = '';
     sheet = panel = options = sheetName = null;
     toggle.classList.remove('has-options');
-    addTask(name,destination(),color,memo,auto,schedule);
+    addTask(name,destination(),color,memo,auto,{...schedule,repeatDays});
     onAdded?.();
     if (dueDate) checkReminders();
   }
@@ -2692,7 +2784,7 @@ function checkReminders() {
   const moves = new Map();
   let changed = false;
   for (const task of records) {
-    if (!task.dueDate || task.reminded || task.remindDays == null || task.status === 'done') continue;
+    if (!task.dueDate || task.reminded || task.remindDays == null || task.status === 'done' || task.status === 'waiting') continue;
     if (calendarHistory.shift(task.dueDate,-task.remindDays) > today) continue;
     task.reminded = true;
     changed = true;

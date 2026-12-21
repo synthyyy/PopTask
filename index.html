@@ -396,6 +396,15 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 html:lang(ja) #settings select{width:49%;padding-inline:4px;font-size:16px}
 html:lang(ja) #settings .setting-row{font-size:15px}
 html:lang(ja) .reset-clock{font-size:12px}
+#bulk-options .repeat-options button{width:auto;flex:1}
+.repeat-options,.repeat-options span:not([hidden]){display:flex;align-items:center;gap:5px}
+.repeat-options{flex-wrap:wrap;justify-content:flex-end;font-size:13px}
+.repeat-options select,.entry-options .repeat-options [data-field="task-edit-repeat"]{appearance:auto;font:inherit;font-size:16px;background:transparent;color:var(--ink,#263549);border:0;padding:0;min-height:36px}
+.entry-options [data-field="task-repeat-field"]::after{display:none}
+.bottle-form .repeat-options input[type="number"]{width:66px;padding:7px 4px;text-align:center;font-size:16px}
+.repeat-wait{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;gap:12px;padding:12px;background:var(--surface,#fff);color:var(--ink,#263549);font-size:15px;overflow-wrap:anywhere}
+.repeat-wait small{flex:none;color:var(--subtle,#667389)}
+.sw.on i{font:600 9px/20px system-ui;color:#4268a4;text-align:center}
 </style><main id="root"><div class="view-bar">
 <header class="app-header">
     <label class="reset-clock">
@@ -552,7 +561,12 @@ html:lang(ja) .reset-clock{font-size:12px}
   <fieldset><legend>Color</legend><div id="task-colors" data-field="task-colors" class="bottle-colors"></div></fieldset>
   <div id="task-repeat-field" data-field="task-repeat-field">
     <label for="task-edit-repeat">Repeat</label>
-    <button id="task-edit-repeat" data-field="task-edit-repeat" type="button" class="sw" role="switch" aria-checked="false"><i></i></button>
+    <div class="repeat-options">
+      <select id="task-edit-repeat" data-field="task-edit-repeat">
+        <option value="none">None</option><option value="daily">Daily</option><option value="custom">Custom</option>
+      </select>
+      <span data-field="repeat-interval" hidden><input type="number" inputmode="numeric" min="2" max="9999" step="1" required disabled value="2" data-field="repeat-days" aria-label="Repeat interval in days"><span>day interval</span></span>
+    </div>
   </div>
   <details id="task-due" data-field="task-due">
     <summary>Due date<span id="due-summary" data-field="due-summary">None</span></summary>

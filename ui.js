@@ -23,7 +23,7 @@ const japanese = {
   'Edit Task':'タスクを編集','Memo':'メモ','Due date':'期限','None':'なし','Clear due date':'期限を解除',
   '7 days':'7日','Remind':'リマインド','On the day':'当日','1 day before':'1日前','3 days before':'3日前',
   '7 days before':'7日前','14 days before':'14日前','30 days before':'30日前','Delete task':'タスクを削除',
-  'Restore':'未完了に戻す','Daily':'毎日','Task name':'タスク名','Task details':'タスクの詳細',
+  'Restore':'未完了に戻す','Daily':'毎日','Custom':'日数指定','day interval':'日ごと','Repeat interval in days':'繰り返し日数','Next repeat':'次回の繰り返し','Discard unsaved changes?':'保存していない変更を破棄して閉じますか？','Task name':'タスク名','Task details':'タスクの詳細',
   'Delete Bottle':'ボトルを削除','Edit Bottle':'ボトルを編集','Edit bottle':'ボトルを編集',
   'Blue gray':'ブルーグレー','Pink':'ピンク','Orange':'オレンジ','Green':'緑','Light blue':'水色','Purple':'紫',
   'Add Task':'タスクを追加','Edit History':'履歴を編集','Edit Completed Task':'完了済みタスクを編集',

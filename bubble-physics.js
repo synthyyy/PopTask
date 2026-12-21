@@ -63,7 +63,7 @@ const bubblePhysics = (() => {
     m.speed ??= speed;
     m.speed = lerp(m.speed,speed,1-Math.exp(-.115*dt));
     if (Math.abs(m.speed-speed)<.001) m.speed=speed;
-    m.propulsion=unit*.23*m.speed;
+    m.propulsion=unit*(.23-.09*m.size)*m.speed;
     if (!m.speed) return;
     m.next-=dt;
     if (m.next<=0) {

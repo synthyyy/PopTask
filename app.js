@@ -640,9 +640,7 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
   $('bottle-tasks').hidden = !bubbleTasks && (!bottle || tab !== 'bubble');
-  bottleWork = bottle && !$('bottle-tasks').hidden
-    ? {records:records.map(t=>inEditorList(t) ? structuredClone(t) : t),nextId:uid,deletion:null}
-    : null;
+  pendingBottleDeletion = null;
   $('add-bottle-task').classList.remove('has-options');
   if (!$('bottle-tasks').hidden) {
     renderBottleTasks(0);
@@ -722,21 +720,13 @@ function swipeableEditorRow(face, onDelete) {
 }
 
 function removeEditorTask(task) {
-  if (bottleWork) {
-    bottleWork.records = bottleWork.records.filter(t=>t.id!==task.id);
-    return;
-  }
-  animateEditorRemoval(task);
-  remove(task);
-}
-
-function animateEditorRemoval(task) {
   const inBottle = inside && task.bottleId === selectedBottle;
   if ((inBottle || bottleForm.classList.contains('bubble-editor')) && !reduceMotion.matches) {
     const bubble = (inBottle ? notes : balls).find(b => b.id === task.id);
     // The canvas pauses behind the editor. Start the fade when it resumes.
     if (bubble) pops.push({...snapshotBurst(bubble,inBottle), removed:true, sourceBottle:inBottle ? selectedBottle : null, started:null});
   }
+  remove(task);
 }
 
 function renderBottleTasks(scrollTop = bottleTaskList.scrollTop, deletedId, swipeDistance = 0) {
@@ -744,7 +734,7 @@ function renderBottleTasks(scrollTop = bottleTaskList.scrollTop, deletedId, swip
     ? bottleTaskList.querySelector('[data-id="' + deletedId + '"]') : null;
   const height = exit?.offsetHeight;
   const next = exit?.nextElementSibling?.dataset.id;
-  const tasks = (bottleWork?.records ?? records).filter(inEditorList);
+  const tasks = records.filter(inEditorList);
   bottleTaskList.replaceChildren();
   tasks.forEach((task, index) => {
     const face = document.createElement('div');
@@ -845,18 +835,14 @@ function endBottleTaskDrag(commit) {
   cancelAnimationFrame(g.frame);
   const to = [...bottleTaskList.children].indexOf(g.row);
   if (commit && to !== g.index) {
-    if (!bottleWork) save();
+    save();
     const [task] = g.tasks.splice(g.index, 1);
     g.tasks.splice(to, 0, task);
     let index = 0;
     // Preserve all slots outside the list being reordered.
-    const reordered = (bottleWork?.records ?? records).map(record => inEditorList(record)
+    records = records.map(record => inEditorList(record)
       ? g.tasks[index++] : record);
-    if (bottleWork) bottleWork.records = reordered;
-    else {
-      records = reordered;
-      sync();
-    }
+    sync();
   }
   renderBottleTasks();
 }
@@ -914,7 +900,7 @@ function closeBottleEditor() {
 function finishBottleEditor() {
   closingList = false;
   bottleForm.inert = false;
-  bottleWork = null;
+  pendingBottleDeletion = null;
   hideEditor($('bottle-modal'));
   if (bottleEditorTrigger?.isConnected && !bottleEditorTrigger.hidden) bottleEditorTrigger.focus({ preventScroll: true });
   else if (tab === 'list') {
@@ -935,8 +921,7 @@ editBottle.onclick = event => {
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   if (bottle) showBottleEditor(bottle, event.currentTarget);
 };
-// Only Edit Bottle in the expanded bottle has nested task editors.
-let bottleDraft, bottleWork = null;
+let bottleDraft, pendingBottleDeletion = null;
 function confirmChanges(form, discard) {
   const dialog = $('save-confirm');
   if (dialog.open) return;
@@ -949,27 +934,12 @@ function confirmChanges(form, discard) {
   dialog.showModal();
 }
 
-function commitBottleTasks() {
-  if (!bottleWork) return;
-  const kept = new Set(bottleWork.records.map(task => task.id));
-  for (const task of records) {
-    if (inEditorList(task) && !kept.has(task.id)) animateEditorRemoval(task);
-  }
-  records = bottleWork.records;
-  uid = bottleWork.nextId;
-}
 function bottleValues() {
-  // Ignore absent optional fields when an edit is changed back to its original value.
-  const tasks = bottleWork?.records.filter(inEditorList).map(task => [
-    task.id, task.name, task.memo || '', task.color, !!task.auto, task.repeatDays,
-    task.dueDate, task.dueDate ? task.remindDays : null
-  ]);
-  return JSON.stringify([bottleNameInput.value,bottleForm.elements['bottle-color'].value,
-    tasks,bottleWork?.deletion]);
+  return JSON.stringify([bottleNameInput.value,bottleForm.elements['bottle-color'].value,pendingBottleDeletion]);
 }
 function cancelBottleEditor() {
   if (bottleDraft === bottleValues()) return closeBottleEditor();
-  if (!bottleDeleteChoices.hidden && bottleWork?.deletion == null) cancelBottleDelete();
+  if (!bottleDeleteChoices.hidden && pendingBottleDeletion == null) cancelBottleDelete();
   confirmChanges(bottleForm,closeBottleEditor);
 }
 $('cancel-bottle').onclick = cancelBottleEditor;
@@ -981,16 +951,15 @@ bottleForm.addEventListener('keydown', event => {
 bottleForm.onsubmit = event => {
   event.preventDefault();
   if (!bottleDeleteChoices.hidden) {
-    if (bottleWork?.deletion != null) deleteEditedBottle(bottleWork.deletion);
+    if (pendingBottleDeletion != null) deleteEditedBottle(pendingBottleDeletion);
     return;
   }
   if (bottleForm.classList.contains('bubble-editor')) return closeBottleEditor();
   const name = bottleNameInput.value.trim() || DEFAULT_BOTTLE.name;
   const color = bottleForm.elements['bottle-color'].value;
   const bottle = bottles.find(item => item.id === editingBottle);
-  if (!bottle || bottle.name !== name || bottle.color !== color || (bottleWork && bottleDraft !== bottleValues())) {
+  if (!bottle || bottle.name !== name || bottle.color !== color) {
     save();
-    commitBottleTasks();
     if (bottle) Object.assign(bottle, { name, color });
     else {
       const id = nextBottleId++;
@@ -1009,7 +978,6 @@ function deleteEditedBottle(deleteContents) {
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle) return;
   save();
-  if (!deleteContents) commitBottleTasks();
   const tasks = bottleTasks(bottle.id);
   bottles = bottles.filter(item => item !== bottle);
   if (tasks.length) {
@@ -1031,19 +999,19 @@ function deleteEditedBottle(deleteContents) {
 bottleDeleteButton.onclick = () => {
   if (editingBottle === null) return;
   showBottleDeleteChoices(true);
-  $('apply-bottle-delete').hidden = $('back-bottle-delete').hidden = !bottleWork;
+  $('apply-bottle-delete').hidden = $('back-bottle-delete').hidden = $('bottle-tasks').hidden;
   $('apply-bottle-delete').disabled = true;
   for (const button of bottleDeleteChoices.querySelectorAll('[aria-pressed]')) button.removeAttribute('aria-pressed');
   $('cancel-bottle').focus();
 };
 function cancelBottleDelete() {
-  if (bottleWork) bottleWork.deletion = null;
+  pendingBottleDeletion = null;
   showBottleDeleteChoices(false);
   bottleDeleteButton.focus();
 }
 function chooseBottleDelete(contents) {
-  if (!bottleWork) return deleteEditedBottle(contents);
-  bottleWork.deletion = contents;
+  if ($('bottle-tasks').hidden) return deleteEditedBottle(contents);
+  pendingBottleDeletion = contents;
   $('delete-bottle-return').setAttribute('aria-pressed',String(!contents));
   $('delete-bottle-contents').setAttribute('aria-pressed',String(contents));
   $('apply-bottle-delete').disabled = false;
@@ -1278,15 +1246,15 @@ $('task-edit-form').onsubmit = event => {
     editingTask.added = true;
   } else if (changedDue || editingTask.task.repeatDays !== repeatDays || editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
              (editingTask.task.memo ?? '') !== memo || Boolean(editingTask.task.auto) !== auto) {
-    if (!bottleWork) save();
+    save();
     const task = editingTask.task;
     if (task.status === 'jar' && repeatDays && (!task.repeatStart || !task.auto)) task.repeatStart = dateKey(generationMinute);
     Object.assign(task, { name, color: selectedColor, memo, auto, repeatDays, ...schedule });
     if (task.status === 'waiting' && (!auto || repeatDate(task) <= lastDate)) assignLocation(task,'active');
-    if (!bottleWork) sync();
+    sync();
   }
   closeTaskEditor();
-  if (!bottleWork) checkReminders();
+  checkReminders();
 };
 
 
@@ -2533,12 +2501,11 @@ undoButton.onclick = async () => {
   revealRestoredRows(rowSizes);
 };
 function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) {
-  const draft = bottleId === editingBottle ? bottleWork : null;
-  if (!draft) save();
-  const task = { name, id: draft ? draft.nextId++ : uid++, auto, color, memo, ...schedule };
+  save();
+  const task = { name, id: uid++, auto, color, memo, ...schedule };
   assignLocation(task, bottleId == null ? 'active' : 'jar', bottleId);
-  (draft?.records ?? records).unshift(task);
-  if (!draft) sync();
+  records.unshift(task);
+  sync();
   return task;
 }
 

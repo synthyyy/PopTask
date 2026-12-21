@@ -220,6 +220,16 @@ function repeatReady(task, day) {
   return task.auto && (!task.repeatDays || repeatDate(task) <= day);
 }
 
+function reminderDue(task, day) {
+  return Boolean(task.dueDate && task.remindDays != null &&
+    calendarHistory.shift(task.dueDate, -task.remindDays) <= day);
+}
+
+// A reminder put back into a bottle is snoozed until the next automatic reset.
+function reminderAtReset(task, day) {
+  return task.status === 'jar' && task.reminded && reminderDue(task, day);
+}
+
 function assignLocation(record, status, bottleId) {
   if (status === 'active') delete record.repeatStart;
   else if (record.status !== status) record.repeatStart = dateKey(generationMinute);
@@ -1318,6 +1328,8 @@ async function checkGeneration() {
     // Both steps can be retried using the same cycle ID after a reload.
     await calendarHistory.commit(cycle, items);
     const next = [], returning = [];
+    const reminderMoves = new Map();
+    const localDay = calendarHistory.key(new Date());
     let nextId = uid, changed = false, sourceBottle;
     for (const task of records) {
       if (task.status === 'done') {
@@ -1333,9 +1345,14 @@ async function checkGeneration() {
           assignLocation(copy,'active');
           returning.push(copy);
         } else next.push(copy);
-      } else if ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today)) {
+      } else if (reminderAtReset(task,localDay) ||
+                 ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today))) {
         changed = true;
         const copy = {...task};
+        if (task.status === 'jar' && reminderDue(task,localDay)) {
+          copy.reminded = true;
+          reminderMoves.set(task.id,task.bottleId);
+        }
         assignLocation(copy,'active');
         if (task.status === 'jar') {
           sourceBottle ??= task.bottleId;
@@ -1353,7 +1370,7 @@ async function checkGeneration() {
     if (!persist(updated)) throw new Error('Reset state could not be saved');
     ({records, uid, history, lastDate, reportDay} = updated);
     retryAfter = 0;
-    sync(false);
+    sync(false,reminderMoves);
     return true;
   } catch (error) {
     retryAfter = Date.now() + 30000;
@@ -1406,7 +1423,7 @@ function scheduleResetBadge() {
   due.setDate(due.getDate()+1);
   due.setHours(0,generationMinute,0,0);
   const nextDay = calendarHistory.key(due);
-  const count = records.filter(task => task.status === 'active' || repeatReady(task,nextDay)).length;
+  const count = records.filter(task => task.status === 'active' || repeatReady(task,nextDay) || reminderAtReset(task,nextDay)).length;
   const at = due.getTime();
   resetBadgeTimer = setTimeout(() => {
     if (document.hidden && Date.now() >= at) syncBadge(count);
@@ -1472,7 +1489,7 @@ function offerBadgePermission() {
 }
 
 let checkedReminderDay;
-function sync(write = true) {
+function sync(write = true, reminderMoves = null) {
   checkedReminderDay = null;
   const active = [];
   const stored = new Map(bottles.map(bottle => [bottle.id, []]));
@@ -1481,6 +1498,8 @@ function sync(write = true) {
     else if (task.status === 'jar') stored.get(task.bottleId)?.push(task);
   }
   balls = reconcileBubbles(balls, active, false);
+  // Keep the old bottle contours until the exit has been animated.
+  if (reminderMoves?.size && !reduceMotion.matches) startReminderFlights(reminderMoves);
   syncEditBubble();
   scheduleResetBadge();
   syncBadge();
@@ -2828,8 +2847,7 @@ function checkReminders() {
   const moves = new Map();
   let changed = false;
   for (const task of records) {
-    if (!task.dueDate || task.reminded || task.remindDays == null || task.status === 'done' || task.status === 'waiting') continue;
-    if (calendarHistory.shift(task.dueDate,-task.remindDays) > today) continue;
+    if (task.reminded || task.status === 'done' || task.status === 'waiting' || !reminderDue(task,today)) continue;
     task.reminded = true;
     changed = true;
     if (task.status === 'jar') moves.set(task.id,task.bottleId);
@@ -2844,13 +2862,7 @@ function checkReminders() {
   for (const task of records) {
     if (moves.has(task.id)) assignLocation(task,'active');
   }
-  sync();
-  if (reduceMotion.matches) return;
-  let index = 0;
-  for (const bubble of balls) {
-    if (!moves.has(bubble.id)) continue;
-    bubble.rise = {bottleId:moves.get(bubble.id), fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*210};
-  }
+  sync(true,moves);
 }
 
 async function checkSchedules() {
@@ -2902,12 +2914,45 @@ function screen(b,note) {
   return b.rise?.position ?? b;
 }
 
-const REMINDER_RISE_MS = 1900;
+const REMINDER_RISE_MS = 3600;
+const REMINDER_EXIT_MS = 3100;
+function smoothRise(t) {
+  t = clamp(t,0,1);
+  return t*t*(3-2*t);
+}
+function startReminderFlights(moves) {
+  let index = 0, exitIndex = 0;
+  const sources = inside ? new Map(notes.map(b=>[b.id,b])) : null;
+  for (const bubble of balls) {
+    if (!moves.has(bubble.id)) continue;
+    const bottleId = moves.get(bubble.id);
+    const rise = bubble.rise = {bottleId, fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*380};
+    const source = sources?.get(bubble.id);
+    if (source && bottleId === selectedBottle) {
+      rise.exit = {source, age:-Math.min(exitIndex++,6)*520};
+    }
+  }
+}
+
 function updateReminderFlights(ms) {
-  if (inside || zoom > .05 || !taskEdit.hidden || document.hidden) return;
+  if (!taskEdit.hidden || document.hidden) return;
+  if (inside) {
+    for (const b of balls) {
+      const rise = b.rise;
+      if (!rise?.exit) continue;
+      if (reduceMotion.matches || rise.bottleId !== selectedBottle) delete rise.exit;
+      else if (zoom > .95) {
+        rise.exit.age += ms;
+        if (rise.exit.age >= REMINDER_EXIT_MS) delete rise.exit;
+      }
+    }
+    return;
+  }
+  if (zoom > .05) return;
   for (const b of balls) {
     const rise = b.rise;
     if (!rise) continue;
+    delete rise.exit;
     rise.age += ms;
     if (reduceMotion.matches || rise.age >= REMINDER_RISE_MS || held?.b === b) {
       delete b.rise;
@@ -2926,13 +2971,14 @@ function updateReminderFlights(ms) {
         y:outside ? h*.78 : icon.top-canvas.top+icon.height*.1,
       };
     }
-    const t = Math.max(0,rise.age/REMINDER_RISE_MS);
-    const progress = t*t*(3-2*t);
+    if (rise.age < 0) continue;
+    const t = rise.age/REMINDER_RISE_MS;
+    const progress = smoothRise(t);
     const from = rise.origin;
     rise.position = {
       x:from.x+(b.x-from.x)*progress,
       y:from.y+(b.y-from.y)*progress - Math.min(44,b.y*.3)*Math.sin(Math.PI*t),
-      r:b.r*(t===0 ? 0 : .13+.87*t*(2-t)),
+      r:b.r*(.08+.92*progress),
     };
   }
 }
@@ -3398,7 +3444,13 @@ let capLabel;
 function drawBottleCap(g, bottle, scale) {
   const cap = bottleCap(g);
   const age = bottleFlights.at(-1)?.age;
-  const lift = age === undefined ? 0 : Math.sin(Math.PI * Math.min(age / 460, 1));
+  let lift = age === undefined ? 0 : Math.sin(Math.PI * Math.min(age / 460, 1));
+  for (const b of balls) {
+    if (b.rise?.exit && b.rise.bottleId === bottle.id) {
+      const t = b.rise.exit.age / REMINDER_EXIT_MS;
+      lift = Math.max(lift, Math.sin(Math.PI*clamp((t-.48)/.52,0,1)));
+    }
+  }
   c.save();
   c.translate(cap.x + cap.width / 2, cap.y + cap.height / 2 - lift * 18);
   c.rotate(lift * -.10);
@@ -3502,7 +3554,29 @@ function drawBottlePage(selected, offset) {
   c.lineWidth = 1.5;
   c.stroke();
   drawBottleCap(g, selected, scale);
+  if (inside && selected.id === selectedBottle) drawReminderExits(g,selected.id);
   c.restore();
+}
+
+// Draw outside the bottle clip so the bubble can pass through the lifted cap.
+function drawReminderExits(g,id) {
+  const cap = bottleCap(g);
+  for (const b of balls) {
+    if (!b.rise?.exit || b.rise.bottleId !== id) continue;
+    const {source,age} = b.rise.exit;
+    const start = screen(source,true);
+    const t = Math.max(0,age/REMINDER_EXIT_MS);
+    const center = smoothRise(t/.54);
+    const travel = smoothRise(t/.68);
+    const inflate = smoothRise((t-.43)/.36);
+    const leave = smoothRise((t-.59)/.41);
+    const neck = Math.min(cap.width*.29,Math.max(start.r,cap.width*.21));
+    const r = start.r+(neck-start.r)*center+neck*.62*inflate;
+    const x = start.x+(cap.x+cap.width/2-start.x)*center;
+    const lip = cap.y + cap.height;
+    const y = start.y+(lip-start.y)*travel-(lip+neck*1.62)*leave;
+    draw({...source,x,y,r},false,1-smoothRise((t-.8)/.2));
+  }
 }
 
 function pos(event) {

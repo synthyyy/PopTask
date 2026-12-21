@@ -71,7 +71,7 @@ const BURST_CONFIG = {
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
 const BOTTLE_DELETE_SWIPE_PX = 120;
-const ACTIVE_MIN_PRIORITY_SCALE = .47;
+const ACTIVE_PRIORITY_SCALES = [1, .89, .78, .67, .56, .45];
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
 const LIST_LONG_PRESS_MS = 480;
 
@@ -1368,7 +1368,11 @@ function bubbleColor(task, index, count) {
   if (preferences.colorMode === 'single') {
     return preferences.tint.slice(1).match(/../g).map(pair => parseInt(pair, 16));
   }
-  const rgb = taskColor(task, index, count);
+  let rgb;
+  if (preferences.size === 'equal') rgb = taskColor(task, index, count);
+  else if (index >= 5) rgb = palette[palette.length-1];
+  else if (task.status === 'jar' || task.color) rgb = taskColor(task, index, count);
+  else rgb = palette[index];
   const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
   return rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
 }
@@ -2695,7 +2699,7 @@ function setupSettings() {
       editBottle.setAttribute('aria-label', tr(inside ? 'Edit bottle' : 'Edit Bubble tasks'));
       listEditButton.setAttribute('aria-label', listEditing ? tr('Done editing') : tr('Edit items'));
     }
-    else if (key === 'colorMode' || key === 'tint') {
+    else if (key === 'colorMode' || key === 'tint' || key === 'size') {
       // Refresh only the bubble colors, leaving task colors and undo history intact.
       const tasks = new Map(records.map(task => [task.id, task]));
       function recolor(group) {
@@ -3215,9 +3219,9 @@ function activeSpace(dt) {
   return {height,stretch,cornerX,cornerY,area:Math.max(1,area)};
 }
 
-function bubbleBase(width,height,area,count,sum,limit=.44) {
+function bubbleBase(width,height,area,count,sum,limit=.44,ranked=false) {
   // Keep room for changing outlines and movement even in a single-bubble scene.
-  const fill = count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
+  const fill = ranked ? .55 : count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
   return Math.min(Math.min(width,height)*limit, Math.sqrt(area*fill/(Math.PI*sum)));
 }
 
@@ -3276,16 +3280,19 @@ function layout(arr,t,dt,note,mini=false) {
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
   const speed = BUBBLE_SPEED[preferences.speed];
   const unit = note ? 100/scale : 1;
-  const spread = preferences.size === 'equal' ? 0 : note ? .24 : 1-ACTIVE_MIN_PRIORITY_SCALE;
-  const weights = arr.map((_,i)=>1-spread*i/Math.max(1,arr.length-1));
+  const equal = preferences.size === 'equal';
+  const ranked = !note && !equal;
+  const weights = arr.map((_,i)=>ranked
+    ? ACTIVE_PRIORITY_SCALES[Math.min(i, ACTIVE_PRIORITY_SCALES.length-1)]
+    : equal ? 1 : 1-.24*i/Math.max(1,arr.length-1));
   const sum = weights.reduce((s,v)=>s+v*v,0);
-  // Preserve the original size budget for the other two tasks.
-  const largestScale = !mini && spread && arr.length===3 ? .95 : 1;
+  // Keep the three-task adjustment only inside an expanded bottle.
+  const largestScale = note && !mini && !equal && arr.length===3 ? .95 : 1;
   const space = note ? null : activeSpace(dt);
   const base = note
     ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
     : bubbleBase(w,space.height,space.area,arr.length,sum,
-        .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
+        .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0), ranked);
   // Contact falls within the bottle's 1.5px stroke, including its curved ends.
   const inset=.4*unit;
   const box = note
@@ -3306,7 +3313,8 @@ function layout(arr,t,dt,note,mini=false) {
       bubblePhysics.start(b).initialRadius=target;
     }
     const motion = b.motion;
-    motion.size = b.edit ? 0 : !spread || weights.length === 1 ? .5 : clamp(1-(1-weights[i])/spread,0,1);
+    // Drift and deformation still use relative rank, independent of display size.
+    motion.size = b.edit ? 0 : equal || weights.length === 1 ? .5 : 1-i/(weights.length-1);
     const rate = b.fresh ? .09 : note ? .016 : .055;
     b.r += (target-b.r)*(1-Math.exp(-rate*dt));
     if (Math.abs(target-b.r)<.2) b.fresh=false;

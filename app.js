@@ -1386,9 +1386,9 @@ function bubbleColor(task, index, count) {
     return preferences.tint.slice(1).match(/../g).map(pair => parseInt(pair, 16));
   }
   let rgb;
-  if (preferences.size === 'equal') rgb = taskColor(task, index, count);
+  if (task.status === 'jar' || preferences.size === 'equal') rgb = taskColor(task, index, count);
   else if (index >= 5) rgb = palette[palette.length-1];
-  else if (task.status === 'jar' || task.color) rgb = taskColor(task, index, count);
+  else if (task.color) rgb = taskColor(task, index, count);
   else rgb = palette[index];
   const mid = (Math.max(...rgb) + Math.min(...rgb)) / 2;
   return rgb.map(c => clamp(Math.round(mid + (c - mid) * 1.34), 0, 255));
@@ -3351,6 +3351,7 @@ function layout(arr,t,dt,note,mini=false) {
   // The bottle preview follows the pointer independently of canvas walls.
   // Keep the original size weights and last valid position for cancellation.
   const preview = !note && held?.preview ? held.b : null;
+  let dragTarget;
   arr.forEach((b,i)=>{
     if (b === preview) return;
     const target = b.edit ? EDIT_RADIUS : base*weights[i]*(i===0 ? largestScale : 1);
@@ -3359,7 +3360,7 @@ function layout(arr,t,dt,note,mini=false) {
       bubblePhysics.start(b).initialRadius=target;
     }
     const motion = b.motion;
-    // Drift and deformation still use relative rank, independent of display size.
+    // Deformation still uses relative rank, independent of display size.
     motion.size = b.edit ? 0 : equal || weights.length === 1 ? .5 : 1-i/(weights.length-1);
     const rate = b.fresh ? .09 : note ? .016 : .055;
     b.r += (target-b.r)*(1-Math.exp(-rate*dt));
@@ -3382,13 +3383,10 @@ function layout(arr,t,dt,note,mini=false) {
 
     if(held?.b===b){
       if(held.drag){
-        // Advance from the last resolved center. A distant pointer must not
-        // move the center through a neighbor and reverse the contact normal.
-        const dx=((note?(held.x-g.x)/g.sx:held.x)-b.x)/rx;
-        const dy=((note?(held.y-g.y)/g.sy:held.y)-b.y)/ry;
-        const step=Math.min(1,bubblePhysics.dragStep(b,unit,dt)/(Math.hypot(dx,dy)||1));
-        b.x+=dx*rx*step;
-        b.y+=dy*ry*step;
+        dragTarget = {
+          b, x:note ? (held.x-g.x)/g.sx : held.x,
+          y:note ? (held.y-g.y)/g.sy : held.y
+        };
       }
       return;
     }
@@ -3417,7 +3415,10 @@ function layout(arr,t,dt,note,mini=false) {
       bubblePhysics.drift(b,dt,speed,unit,rx,ry);
     }
   });
-  bubblePhysics.solve(preview ? arr.filter(b=>b!==preview) : arr,box,dt,mini);
+  const group = preview ? arr.filter(b=>b!==preview) : arr;
+  if (!dragTarget) return bubblePhysics.solve(group,box,dt,mini);
+
+  bubblePhysics.drag(group,box,dt,dragTarget);
 }
 
 function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveTo(X(30),Y(14));c.bezierCurveTo(X(30),Y(23),X(5),Y(23),X(5),Y(34));c.lineTo(X(5),Y(88));c.quadraticCurveTo(X(5),Y(96),X(15),Y(96));c.lineTo(X(85),Y(96));c.quadraticCurveTo(X(95),Y(96),X(95),Y(88));c.lineTo(X(95),Y(34));c.bezierCurveTo(X(95),Y(23),X(70),Y(23),X(70),Y(14));c.closePath()}function bottleCap(g) {

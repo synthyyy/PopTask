@@ -63,7 +63,7 @@ const bubblePhysics = (() => {
     m.speed ??= speed;
     m.speed = lerp(m.speed,speed,1-Math.exp(-.115*dt));
     if (Math.abs(m.speed-speed)<.001) m.speed=speed;
-    m.propulsion=unit*(.23-.09*m.size)*m.speed;
+    m.propulsion=unit*.23*m.speed;
     if (!m.speed) return;
     m.next-=dt;
     if (m.next<=0) {
@@ -452,15 +452,29 @@ const bubblePhysics = (() => {
 
   const dragSpeed = 1.75;
   function travelLimit(b,unit,dt,dragging=false) {
-    return Math.min(18*unit,b.r*.16+2*unit)*dt*(dragging ? dragSpeed : 1);
+    return (dragging ? 18*unit*dragSpeed : Math.min(18*unit,b.r*.16+2*unit))*dt;
   }
 
   function dragStep(b,unit,dt) {
-    const step=travelLimit(b,unit,dt,true)/(1+2*b.motion.resistance);
-    // A compressed bubble can have a much smaller contact radius. Never
-    // advance past a neighbor's center in a long frame.
-    const limit=.13*dragSpeed;
-    return b.motion.soft ? Math.min(step,b.r*limit,b.r*b.motion.narrowest*.5) : step;
+    return travelLimit(b,unit,dt,true)/(1+2*b.motion.resistance);
+  }
+
+  function drag(group,box,dt,dragTarget) {
+    const {rx,ry,unit} = box;
+    // Use the same screen-space speed for every radius. Resolve long drags in
+    // short steps so the pointer cannot jump a small bubble through a neighbor.
+    const {b,x,y} = dragTarget;
+    const distance = Math.hypot((x-b.x)/rx,(y-b.y)/ry);
+    const travel = Math.min(distance,dragStep(b,unit,dt));
+    const steps = clamp(Math.ceil(travel/Math.max(4*unit,b.r*.35)),1,6);
+    for (let i=0;i<steps;i++) {
+      const dx=(x-b.x)/rx, dy=(y-b.y)/ry;
+      const safe = b.motion.soft ? b.r*b.motion.narrowest*.5 : b.r*.5;
+      const step = Math.min(1,Math.min(travel/steps,safe)/(Math.hypot(dx,dy)||1));
+      b.x+=dx*rx*step;
+      b.y+=dy*ry*step;
+      solve(group,box,dt/steps,false);
+    }
   }
 
   function curveContact(b,box) {
@@ -940,5 +954,5 @@ const bubblePhysics = (() => {
       b.motion.lastY=b.y;
     }
   }
-  return {compliance:compliance.slice(),dirs,start,drift,solve,reflect,dragStep};
+  return {compliance:compliance.slice(),dirs,start,drift,solve,reflect,dragStep,drag};
 })();

@@ -242,13 +242,10 @@ function step(dt) {
   box.dragging=!!held;
   for(const b of balls) {
     b.tuning=(compare?draft:initial)[sizes[b.kind]];
-    if(b===held?.b) {
-      const dx=(held.x-b.x*box.sx)*box.unit,dy=(held.y-b.y*box.sy)*box.unit;
-      const gain=Math.min(1,bubblePhysics.dragStep(b,box.unit,dt)/(Math.hypot(dx,dy)||1));
-      b.x+=dx*box.rx*gain; b.y+=dy*box.ry*gain;
-    } else bubblePhysics.drift(b,dt,b.tuning.speed,box.unit,box.rx,box.ry);
+    if(b!==held?.b) bubblePhysics.drift(b,dt,b.tuning.speed,box.unit,box.rx,box.ry);
   }
-  bubblePhysics.solve(balls,box,dt,false);
+  if (held) bubblePhysics.drag(balls,box,dt,{b:held.b,x:held.x/box.sx,y:held.y/box.sy});
+  else bubblePhysics.solve(balls,box,dt,false);
 }
 const glass=new Path2D('M30 14 C30 23 5 23 5 34 V88 Q5 96 15 96 H85 Q95 96 95 88 V34 C95 23 70 23 70 14 Z');
 

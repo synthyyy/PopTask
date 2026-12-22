@@ -132,7 +132,10 @@ html.bottle-open,html.bottle-open body{overflow:hidden;overscroll-behavior:none}
 .bottle-actions{display:flex;justify-content:flex-end}
 .bottle-actions button,.bottle-delete-options button{min-height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:17px;font-weight:500}
 .bottle-actions .primary{width:40%}
-.editor-trash{margin-right:auto;width:46px}
+.bottle-actions .editor-undo,.bottle-actions .editor-trash{width:46px;height:46px;padding:0;flex:none}
+.editor-undo{margin-right:auto;color:var(--ink,#34465f);background:var(--page,#f0f3f8)}
+.bottle-actions .editor-undo:disabled{color:#c5cbd3;background:var(--line,#eef0f4);opacity:.65}
+.bottle-actions .editor-undo svg{width:23px;height:23px}
 .editor-trash,#delete-bottle-contents{color:var(--danger,#a15a60);background:var(--dangerBg,#f4e9eb)}
 .bottle-delete-options{display:grid;gap:16px;margin-top:16px}
 .bottle-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:calc(100% - 12px);padding:6px 11px;border:1px solid var(--line,#dce2ec);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#34465f);box-shadow:0 3px 12px #34465f1c;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:bottle-tooltip-in .18s ease-out both}
@@ -406,13 +409,6 @@ html:lang(ja) .reset-clock{font-size:12px}
 .repeat-wait small{flex:none;color:var(--subtle,#667389)}
 .sw.on i{font:600 9px/20px system-ui;color:#4268a4;text-align:center}
 
-#save-confirm{margin:auto;width:min(340px,90vw);padding:22px;border:0;color:var(--ink,#34465f);background:var(--surface,#fff);border-radius:20px}
-#save-confirm::backdrop{background:var(--backdrop,#34465f44);backdrop-filter:blur(3px)}
-#save-confirm h2{font-size:17px;text-align:center;margin:0}
-#save-confirm form{gap:9px}
-#save-confirm button{width:100%;font-size:16px;color:inherit;background:var(--page,#f0f3f8)}
-#save-confirm .primary{background:#497ac2;color:white}
-#save-confirm [value=discard]{color:var(--danger,#b34250)}
 #add-bottle-task,.entry-toggle,.entry-toggle svg{-webkit-tap-highlight-color:transparent}
 html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;box-shadow:none}
 #bottle-delete-actions [aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
@@ -523,14 +519,6 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
     <p role="status" hidden>Could not save settings.</p>
   </section>
 </dialog>
-<dialog class="dialog" id="save-confirm" aria-labelledby="save-question">
-  <h2 id="save-question">Save changes?</h2>
-  <form method="dialog" class="bottle-delete-options">
-    <button value="save" class="primary" type="submit">Save</button>
-    <button value="discard" type="submit">Don't Save</button>
-    <button value="cancel" type="submit" autofocus>Cancel</button>
-  </form>
-</dialog>
 <dialog id="badge-permission" class="dialog" aria-labelledby="badge-title" aria-describedby="badge-description">
   <strong id="badge-title">Show a badge on the app icon?</strong>
   <p id="badge-description">Allow notifications to show the number of tasks in Bubble. Tasks in bottles are excluded. No notifications will be sent.</p>
@@ -558,6 +546,7 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
     <div id="bottle-task-list"></div>
   </section>
   <div class="bottle-actions">
+    <button id="undo-bottle-edit" class="editor-undo" type="button" aria-label="Undo" disabled hidden></button>
     <button id="delete-bottle" class="editor-trash" type="button" aria-label="Delete bottle" hidden></button>
     <button class="primary" type="submit">Save</button>
   </div>
@@ -565,7 +554,7 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
 <div class="bottle-delete-options" id="bottle-delete-actions" hidden>
   <button id="delete-bottle-return" type="button"><span aria-hidden="true">↗</span> Keep Tasks</button>
   <button id="delete-bottle-contents" type="button">Delete All</button>
-  <button type="button" id="apply-bottle-delete" class="primary" hidden>Save</button>
+  <button type="button" id="apply-bottle-delete" class="primary" hidden>Delete</button>
   <button type="button" id="back-bottle-delete" hidden>Cancel</button>
 </div>
 </form></div>
@@ -615,8 +604,9 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
   </details>
   </div>
   <div class="bottle-actions">
-    <button id="delete-task-edit" class="editor-trash" type="button" aria-label="Delete task"></button>
+    <button id="undo-task-edit" class="editor-undo" type="button" aria-label="Undo" disabled hidden></button>
     <button id="restore-task-edit" type="button" hidden>Restore</button>
+    <button id="delete-task-edit" class="editor-trash" type="button" aria-label="Delete task"></button>
     <button class="primary" type="submit">Save</button>
   </div>
 </form></div>

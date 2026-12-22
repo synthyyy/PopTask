@@ -138,9 +138,16 @@ preferences = {
   size:'priority', colorMode:'multi', tint:'#6499b7', ...preferences,
 };
 delete preferences.slow;
+const appWindow = window.parent !== window && location.search === '?portrait' &&
+  window.frameElement?.id === 'portrait-app' ? window.parent : window;
 function applyAppearance() {
   document.documentElement.classList.toggle('dark', preferences.dark);
-  document.querySelector('meta[name="theme-color"]').content = preferences.dark ? '#101925' : '#f7f8fb';
+  const theme = preferences.dark ? '#101925' : '#f7f8fb';
+  document.querySelector('meta[name="theme-color"]').content = theme;
+  if (appWindow !== window) {
+    appWindow.document.querySelector('meta[name="theme-color"]').content = theme;
+    appWindow.document.documentElement.style.background = theme;
+  }
 }
 applyAppearance();
 lastDate ??= dateKey(generationMinute);
@@ -546,11 +553,18 @@ function renderDeck() {
 }
 
 // iOS pans the visual viewport independently of the fixed layout viewport.
-const viewport = window.visualViewport;
+function editorViewport() {
+  if (appWindow === window || appWindow.innerWidth > appWindow.innerHeight) return window.visualViewport;
+  const view = appWindow.visualViewport;
+  if (!view) return window.visualViewport;
+  const top = window.frameElement.getBoundingClientRect().top;
+  const offsetTop = Math.max(0,view.offsetTop-top);
+  return {offsetTop,height:Math.min(innerHeight-offsetTop,view.height+view.offsetTop-top-offsetTop)};
+}
 let editorScroll = null;
 let viewportFrame = 0;
 function fitEntrySheet(sheet) {
-  const height = viewport?.height ?? innerHeight;
+  const height = editorViewport()?.height ?? innerHeight;
   const keyboard = Math.max(innerHeight, document.documentElement.clientHeight) - height > 90;
   const restoring = !keyboard && sheet.classList.contains('keyboard');
   sheet.classList.toggle('keyboard', keyboard);
@@ -560,6 +574,7 @@ function fitEntrySheet(sheet) {
 function updateEditorViewport() {
   // Fixed layers use the CSS viewport unless a keyboard actually obscures it.
   const style = document.documentElement.style;
+  const viewport = editorViewport();
   const covered = viewport ? document.documentElement.clientHeight - viewport.height : 0;
   if (covered > 90 && viewport.height > 0) {
     const bottom = covered - clamp(viewport.offsetTop, 0, covered);
@@ -576,8 +591,8 @@ function scheduleEditorViewport() {
   cancelAnimationFrame(viewportFrame);
   viewportFrame = requestAnimationFrame(updateEditorViewport);
 }
-viewport?.addEventListener('resize', scheduleEditorViewport);
-viewport?.addEventListener('scroll', scheduleEditorViewport);
+appWindow.visualViewport?.addEventListener('resize', scheduleEditorViewport);
+appWindow.visualViewport?.addEventListener('scroll', scheduleEditorViewport);
 window.addEventListener('resize', scheduleEditorViewport);
 window.addEventListener('pageshow', scheduleEditorViewport);
 
@@ -1600,7 +1615,7 @@ let badgeTimers = [];
 let badgeWrite = Promise.resolve();
 function scheduleResetBadge() {
   badgeTimers.forEach(clearTimeout);
-  if (typeof navigator.setAppBadge !== 'function') return;
+  if (typeof appWindow.navigator.setAppBadge !== 'function') return;
   const due = new Date(lastDate + 'T00:00:00');
   due.setDate(due.getDate()+1);
   due.setHours(0,generationMinute,0,0);
@@ -1631,7 +1646,7 @@ let badgeCount = 0;
 let badgePending = false;
 async function syncBadge(count = balls.length) {
   badgeCount = count;
-  if (typeof navigator.setAppBadge !== 'function') return;
+  if (typeof appWindow.navigator.setAppBadge !== 'function') return;
   badgePending = true;
   if (badgeBusy) return;
   badgeBusy = true;
@@ -1639,10 +1654,10 @@ async function syncBadge(count = balls.length) {
     while (badgePending) {
       badgePending = false;
       try {
-        if (!badgeCount && typeof navigator.clearAppBadge === 'function') {
-          await navigator.clearAppBadge();
+        if (!badgeCount && typeof appWindow.navigator.clearAppBadge === 'function') {
+          await appWindow.navigator.clearAppBadge();
         } else {
-          await navigator.setAppBadge(badgeCount);
+          await appWindow.navigator.setAppBadge(badgeCount);
         }
       } catch {
         // Badging can be restricted by the OS. Retry on the next sync.
@@ -1655,9 +1670,9 @@ async function syncBadge(count = balls.length) {
 
 function offerBadgePermission() {
   // Home Screen web apps on iOS require notification permission to show badges.
-  if (!navigator.standalone || typeof navigator.setAppBadge !== 'function' ||
-      !window.Notification || Notification.permission !== 'default' ||
-      typeof Notification.requestPermission !== 'function') return;
+  if (!appWindow.navigator.standalone || typeof appWindow.navigator.setAppBadge !== 'function' ||
+      !appWindow.Notification || appWindow.Notification.permission !== 'default' ||
+      typeof appWindow.Notification.requestPermission !== 'function') return;
   const key = STORAGE_KEY + ':badge-declined';
   try { if (localStorage.getItem(key)) return; } catch {}
   const dialog = $('badge-permission');
@@ -1668,7 +1683,7 @@ function offerBadgePermission() {
   };
   $('badge-enable').onclick = async () => {
     try {
-      if (await Notification.requestPermission() === 'granted') syncBadge();
+      if (await appWindow.Notification.requestPermission() === 'granted') syncBadge();
     } catch {
       // Permission may be unavailable even on a supported device.
     } finally {
@@ -4434,7 +4449,7 @@ requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
   const workers = navigator.serviceWorker;
-  if (typeof navigator.setAppBadge === 'function') {
+  if (typeof appWindow.navigator.setAppBadge === 'function') {
     workers.ready.then(registration => registration.periodicSync?.register(
       'reset-badge', {minInterval: 60*60*1000}
     )).catch(() => {}); // Optional, subject to browser permission.
@@ -4456,7 +4471,7 @@ if ('serviceWorker' in navigator) {
       return;
     }
     pendingReload = false;
-    location.reload();
+    appWindow.location.reload();
   }
 
   function checkController() {

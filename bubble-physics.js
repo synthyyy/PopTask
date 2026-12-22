@@ -34,7 +34,7 @@ const bubblePhysics = (() => {
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const contactGapMs = 180;
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
-  const unstick = {window:72, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
+  const unstick = {window:90, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
   const compliance = [1.5, 1.2, .9]; // Small (including edit), medium, large.
   const impactSpeedScale = 1.5;
@@ -846,7 +846,7 @@ const bubblePhysics = (() => {
       const score=gap+.6*midway+b.r*(along+.55*(gx*x+gy*y));
       if (score>best) {
         best=score;
-        route={x,y,distance,age:0,duration:clamp(distance/(1.25*unit),64,120)};
+        route={x,y,distance,age:0,duration:clamp(distance/(.82*unit),96,180)};
       }
     }
     if (!route) return false;

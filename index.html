@@ -608,4 +608,41 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
     <button class="primary" type="submit">Save</button>
   </div>
 </form></div>
-<div class="celebration" id="celebration" role="status"></div><script src="./ui.js"></script><script src="./celebrations.js"></script><script src="./calendar-history.js"></script><script src="./calendar.js"></script><script src="./bubble-physics.js"></script><script src="./app.js"></script>
+<div class="celebration" id="celebration" role="status"></div><script>
+(() => {
+  const mobileApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (window === top && mobileApple) {
+    // iOS can ignore the manifest orientation. Keep one live portrait viewport
+    // so browser hit testing, scrolling and canvas coordinates stay aligned.
+    const frame = document.createElement('iframe');
+    frame.id = 'portrait-app';
+    frame.title = 'PopTask';
+    frame.src = './index.html?portrait';
+    const root = document.documentElement;
+    root.style.cssText = 'overflow:hidden;touch-action:auto';
+    document.body.style.cssText = 'position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden';
+    frame.style.cssText = 'position:absolute;border:0;left:50%;top:50%;display:block';
+    function align() {
+      const w = document.body.clientWidth, h = document.body.clientHeight;
+      const angle = window.orientation ?? screen.orientation?.angle ?? 90;
+      const turn = w > h ? (angle === -90 || angle === 270 ? 90 : -90) : 0;
+      frame.style.width = (turn ? h : w) + 'px';
+      frame.style.height = (turn ? w : h) + 'px';
+      frame.style.transform = 'translate(-50%,-50%) rotate(' + turn + 'deg)';
+    }
+    document.body.replaceChildren(frame);
+    new ResizeObserver(align).observe(document.body);
+    window.addEventListener('orientationchange',align);
+    screen.orientation?.addEventListener('change',align);
+    align();
+    return;
+  }
+  for (const file of ['ui','celebrations','calendar-history','calendar','bubble-physics','app']) {
+    const script = document.createElement('script');
+    script.async = false;
+    script.src = './' + file + '.js';
+    document.body.append(script);
+  }
+})();
+</script>

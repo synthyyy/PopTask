@@ -22,7 +22,7 @@ const calendarHistory = (() => {
     return {
       id: scheduled + '/' + minute + '/' + revision,
       scheduled, minute,
-      // Both live and archived totals belong to the local day the interval began.
+      // Legacy fallback for completions saved without a timestamp.
       day: reportDay,
     };
   }
@@ -33,12 +33,25 @@ const calendarHistory = (() => {
     for (const task of records) {
       if (task.status === 'done') {
         result.set(task.id, {id:task.id, name:task.name, memo:task.memo || undefined,
-          dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded, completedAt:task.completedAt ?? null});
+          dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded, remindedDay:task.remindedDay, completedDay:task.completedDay, completedAt:task.completedAt ?? null});
       } else if (task.status === 'active') {
         result.set(task.id, null);
       }
     }
     return result;
+  }
+
+  // A single reset interval can straddle two civil dates (and two months).
+  function byDay(records, fallback) {
+    const today = key(new Date());
+    const days = new Map([[today,new Map()]]);
+    for (const [id,item] of entries(records)) {
+      const day = !item ? today : item.completedDay ||
+        (item.completedAt == null ? fallback : key(new Date(item.completedAt)));
+      if (!days.has(day)) days.set(day,new Map());
+      days.get(day).set(id,item);
+    }
+    return days;
   }
 
   function totals(items) {
@@ -48,7 +61,7 @@ const calendarHistory = (() => {
   }
 
   // Month reads never fetch completed names. Membership is needed only for
-  // the live day when a previous reset has already credited that same date.
+  // live dates when a previous reset has already credited that same date.
   let connection;
   function open() {
     if (!connection) connection = new Promise((resolve, reject) => {
@@ -84,41 +97,43 @@ const calendarHistory = (() => {
     return result;
   }
 
-  async function updateDay(day, update) {
+  async function updateDays(days, update) {
+    if (!days.length) return;
     const db = await open();
-    // The cycle receipt, merged IDs, completed names and totals commit together.
-    // A retry after an interrupted localStorage update reuses the same receipt.
+    // One reset can cover multiple dates. Save all of them or none of them.
     return new Promise((resolve,reject) => {
       const tx = db.transaction(['members','completed','totals'], 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error || new Error('Calendar write aborted'));
       const members = tx.objectStore('members');
       const names = tx.objectStore('completed');
-      const old = members.get(day);
-      const tasks = names.get(day);
-      tasks.onsuccess = () => {
-        const cycles = old.result?.cycles ?? [];
-        const merged = update(old.result, tasks.result, cycles);
-        if (!merged) return;
-        const ids = Array.from(merged, ([id, item]) => [id, Boolean(item)]);
-        members.put({ids,cycles}, day);
-        names.put([...merged.values()].filter(Boolean), day);
-        tx.objectStore('totals').put({day, ...totals(merged)}, day);
-      };
+      for (const day of days) {
+        const old = members.get(day);
+        const tasks = names.get(day);
+        tasks.onsuccess = () => {
+          const cycles = old.result?.cycles ?? [];
+          const merged = update(old.result, tasks.result, cycles, day);
+          if (!merged) return;
+          const ids = Array.from(merged, ([id, item]) => [id, Boolean(item)]);
+          members.put({ids,cycles}, day);
+          names.put([...merged.values()].filter(Boolean), day);
+          tx.objectStore('totals').put({day, ...totals(merged)}, day);
+        };
+      }
     });
   }
 
-  async function commit(cycle, items) {
-    if (!items.size) return;
-    return updateDay(cycle.day, (members, names, cycles) => {
+  function commit(cycle, days) {
+    const completedDays = [...days.keys()].filter(day => totals(days.get(day)).count);
+    return updateDays(completedDays, (members, names, cycles, day) => {
       if (cycles.some(entry => entry.id === cycle.id)) return;
-      cycles.push(cycle);
-      return combine(members, names, items);
+      cycles.push({...cycle,day});
+      return combine(members, names, days.get(day));
     });
   }
 
   function editCompleted(day, id, name) {
-    return updateDay(day, (members, names) => {
+    return updateDays([day], (members, names) => {
       const items = combine(members, names);
       const task = items.get(id);
       if (!task) return;
@@ -129,7 +144,7 @@ const calendarHistory = (() => {
   }
 
   function restoreEntry(day, task) {
-    return updateDay(day, (members, names) => {
+    return updateDays([day], (members, names) => {
       const items = combine(members, names);
       items.set(task.id, task);
       return items;
@@ -140,13 +155,13 @@ const calendarHistory = (() => {
     const db = await open();
     const tx = db.transaction(['totals','members']);
     const range = IDBKeyRange.bound(prefix+'-01', prefix+'-31');
-    const current = live.day.startsWith(prefix+'-');
+    const current = [...live.keys()].filter(day => day.startsWith(prefix+'-'));
     const [rows, members] = await Promise.all([
       read(tx.objectStore('totals').getAll(range)),
-      current ? read(tx.objectStore('members').get(live.day)) : undefined,
+      Promise.all(current.map(day => read(tx.objectStore('members').get(day)))),
     ]);
     const result = new Map(rows.map(row => [row.day, row]));
-    if (current) result.set(live.day, totals(combine(members, null, live.items)));
+    current.forEach((day,i) => result.set(day, totals(combine(members[i], null, live.get(day)))));
     return result;
   }
 
@@ -158,8 +173,8 @@ const calendarHistory = (() => {
       read(tx.objectStore('completed').get(day)),
     ]);
     for (const task of names ?? []) task.archived = true;
-    const items = combine(members, names, day === live.day ? live.items : null);
+    const items = combine(members, names, live.get(day));
     return {...totals(items), completed:[...items.values()].filter(Boolean)};
   }
-  return { key, date, shift, cycle, entries, totals, commit, editCompleted, restoreEntry, month, details };
+  return { key, date, shift, cycle, entries, byDay, totals, commit, editCompleted, restoreEntry, month, details };
 })();

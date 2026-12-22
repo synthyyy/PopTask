@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '172'; // 公開のたびにこの番号を1増やす
+const cacheName = prefix + '173'; // 公開のたびにこの番号を1増やす
 const shell = ['index.html', 'physics.html', 'physics-lab.js', 'ui.js', 'celebrations.js', 'calendar-history.js', 'calendar.js', 'bubble-physics.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);
@@ -44,8 +44,9 @@ self.addEventListener('periodicsync', event => {
     const key = new URL('reset-badge', scope).href;
     const response = await cache.match(key);
     if (!response) return;
-    const {at,count} = await response.json();
-    if (Date.now() < at) return;
-    await self.navigator.setAppBadge(count);
+    const saved = await response.json();
+    const schedule = Array.isArray(saved) ? saved : [saved];
+    const latest = schedule.filter(entry => entry.at <= Date.now()).pop();
+    if (latest) await self.navigator.setAppBadge(latest.count);
   })());
 });

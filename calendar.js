@@ -52,7 +52,7 @@ function createCalendar(getLive, editTask, wrapRow) {
       if (version === detailVersion && visible()) showDetails(result);
     } catch (error) {
       if (version !== detailVersion || !visible()) return;
-      const current = day === live.day ? live.items : new Map();
+      const current = live.get(day) ?? new Map();
       showDetails({...totals(current), completed:[...current.values()].filter(Boolean)}, true);
     }
   }
@@ -86,7 +86,7 @@ function createCalendar(getLive, editTask, wrapRow) {
     try {
       rows = await calendarHistory.month(prefix, live);
     } catch {
-      rows = new Map([[live.day,totals(live.items)]]);
+      rows = new Map([...live].map(([day,items])=>[day,totals(items)]));
     }
     if (version !== monthVersion || !visible()) return;
     for (const button of days.children) {

@@ -225,16 +225,27 @@ function reminderDue(task, day) {
     calendarHistory.shift(task.dueDate, -task.remindDays) <= day);
 }
 
-// A reminder put back into a bottle is snoozed until the next automatic reset.
-function reminderAtReset(task, day) {
-  return task.status === 'jar' && task.reminded && reminderDue(task, day);
+// A reminder returned to a bottle stays there through the rest of the local day.
+function reminderReady(task, day) {
+  if (!reminderDue(task,day)) return false;
+  if (!task.reminded) return true;
+  return task.status === 'jar' && (task.remindedDay || task.repeatStart || lastDate) < day;
 }
 
 function assignLocation(record, status, bottleId) {
   if (status === 'active') delete record.repeatStart;
   else if (record.status !== status) record.repeatStart = dateKey(generationMinute);
-  if (status === 'done' && record.status !== 'done') record.completedAt = Date.now();
-  if (status !== 'done') delete record.completedAt;
+  if (status === 'jar' && record.status !== 'jar' && record.reminded) {
+    record.remindedDay = calendarHistory.key(new Date());
+  }
+  if (status === 'done' && record.status !== 'done') {
+    record.completedAt = Date.now();
+    record.completedDay = calendarHistory.key(new Date(record.completedAt));
+  }
+  if (status !== 'done') {
+    delete record.completedAt;
+    delete record.completedDay;
+  }
   if (status === 'done' && record.status === 'jar') {
     record.completedBottleId = record.bottleId;
   } else if (status !== 'done') {
@@ -1112,8 +1123,8 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
   const {day, task} = editor;
   const surface = editor === editingTask ? taskEdit : root;
   const {id, completedAt} = task;
-  const schedule = {dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded};
-  const before = {id, completedAt, name:task.name, memo:task.memo, ...schedule};
+  const schedule = {dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded, remindedDay:task.remindedDay};
+  const before = {id, completedAt, completedDay:day, name:task.name, memo:task.memo, ...schedule};
   const snapshot = structuredClone({records, bottles, archiveUndo:{day, task:before}});
   const nextHistory = [...history, snapshot].slice(-100);
   const nextRecords = records.slice();
@@ -1248,7 +1259,7 @@ $('task-edit-form').onsubmit = event => {
   const {memo, dueDate:due, remindDays:days} = fields;
   const auto = editingTask.day ? Boolean(editingTask.task.auto) : fields.auto;
   const changedDue = !editingTask.day && (editingTask.task?.dueDate !== due || editingTask.task?.remindDays !== days);
-  const schedule = changedDue ? {dueDate:due, remindDays:days, reminded:false} : {};
+  const schedule = changedDue ? {dueDate:due, remindDays:days, reminded:false, remindedDay:undefined} : {};
   const repeatDays = editingTask.day ? editingTask.task.repeatDays : fields.repeatDays;
   const selectedColor = editingTask.day ? editingTask.task.color : fields.color;
   if (!editingTask.task) {
@@ -1304,10 +1315,7 @@ function currentCycle() {
   return calendarHistory.cycle(lastDate, generationMinute, scheduleRevision, reportDay);
 }
 
-const calendar = createCalendar(() => ({
-  day: currentCycle().day,
-  items: calendarHistory.entries(records),
-}), editCalendarTask, (day, task, row) =>
+const calendar = createCalendar(() => calendarHistory.byDay(records,reportDay), editCalendarTask, (day, task, row) =>
   swipeableEditorRow(row, () => deleteEditedTask({day, task})));
 
 let resetInFlight = false;
@@ -1319,14 +1327,14 @@ async function checkGeneration() {
       held || editingData() || document.querySelector('.entry-sheet[open]')) return false;
 
   const cycle = currentCycle();
-  const items = calendarHistory.entries(records);
+  const days = calendarHistory.byDay(records,reportDay);
   const wasInert = root.inert;
   resetInFlight = true;
   root.inert = true;
   try {
     // Keep the original task state durable until the history transaction commits.
     // Both steps can be retried using the same cycle ID after a reload.
-    await calendarHistory.commit(cycle, items);
+    await calendarHistory.commit(cycle, days);
     const next = [], returning = [];
     const reminderMoves = new Map();
     const localDay = calendarHistory.key(new Date());
@@ -1339,18 +1347,19 @@ async function checkGeneration() {
         // are outside the active and completed counts until their reset day.
         const copy = {...task, id:nextId++, repeatStart:task.repeatStart || lastDate};
         delete copy.completedAt;
+        delete copy.completedDay;
         delete copy.completedBottleId;
         copy.status = 'waiting';
         if (repeatReady(task,today)) {
           assignLocation(copy,'active');
           returning.push(copy);
         } else next.push(copy);
-      } else if (reminderAtReset(task,localDay) ||
-                 ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today))) {
+      } else if ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today)) {
         changed = true;
         const copy = {...task};
         if (task.status === 'jar' && reminderDue(task,localDay)) {
           copy.reminded = true;
+          copy.remindedDay = localDay;
           reminderMoves.set(task.id,task.bottleId);
         }
         assignLocation(copy,'active');
@@ -1414,24 +1423,32 @@ function reconcileBubbles(previous, tasks, note) {
 // Use the outer Bubble scene even when a bottle, List or Calendar is open.
 // Only project the count in the background. History and tasks still commit
 // together on resume, even if the OS freezes the page during the cutoff.
-let resetBadgeTimer;
+let badgeTimers = [];
 let badgeWrite = Promise.resolve();
 function scheduleResetBadge() {
-  clearTimeout(resetBadgeTimer);
+  badgeTimers.forEach(clearTimeout);
   if (typeof navigator.setAppBadge !== 'function') return;
   const due = new Date(lastDate + 'T00:00:00');
   due.setDate(due.getDate()+1);
   due.setHours(0,generationMinute,0,0);
-  const nextDay = calendarHistory.key(due);
-  const count = records.filter(task => task.status === 'active' || repeatReady(task,nextDay) || reminderAtReset(task,nextDay)).length;
-  const at = due.getTime();
-  resetBadgeTimer = setTimeout(() => {
+  const midnight = new Date();
+  midnight.setHours(24,0,0,0);
+  const resetDay = calendarHistory.key(due);
+  const times = [...new Set([due.getTime(),midnight.getTime()])].sort((a,b)=>a-b);
+  const projections = times.map(at=>{
+    const day = calendarHistory.key(new Date(at));
+    const count = records.filter(task => task.status === 'active' ||
+      (at >= due.getTime() && repeatReady(task,resetDay)) ||
+      (task.status === 'jar' && reminderReady(task,day))).length;
+    return {at,count};
+  });
+  badgeTimers = projections.map(({at,count})=>setTimeout(() => {
     if (document.hidden && Date.now() >= at) syncBadge(count);
-  }, Math.max(0,at-Date.now()));
+  }, Math.max(0,at-Date.now())));
   if ('PeriodicSyncManager' in window && 'caches' in window) {
     badgeWrite = badgeWrite.then(async () => {
       const cache = await caches.open('poptask-reset:' + new URL('./',location.href).href);
-      await cache.put('./reset-badge', new Response(JSON.stringify({at,count})));
+      await cache.put('./reset-badge', new Response(JSON.stringify(projections)));
     }).catch(() => {});
   }
 }
@@ -2847,8 +2864,9 @@ function checkReminders() {
   const moves = new Map();
   let changed = false;
   for (const task of records) {
-    if (task.reminded || task.status === 'done' || task.status === 'waiting' || !reminderDue(task,today)) continue;
+    if (task.status === 'done' || task.status === 'waiting' || !reminderReady(task,today)) continue;
     task.reminded = true;
+    task.remindedDay = today;
     changed = true;
     if (task.status === 'jar') moves.set(task.id,task.bottleId);
   }
@@ -3427,7 +3445,9 @@ function bottlePath(g){let X=x=>g.x+x*g.sx,Y=y=>g.y+y*g.sy;c.beginPath();c.moveT
 
 function exitBounds() {
   const cap = bottleCap(geo());
-  return {...cap, x:cap.x-12, width:cap.width+24, height:cap.height+12};
+  // Use the width of the bottle body for a diagonal exit, without resizing the lid.
+  const extra = Math.max(12,cap.width/3);
+  return {...cap, x:cap.x-extra, width:cap.width+2*extra, height:cap.height+12};
 }
 
 function crossesCap(from, to) {
@@ -4042,8 +4062,8 @@ bubbleStage.onpointerup = event => {
   endCanvasDrag();
   if (!record) return;
   const cap = inside ? exitBounds() : null;
-  if (inside && dy <= -24 && point.y <= cap.y + cap.height && point.x >= cap.x &&
-      point.x <= cap.x + cap.width && (drag.reachedCap || crossesCap(drag, point))) {
+  if (inside && dy <= -24 && point.y <= cap.y + cap.height &&
+      (drag.reachedCap || crossesCap(drag, point))) {
     returnFromBottle(record, drag.b, point, bottleCap(geo()));
   } else if (drag.drag || Math.hypot(dx, dy) > 4) {
     if (!inside && destination !== null) {

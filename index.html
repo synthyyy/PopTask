@@ -413,8 +413,8 @@ html:lang(ja) .reset-clock{font-size:12px}
 #save-confirm button{width:100%;font-size:16px;color:inherit;background:var(--page,#f0f3f8)}
 #save-confirm .primary{background:#497ac2;color:white}
 #save-confirm [value=discard]{color:var(--danger,#b34250)}
-#add-bottle-task{-webkit-tap-highlight-color:transparent}
-html:not(.keyboard-nav) #add-bottle-task:focus{outline:none;box-shadow:none}
+#add-bottle-task,.entry-toggle,.entry-toggle svg{-webkit-tap-highlight-color:transparent}
+html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;box-shadow:none}
 #bottle-delete-actions [aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
 </style><main id="root"><div class="view-bar">
 <header class="app-header">

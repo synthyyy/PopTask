@@ -16,7 +16,7 @@ const DRAG_DEFORMATION_CONFIG = {
 
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 2,
-  restitution: .98,
+  restitution: 1.15,
   inertiaDurationMs: 3000, // 半径80pxの反発後の慣性。大きいほど短くする
   flexAmplitude: .2, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
@@ -301,12 +301,18 @@ const bubblePhysics = (() => {
     return Math.max(0,1-b.motion.base[k])*b.r;
   }
 
-  function releaseSpeed(closing,compression,dragged,impact) {
+  function releaseSpeed(closing,compression,dragged,impact,unit) {
     const spring=Math.sqrt(recoveryStiffness*REBOUND_CONFIG.restoringForceMultiplier)*compression;
-    // Only a pointer can supply extra work. For passive contacts bound the
-    // elastic return by the incoming speed, even during a deep recovery.
-    const speed=REBOUND_CONFIG.restitution*Math.max(dragged ? closing*.25 : closing,spring);
-    return (dragged ? speed : Math.min(closing,speed))*lerp(.65,1,impact);
+    const coefficient=REBOUND_CONFIG.restitution;
+    const speed=coefficient*Math.max(dragged ? closing*.25 : closing,spring);
+    if (dragged) return speed*lerp(.65,1,impact);
+    // Above unity, give gentle strikes a visible separation speed. Limit
+    // added energy to slow contacts so repeated impacts cannot run away.
+    if (coefficient>1) {
+      const floor=(coefficient-1)*3*unit;
+      return Math.max(floor,Math.min(speed,Math.max(closing,unit)));
+    }
+    return Math.min(closing,speed)*lerp(.65,1,impact);
   }
 
   // Replace the normal component, keeping tangential motion. Subtract the
@@ -355,7 +361,7 @@ const bubblePhysics = (() => {
     imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
     if (closing>0 && !b.fresh && !m.mini && !m.pinned && (strike || !m.route)) {
-      setNormal(b,x,y,strike ? -releaseSpeed(closing,dent(b,x,y),false,impact) : 0);
+      setNormal(b,x,y,strike ? -releaseSpeed(closing,dent(b,x,y),false,impact,m.unit) : 0);
     }
   }
 
@@ -408,7 +414,7 @@ const bubblePhysics = (() => {
     if (closing<=0 || a.fresh || b.fresh || (!strike && (ma.route || mb.route))) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
-    const outgoing=strike ? releaseSpeed(closing,compression,dragged,impact) : 0;
+    const outgoing=strike ? releaseSpeed(closing,compression,dragged,impact,ma.unit) : 0;
     if (ma.pinned || mb.pinned) {
       // The pointer's constrained displacement is not a free-body velocity.
       // Transfer only the released motion, with a bound for fast swipes.

@@ -16,8 +16,8 @@ const DRAG_DEFORMATION_CONFIG = {
 
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 2,
-  restitution: 1.15,
-  inertiaDurationMs: 3000, // 半径80pxの反発後の慣性。大きいほど短くする
+  restitution: .86,
+  inertiaDurationMs: 1800, // 半径80pxの反発後の慣性。大きいほど短くする
   flexAmplitude: .2, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
   flexDamping: 1.7, // 大きいほど早く減衰
@@ -100,7 +100,8 @@ const bubblePhysics = (() => {
   // quadrature. New impacts change only quadrature, never current shape.
   function excite(m,x,y,impact) {
     const cfg=REBOUND_CONFIG;
-    const amplitude=cfg.flexAmplitude*impact;
+    // Make light impacts readable through the contour without adding velocity.
+    const amplitude=cfg.flexAmplitude*lerp(impact,Math.sqrt(impact),.4);
     const duration=cfg.flexDurationMs*(.35+.65*impact);
     if (amplitude<.0001 || duration<=0) return;
     const f=m.flex ??= {x:0,y:0,u:0,v:0,left:0};
@@ -306,13 +307,15 @@ const bubblePhysics = (() => {
     const coefficient=REBOUND_CONFIG.restitution;
     const speed=coefficient*Math.max(dragged ? closing*.25 : closing,spring);
     if (dragged) return speed*lerp(.65,1,impact);
-    // Above unity, give gentle strikes a visible separation speed. Limit
+    // Lab presets above unity can still simulate boosted collisions. Limit
     // added energy to slow contacts so repeated impacts cannot run away.
     if (coefficient>1) {
       const floor=(coefficient-1)*3*unit;
       return Math.max(floor,Math.min(speed,Math.max(closing,unit)));
     }
-    return Math.min(closing,speed)*lerp(.65,1,impact);
+    // A compressed film can return some energy, but never more than
+    // the incoming normal speed. Keep light hits visible without a speed floor.
+    return Math.min(closing*(coefficient+(1-coefficient)*.5),speed);
   }
 
   // Replace the normal component, keeping tangential motion. Subtract the

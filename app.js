@@ -3466,7 +3466,7 @@ function activeSpace(dt) {
 
 function bubbleBase(width,height,area,count,sum,limit=.44,ranked=false) {
   // Keep room for changing outlines and movement even in a single-bubble scene.
-  const fill = ranked ? .55 : count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
+  const fill = ranked ? .53 : count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
   return Math.min(Math.min(width,height)*limit, Math.sqrt(area*fill/(Math.PI*sum)));
 }
 

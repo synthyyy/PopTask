@@ -767,7 +767,7 @@ const bubblePhysics = (() => {
 
   // Compare net travel after all constraints with the distance requested
   // by propulsion. Back-and-forth jitter does not count as progress.
-  function checkProgress(b,group,box,dt) {
+  function checkProgress(b,group,box,dt,smallest) {
     const m=b.motion;
     if (m.pinned || m.pressed || b.fresh || !m.propulsion) {
       m.tracking=false;
@@ -781,7 +781,10 @@ const bubblePhysics = (() => {
     }
     m.elapsed+=dt;
     m.expected+=m.propulsion*dt;
-    if (m.elapsed<unstick.window) return;
+    // Larger bubbles probe earlier. Equal radii keep the original interval.
+    const priority=clamp(1-smallest/b.r,0,.5);
+    const interval=unstick.window-unstick.window*priority*2/3;
+    if (m.elapsed<interval) return;
     m.tracking=false;
     const dx=(b.x-m.originX)/box.rx, dy=(b.y-m.originY)/box.ry;
     const travel=Math.hypot(dx,dy);
@@ -983,8 +986,14 @@ const bubblePhysics = (() => {
       if (error<=box.tolerance) break;
     }
     if (!mini && (recovering || (!box.dragging && needsCheck))) settleContours(group,box,dt);
+    let smallest=Infinity;
+    if (!mini && !box.dragging) {
+      for (const b of group) {
+        if (!b.edit && !b.fresh && b.r>0) smallest=Math.min(smallest,b.r);
+      }
+    }
     for (const b of group) {
-      if (!mini && !b.edit) checkProgress(b,group,box,dt);
+      if (!mini && !b.edit) checkProgress(b,group,box,dt,smallest);
       b.motion.lastX=b.x;
       b.motion.lastY=b.y;
     }

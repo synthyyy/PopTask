@@ -607,7 +607,7 @@ const bubblePhysics = (() => {
     if (!b.motion.direct || compression<=0) return;
     const cfg=b.tuning ?? DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
-    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
+    const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression*m.support);
     m.shrink=Math.max(m.shrink,(1-ratio)*cfg.compressionShrink);
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
@@ -630,24 +630,21 @@ const bubblePhysics = (() => {
     return step;
   }
 
-  function collectPressure(group,box) {
+  function collectPressure(group,box,dt) {
     const {rx,ry,fixed}=box;
-    // span skips separated outlines. Probe slightly inside the contact
-    // boundary so a recovering edge does not toggle pressure every frame.
-    const releaseGap=3*box.unit;
-    // Sample the actual contours before pushAside moves any centers.
-    // Pressure must not propagate deformation down a chain of contacts.
+    // Start on actual contact. Once loaded, use rest radii so the dent
+    // itself cannot switch pressure off and on while the pointer is still.
     for (const b of group) {
-      const m=b.motion;
-      const margin=m.direct && m.dragSource===fixed ? releaseGap : 0;
-      m.dragSource=fixed;
-      m.direct=b===fixed;
-      if (m.direct || !b.r || !fixed?.r) continue;
       const dx=(b.x-fixed.x)/rx, dy=(b.y-fixed.y)/ry;
-      const d=Math.hypot(dx,dy);
-      if (d<=fixed.r*fixed.motion.radius+b.r*m.radius+margin) {
-        m.direct=!d || d<=span(fixed,b,dx/d,dy/d,d-margin)+margin;
-      }
+      const d=Math.hypot(dx,dy), depth=b.r+fixed.r-d;
+      const m=b.motion;
+      const continuing=m.dragSource===fixed;
+      m.direct=b===fixed || (depth>0 && (continuing || !d ||
+        span(fixed,b,dx/d,dy/d,d)>d));
+      m.dragSource=m.direct ? fixed : null;
+      // Ease in secondary loads from walls and neighboring bubbles.
+      const ramp=(continuing ? m.support : 0)+.12*dt;
+      m.support=b===fixed ? 1 : Math.min(ramp,clamp(depth/Math.max(box.unit,b.r*.25),0,1));
     }
     for (let i=0;i<group.length;i++) {
       const a=group[i];
@@ -661,17 +658,13 @@ const bubblePhysics = (() => {
         const b=group[j];
         if (!b.r || (!m.direct && !b.motion.direct)) continue;
         const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
-        const margin=m.direct && b.motion.direct ? releaseGap : 0;
-        const reach=r*m.radius+b.r*b.motion.radius+margin;
+        const reach=r+b.r;
         if (dx*dx+dy*dy>=reach*reach) continue;
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
-        const overlap=span(a,b,x,y,d-margin)-d;
-        // A dent can remove the overlap that caused it. Keep supporting
-        // the contour at contact instead of alternating press and recovery.
-        if (overlap < -margin || (overlap<=0 && d>=r+b.r)) continue;
+        const overlap=span(a,b,x,y,d)-d;
         const moved=overlap<=0 ? 0 : b.edit || m.pinned ? pushAside(b,x,y,overlap,box)
           : b.motion.pinned ? pushAside(a,-x,-y,overlap,box) : 0;
-        const compression=(Math.max(overlap,r+b.r-d)-moved)/(r+b.r);
+        const compression=(Math.max(overlap,reach-d)-moved)/reach;
         if (!b.edit) press(a,x,y,compression);
         press(b,-x,-y,compression);
       }
@@ -885,6 +878,7 @@ const bubblePhysics = (() => {
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
       if (!m.pressed) m.dragSource=null;
+
       if (m.pressed || b===fixed || !m.propulsion) m.route=null;
       if (!m.route) m.sliding=false;
       m.contactDepth=0;
@@ -921,7 +915,7 @@ const bubblePhysics = (() => {
         b.y+=m.slipY*m.propulsion*ry*dt;
       }
     }
-    if (!mini && box.dragging) collectPressure(group,box);
+    if (!mini && box.dragging) collectPressure(group,box,dt);
     for (const b of group) {
       const m=b.motion;
       if (!mini && m.soft) {

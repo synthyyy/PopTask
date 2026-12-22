@@ -34,7 +34,7 @@ const bubblePhysics = (() => {
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const contactGapMs = 180;
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
-  const unstick = {window:90, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
+  const unstick = {waitMs:2500, tolerancePx:2, routeSteps:96, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
   const compliance = [1.5, 1.2, .9]; // Small (including edit), medium, large.
   const impactSpeedScale = 1.5;
@@ -825,10 +825,10 @@ const bubblePhysics = (() => {
     }
     if (cluster.size<2) return false;
     const ordered=[...cluster].sort((a,b)=>a.y-b.y || a.x-b.x);
-    let chosen, route, best=-Infinity;
+    let chosen, route, best=-Infinity, waiting=false;
     for (let i=Math.floor((ordered.length-1)/2);i<=Math.floor(ordered.length/2);i++) {
       const candidate=ordered[i], motion=candidate.motion;
-      if (motion.pinned || motion.pressed || !motion.propulsion) continue;
+      if (!motion.stalled) { waiting=true; continue; }
       const option=escapeRoute(candidate,group,box);
       if (option && option.room>best) {
         chosen=candidate;
@@ -836,13 +836,15 @@ const bubblePhysics = (() => {
         best=option.room;
       }
     }
-    if (!chosen) return false;
+    // Do not nudge the outer tasks while the median is still moving.
+    if (!chosen) return waiting;
     const m=chosen.motion;
     beginSoftContour(chosen);
     m.narrowest=Math.min(...chosen.shape);
     m.escape=route;
     m.recoil=m.route=chosen.glide=null;
-    m.tracking=m.sliding=false;
+    m.stalled=m.sliding=false;
+    m.stillMs=0;
     m.slipX=m.slipY=0;
     return true;
   }
@@ -910,40 +912,38 @@ const bubblePhysics = (() => {
     }
   }
 
-  // Compare net travel after all constraints with the distance requested
-  // by propulsion. Back-and-forth jitter does not count as progress.
-  function checkProgress(b,group,box,dt,smallest) {
+  // Measure continuous stillness around one anchor. Returning to the same
+  // point after a loop must not count as time spent stuck.
+  function trackStillness(b,box,dt,smallest) {
     const m=b.motion;
-    if (m.escape || m.pinned || m.pressed || b.fresh || !m.propulsion) {
-      m.tracking=false;
-      m.route=null;
+    m.stalled=false;
+    if (m.escape || m.pinned || m.pressed || b.fresh || !m.propulsion ||
+        !(m.clock-m.touchAt<unstick.recentContactMs)) {
+      m.stillMs=0;
       return;
     }
-    if (!m.tracking) {
-      m.originX=b.x; m.originY=b.y;
-      m.expected=0; m.elapsed=0;
-      m.tracking=true;
+    const limit=unstick.tolerancePx*m.unit;
+    if (!m.stillMs || Math.hypot((b.x-m.originX)/box.rx,(b.y-m.originY)/box.ry)>limit) {
+      m.originX=b.x;
+      m.originY=b.y;
+      m.stillMs=0;
     }
-    m.elapsed+=dt;
-    m.expected+=m.propulsion*dt;
-    // Larger bubbles probe earlier. Equal radii keep the original interval.
+    m.stillMs+=dt*16.7;
     const priority=clamp(1-smallest/b.r,0,.5);
-    const interval=unstick.window-unstick.window*priority*2/3;
-    if (m.elapsed<interval) return;
-    m.tracking=false;
-    const dx=(b.x-m.originX)/box.rx, dy=(b.y-m.originY)/box.ry;
-    const travel=Math.hypot(dx,dy);
-    const jam=m.clock-m.touchAt<unstick.recentContactMs &&
-      travel<unstick.progress*m.expected;
-    if (jam || travel<.32*m.expected) {
-      if (startEscape(b,group,box)) return;
-      // A curved wall or another drifting bubble can block a promising
-      // opening. On another stalled interval, favor a different route.
+    m.stalled=m.stillMs>=unstick.waitMs-1000*priority;
+  }
+
+  function checkProgress(b,group,box) {
+    const m=b.motion;
+    if (!m.stalled) return;
+    if (!startEscape(b,group,box)) {
       const bias=m.route ? -.9 : .08;
-      m.route=openDirection(b,group,box,bias*m.x,bias*m.y,jam ? m : null,true);
-      m.routeTime=unstick.window+6;
-      m.sliding=jam;
+      m.route=openDirection(b,group,box,bias*m.x,bias*m.y,m,true);
+      m.routeTime=unstick.routeSteps;
+      m.sliding=true;
     }
+    m.stillMs=0;
+    m.stalled=false;
   }
 
   function releasePressure(b,group,box,dt) {
@@ -1141,7 +1141,12 @@ const bubblePhysics = (() => {
       }
     }
     for (const b of group) {
-      if (!mini && !b.edit) checkProgress(b,group,box,dt,smallest);
+      // Check all candidates on the same frame before selecting the median.
+      if (!mini && !b.edit) trackStillness(b,box,dt,smallest);
+      else { b.motion.stillMs=0; b.motion.stalled=false; }
+    }
+    for (const b of group) {
+      if (!mini && !b.edit) checkProgress(b,group,box);
       b.motion.lastX=b.x;
       b.motion.lastY=b.y;
     }

@@ -811,9 +811,44 @@ const bubblePhysics = (() => {
     return direction;
   }
 
-  // Find opposing contacts, then look along the gap between them.
-  function startEscape(b,group,box) {
-    const {rx,ry,unit}=box, m=b.motion;
+  // Rank only the connected cluster around the stalled task, in screen order.
+  function startEscape(stalled,group,box) {
+    const {rx,ry,unit}=box;
+    const cluster=new Set([stalled]);
+    for (const a of cluster) {
+      if (a.motion.escape) return true;
+      for (const o of group) {
+        if (cluster.has(o) || o.edit || o.fresh || !o.r) continue;
+        const gap=Math.hypot((o.x-a.x)/rx,(o.y-a.y)/ry)-a.r-o.r;
+        if (gap<=Math.max(3*unit,.08*Math.min(a.r,o.r))) cluster.add(o);
+      }
+    }
+    if (cluster.size<2) return false;
+    const ordered=[...cluster].sort((a,b)=>a.y-b.y || a.x-b.x);
+    let chosen, route, best=-Infinity;
+    for (let i=Math.floor((ordered.length-1)/2);i<=Math.floor(ordered.length/2);i++) {
+      const candidate=ordered[i], motion=candidate.motion;
+      if (motion.pinned || motion.pressed || !motion.propulsion) continue;
+      const option=escapeRoute(candidate,group,box);
+      if (option && option.room>best) {
+        chosen=candidate;
+        route=option;
+        best=option.room;
+      }
+    }
+    if (!chosen) return false;
+    const m=chosen.motion;
+    beginSoftContour(chosen);
+    m.narrowest=Math.min(...chosen.shape);
+    m.escape=route;
+    m.recoil=m.route=chosen.glide=null;
+    m.tracking=m.sliding=false;
+    m.slipX=m.slipY=0;
+    return true;
+  }
+
+  function escapeRoute(b,group,box) {
+    const {rx,ry,unit}=box;
     const near=[];
     let axis, opposition=-.35;
     for (const o of group) {
@@ -831,13 +866,12 @@ const bubblePhysics = (() => {
       }
       near.push([x,y]);
     }
-    if (!axis) return false;
-    const length=Math.hypot(...axis);
+    const length=axis ? Math.hypot(...axis) : 1;
     const [gx,gy]=openSpaceBias(b,group,box);
     const distance=Math.min(1.6*b.r,140*unit);
     let best=-Infinity, route;
     for (const [x,y] of dirs) {
-      const along=Math.abs(x*axis[0]+y*axis[1])/length;
+      const along=axis ? Math.abs(x*axis[0]+y*axis[1])/length : 1;
       if (along<.86) continue;
       const px=b.x+x*distance*rx, py=b.y+y*distance*ry;
       const gap=clearance(b,group,box,px,py);
@@ -846,17 +880,10 @@ const bubblePhysics = (() => {
       const score=gap+.6*midway+b.r*(along+.55*(gx*x+gy*y));
       if (score>best) {
         best=score;
-        route={x,y,distance,age:0,duration:clamp(distance/(.82*unit),96,180)};
+        route={x,y,distance,room:(gap+.6*midway)/b.r,age:0,duration:clamp(distance/(.82*unit),96,180)};
       }
     }
-    if (!route) return false;
-    beginSoftContour(b);
-    m.narrowest=Math.min(...b.shape);
-    m.escape=route;
-    m.recoil=m.route=b.glide=null;
-    m.sliding=false;
-    m.slipX=m.slipY=0;
-    return true;
+    return route;
   }
 
   function advanceEscape(b,box,dt) {

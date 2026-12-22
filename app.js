@@ -57,10 +57,10 @@ const BUBBLE_EDIT_MS = 500;
 const BUBBLE_DRAG_PX = 8;
 const BUBBLE_MORPH_MS = 450;
 const BURST_CONFIG = {
-  shrinkDurationMs: 120, // 収縮時間（ミリ秒）
+  shrinkDurationMs: 100, // 収縮時間（ミリ秒）
   expandDurationMs: 150, // 膨張時間（ミリ秒）
-  shrinkScale: 0, // 収縮後の大きさ（1で元の大きさ）
-  expandScale: 1.13, // 破裂直前の大きさ（1.13で113%）
+  shrinkScale: .2, // 収縮後の大きさ（1で元の大きさ）
+  expandScale: 1.5, // 破裂直前の大きさ（1.5で150%）
   particleSizeMultiplier: 1.3, // 飛び散る気泡の半径の倍率（全体を大きくするならここ）
   particleCount: 70, // 気泡の数
   particleLeadMin: 12, // 膜の外側へ飛ぶ最短距離（px）
@@ -3351,14 +3351,14 @@ function reflection(x,y,width,height,angle,opacity) {
   c.translate(x,y);
   c.rotate(angle);
   c.scale(width,height);
-  c.globalAlpha *= opacity * (preferences.dark ? .48 : 1);
+  c.globalAlpha *= Math.min(1, opacity * 1.5) * (preferences.dark ? .48 : 1);
   c.fillStyle = glow;
   c.fillRect(-1,-1,2,2);
   c.restore();
 }
 
 function lightPhase(id) {
-  const phase = activeSceneTime*T/(8500+(id*997)%6300) + id*2.4;
+  const phase = activeSceneTime*1.5*T/(8500+(id*997)%6300) + id*2.4;
   return reduceMotion.matches ? {sway:0,shine:0} : {sway:Math.sin(phase),shine:Math.cos(phase)};
 }
 
@@ -3523,7 +3523,7 @@ function layout(arr,t,dt,note,mini=false) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
   const scale = Math.min(sx,sy), rx = note ? scale/sx : 1, ry = note ? scale/sy : 1;
-  const speed = BUBBLE_SPEED[preferences.speed];
+  const speed = BUBBLE_SPEED[preferences.speed] * DRAG_DEFORMATION_CONFIG.speed;
   const unit = note ? 100/scale : 1;
   const equal = preferences.size === 'equal';
   const ranked = !note && !equal;

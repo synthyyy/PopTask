@@ -19,11 +19,11 @@ if (!bubblePhysics.compliance && navigator.serviceWorker) {
 const sizes = ['large','medium','small'];
 const initial = {
   look:'original',
-  gloss:{effect:'normal',lightSpeed:1,brightness:1,spotSize:1},
-  burst:{shrinkDurationMs:120,expandDurationMs:150,shrinkScale:0,expandScale:1.13},
+  gloss:{effect:'normal',lightSpeed:1.5,brightness:1.5,spotSize:1},
+  burst:{shrinkDurationMs:100,expandDurationMs:150,shrinkScale:.2,expandScale:1.5},
   rebound: {...REBOUND_CONFIG},
   ...Object.fromEntries(sizes.map((size,i) => [size, {
-    ...DRAG_DEFORMATION_CONFIG, compliance:bubblePhysics.compliance[2-i], focus:2, speed:1
+    ...DRAG_DEFORMATION_CONFIG, compliance:bubblePhysics.compliance[2-i]
   }]))
 };
 let draft = structuredClone(initial), presets = [];
@@ -93,7 +93,7 @@ const lightGroups=[['白い反射の調整',[
   ['spotSize','光の大きさ',.25,2,.05]
 ]]];
 const descriptions={
-  lightSpeed:'光だけの再生倍率。1が標準、2で倍速です。静止とつやなしには影響しません。',
+  lightSpeed:'光だけの再生倍率。本体は1.5倍です。静止とつやなしには影響しません。',
   brightness:'大きいほど白い反射がくっきり見えます。',
   spotSize:'小さくすると点のように光り、大きくすると広い範囲に光が広がります。',
   softness:'手で押し込んだときの凹みやすさ。大きいほど軽い押し込みで凹みます。',
@@ -105,7 +105,7 @@ const descriptions={
   growthPerFrame:'一度に外へ戻れる距離。小さいと、復元を速く設定してもゆっくり戻ります。',
   compliance:'自動でぶつかったときの凹みやすさ。大きいほど深く凹みます。',
   focus:'小さいと広く平らに、大きいと接触点だけが局所的に凹みます。',
-  speed:'自然に漂う速さ。1が標準、0でも衝突の勢いは残ります。',
+  speed:'自然に漂う速さ。本体の標準は1.3です。0でも衝突の勢いは残ります。',
   restitution:'衝突後の跳ね返る勢い。0で反発なし、1に近いほど勢いを保ちます。',
   restoringForceMultiplier:'凹みを押し戻す力が跳ね返りに与える強さ。深く凹んだ衝突で違いが出ます。',
   inertiaDurationMs:'反発した後、余力で進む時間の目安。大きいほど長く進みます。',
@@ -115,7 +115,7 @@ const descriptions={
   shrinkDurationMs:'元の大きさから最小になるまでの時間。短いほど速く縮みます。',
   expandDurationMs:'最小の状態から破裂するまでの時間。短いほど勢いよく膨らみます。',
   shrinkScale:'縮み切ったときの直径。0%で一点に、100%で縮みません。',
-  expandScale:'割れる直前の直径。113%なら元より13%大きくなります。'
+  expandScale:'割れる直前の直径。150%なら元より50%大きくなります。'
 };
 const burstGroups=[['破裂のタイミング',[
   ['shrinkDurationMs','収縮時間',10,800,10],

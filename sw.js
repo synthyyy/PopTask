@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = 'poptask-shell:' + scope + ':';
-const cacheName = prefix + '179'; // 公開のたびにこの番号を1増やす
+const cacheName = prefix + '180'; // 公開のたびにこの番号を1増やす
 const shell = ['index.html', 'physics.html', 'physics-lab.js', 'ui.js', 'celebrations.js', 'calendar-history.js', 'calendar.js', 'bubble-physics.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
 const resources = new Set(shell);

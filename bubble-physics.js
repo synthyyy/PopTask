@@ -1,20 +1,22 @@
 'use strict';
 
 const DRAG_DEFORMATION_CONFIG = {
+  focus: 1,
+  speed: 1.3,
   softness: .90, // 圧縮のしやすさ
-  lateralStretch: 0, // 押し込みに対する横への伸び（0で無効）
-  compressionShrink: .55, // 逃げ場がないときの全体の縮み
-  minRadiusRatio: .17, // 最小半径比
+  lateralStretch: .1, // 押し込みに対する横への伸び（0で無効）
+  compressionShrink: .5, // 逃げ場がないときの全体の縮み
+  minRadiusRatio: .15, // 最小半径比
   maxRadiusRatio: 1.55, // 最大半径比
-  deformationResponse: .76, // 60fpsでの変形追従率
-  recoveryResponse: .055, // 60fpsでの復元率
-  growthPerFrame: .65, // 60fpsでの半径の最大回復量（px）
+  deformationResponse: .8, // 60fpsでの変形追従率
+  recoveryResponse: .25, // 60fpsでの復元率
+  growthPerFrame: 1.5, // 60fpsでの半径の最大回復量（px）
   releaseMobility: .12, // 戻れずにいる輪郭の変形量を移動に使う割合
 };
 
 const REBOUND_CONFIG = {
-  restoringForceMultiplier: 1.5,
-  restitution: .97,
+  restoringForceMultiplier: 2,
+  restitution: .98,
   inertiaDurationMs: 2100, // 半径80pxの反発後の慣性。大きいほど短くする
   flexAmplitude: .22, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
@@ -34,7 +36,7 @@ const bubblePhysics = (() => {
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
   const unstick = {window:72, progress:.42, recentContactMs:360, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
-  const compliance = [1.25, 1.10, .95]; // Small (including edit), medium, large.
+  const compliance = [1.5, 1.2, .9]; // Small (including edit), medium, large.
   const impactSpeedScale = 1.5;
   const impactDepthScale = .14;
   const lerp = (a,b,t) => a+(b-a)*t;
@@ -425,7 +427,7 @@ const bubblePhysics = (() => {
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
       if (dot>0) {
-        const lobe=b.tuning ? dot**b.tuning.focus : dot*dot;
+        const lobe=dot**(b.tuning ?? DRAG_DEFORMATION_CONFIG).focus;
         hit[k]=Math.max(hit[k],load*lobe*(.75+.25*lobe));
       }
     }
@@ -602,7 +604,7 @@ const bubblePhysics = (() => {
     const pressure=1/(ratio*ratio)-1;
     for (let k=0;k<N;k++) {
       const dot=dirs[k][0]*x+dirs[k][1]*y;
-      if (dot>0) m.load[k]=Math.max(m.load[k],pressure*(b.tuning ? dot**cfg.focus : dot*dot));
+      if (dot>0) m.load[k]=Math.max(m.load[k],pressure*dot**cfg.focus);
       m.profile[k]=Math.max(m.profile[k],(1-ratio)*(1-dot*dot));
     }
   }

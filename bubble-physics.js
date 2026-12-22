@@ -17,7 +17,7 @@ const DRAG_DEFORMATION_CONFIG = {
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 2,
   restitution: .86,
-  inertiaDurationMs: 1800, // 半径80pxの反発後の慣性。大きいほど短くする
+  inertiaDurationMs: 3000, // 半径80pxの反発後の慣性。大きいほど短くする
   flexAmplitude: .2, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
   flexDamping: 1.7, // 大きいほど早く減衰

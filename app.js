@@ -71,7 +71,7 @@ const BURST_CONFIG = {
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
 const BOTTLE_DELETE_SWIPE_PX = 120;
-const ACTIVE_PRIORITY_SCALES = [1, .89, .78, .67, .56, .48];
+const ACTIVE_PRIORITY_SCALES = [1, .89, .78, .67, .56, .50];
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
 const LIST_LONG_PRESS_MS = 480;
 

@@ -66,7 +66,7 @@ const bubblePhysics = (() => {
     m.speed = lerp(m.speed,speed,1-Math.exp(-.115*dt));
     if (Math.abs(m.speed-speed)<.001) m.speed=speed;
     m.propulsion=unit*(.23-.09*m.size)*m.speed;
-    if (!m.speed) return;
+    if (!m.speed || m.escape) return;
     m.next-=dt;
     if (m.next<=0) {
       m.target=(Math.random()-.5)*.018;
@@ -353,7 +353,7 @@ const bubblePhysics = (() => {
     const m=b.motion, closing=m.vx*x+m.vy*y;
     // A constraint pass may push a neighbor into a wall. Resolve its
     // position only; it did not arrive with a new impact velocity.
-    if (m.correcting) return;
+    if (m.correcting || m.escape) return;
     trackContact(b,x,y,depth);
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
@@ -386,7 +386,7 @@ const bubblePhysics = (() => {
     trackContact(b,-x,-y,depth);
     // Drag contacts only separate centers. Remember them so lifting the
     // pointer does not turn an existing contact into a new impact.
-    if (ma.pressed || mb.pressed) {
+    if (ma.pressed || mb.pressed || ma.escape || mb.escape) {
       ma.contacts.set(mb,ma.clock);
       mb.contacts.set(ma,mb.clock);
       return;
@@ -811,11 +811,83 @@ const bubblePhysics = (() => {
     return direction;
   }
 
+  // Find opposing contacts, then look along the gap between them.
+  function startEscape(b,group,box) {
+    const {rx,ry,unit}=box, m=b.motion;
+    const near=[];
+    let axis, opposition=-.35;
+    for (const o of group) {
+      if (o===b || !o.r) continue;
+      const dx=(o.x-b.x)/rx, dy=(o.y-b.y)/ry, d=Math.hypot(dx,dy);
+      if (!d || d>b.r+o.r+Math.max(3*unit,.08*b.r)) continue;
+      if (o.motion.escape) return false;
+      const x=dx/d,y=dy/d;
+      for (const [u,v] of near) {
+        const dot=x*u+y*v;
+        if (dot<opposition) {
+          opposition=dot;
+          axis=[y-v,u-x];
+        }
+      }
+      near.push([x,y]);
+    }
+    if (!axis) return false;
+    const length=Math.hypot(...axis);
+    const [gx,gy]=openSpaceBias(b,group,box);
+    const distance=Math.min(1.6*b.r,140*unit);
+    let best=-Infinity, route;
+    for (const [x,y] of dirs) {
+      const along=Math.abs(x*axis[0]+y*axis[1])/length;
+      if (along<.86) continue;
+      const px=b.x+x*distance*rx, py=b.y+y*distance*ry;
+      const gap=clearance(b,group,box,px,py);
+      const midway=clearance(b,group,box,(px+b.x)/2,(py+b.y)/2);
+      if (gap<-.32*b.r || midway<-.45*b.r) continue;
+      const score=gap+.6*midway+b.r*(along+.55*(gx*x+gy*y));
+      if (score>best) {
+        best=score;
+        route={x,y,distance,age:0,duration:clamp(distance/(1.25*unit),64,120)};
+      }
+    }
+    if (!route) return false;
+    beginSoftContour(b);
+    m.narrowest=Math.min(...b.shape);
+    m.escape=route;
+    m.recoil=m.route=b.glide=null;
+    m.sliding=false;
+    m.slipX=m.slipY=0;
+    return true;
+  }
+
+  function advanceEscape(b,box,dt) {
+    const m=b.motion, e=m.escape;
+    const t=e.age/e.duration;
+    e.age=Math.min(e.duration,e.age+dt);
+    const u=e.age/e.duration;
+    // Ease both ends, leaving the contact solver in charge of final positions.
+    const step=e.distance*(u*u*(3-2*u)-t*t*(3-2*t));
+    b.x+=step*e.x*box.rx;
+    b.y+=step*e.y*box.ry;
+    const squeeze=Math.sin(Math.PI*Math.min(1,u*1.25));
+    const width=1-.32*squeeze, length=1+.13*squeeze;
+    const follow=1-Math.exp(-.22*dt);
+    for (let k=0;k<N;k++) {
+      const [x,y]=dirs[k];
+      const radius=1/Math.hypot((x*e.x+y*e.y)/length,(x*e.y-y*e.x)/width);
+      b.shape[k]=m.base[k]=lerp(b.shape[k],radius,follow);
+    }
+    m.narrowest=Math.min(...b.shape);
+    if (u===1) {
+      m.x=e.x; m.y=e.y;
+      m.escape=null;
+    }
+  }
+
   // Compare net travel after all constraints with the distance requested
   // by propulsion. Back-and-forth jitter does not count as progress.
   function checkProgress(b,group,box,dt,smallest) {
     const m=b.motion;
-    if (m.pinned || m.pressed || b.fresh || !m.propulsion) {
+    if (m.escape || m.pinned || m.pressed || b.fresh || !m.propulsion) {
       m.tracking=false;
       m.route=null;
       return;
@@ -837,6 +909,7 @@ const bubblePhysics = (() => {
     const jam=m.clock-m.touchAt<unstick.recentContactMs &&
       travel<unstick.progress*m.expected;
     if (jam || travel<.32*m.expected) {
+      if (startEscape(b,group,box)) return;
       // A curved wall or another drifting bubble can block a promising
       // opening. On another stalled interval, favor a different route.
       const bias=m.route ? -.9 : .08;
@@ -936,6 +1009,7 @@ const bubblePhysics = (() => {
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
       if (!m.pressed) m.dragSource=null;
+      if (mini || m.pressed || b===fixed || !m.propulsion) m.escape=null;
 
       if (m.pressed || b===fixed || !m.propulsion) m.route=null;
       if (!m.route) m.sliding=false;
@@ -976,7 +1050,8 @@ const bubblePhysics = (() => {
     if (!mini && box.dragging) collectPressure(group,box,dt);
     for (const b of group) {
       const m=b.motion;
-      if (!mini && m.soft) {
+      if (m.escape) advanceEscape(b,box,dt);
+      else if (!mini && m.soft) {
         dragContour(b,dt,group,box);
         if (!m.pressed && m.soft) {
           recovering=true;

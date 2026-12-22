@@ -4,13 +4,13 @@ const DRAG_DEFORMATION_CONFIG = {
   focus: 1,
   speed: 1.3,
   softness: .90, // 圧縮のしやすさ
-  lateralStretch: .1, // 押し込みに対する横への伸び（0で無効）
+  lateralStretch: 0.05, // 押し込みに対する横への伸び（0で無効）
   compressionShrink: .5, // 逃げ場がないときの全体の縮み
   minRadiusRatio: .15, // 最小半径比
   maxRadiusRatio: 1.55, // 最大半径比
-  deformationResponse: .8, // 60fpsでの変形追従率
-  recoveryResponse: .25, // 60fpsでの復元率
-  growthPerFrame: 1.5, // 60fpsでの半径の最大回復量（px）
+  deformationResponse: 0.75, // 60fpsでの変形追従率
+  recoveryResponse: 0.1, // 60fpsでの復元率
+  growthPerFrame: 0.8, // 60fpsでの半径の最大回復量（px）
   releaseMobility: .12, // 戻れずにいる輪郭の変形量を移動に使う割合
 };
 

@@ -435,7 +435,6 @@ function buildDeckButton(bottleId) {
 }
 
 const deckToggle = $('toggle-bottles');
-const deckKey = STORAGE_KEY + ':deck-closed';
 const deckPositionKey = STORAGE_KEY + ':deck-position';
 function saveDeckPosition() {
   if (!bottleScroll.clientWidth || bottleScroll.inert) return;
@@ -450,19 +449,35 @@ function restoreDeckPosition() {
   bottleScroll.scrollLeft = slot == null ? range : range * Number(slot) / Math.max(1, bottles.length - 3);
 }
 bottleScroll.addEventListener('scrollend', saveDeckPosition);
-window.addEventListener('pagehide', saveDeckPosition);
+function leaveBubbleView() {
+  saveDeckPosition();
+  setDeckClosed(true);
+  deckProgress = 0;
+  bottleBarUntil = 0;
+  // Keep the original destination of any unfinished bottle task or edit.
+  if (tab !== 'bubble' || editingData() || $('input').value ||
+      document.querySelector('dialog[open], .entry-toggle.has-options')) return;
+  deckGesture = null;
+  open(false);
+  zoom = bottlePull = 0;
+  bottleFlights = [];
+  $('bottle-deck').style.opacity = 1;
+}
+window.addEventListener('pagehide', leaveBubbleView);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) leaveBubbleView();
+});
 function setDeckClosed(closed) {
   bottleScroll.inert = closed;
 
   deckToggle.setAttribute('aria-expanded', String(!closed));
 }
-try { setDeckClosed(localStorage.getItem(deckKey) === '1'); } catch {}
+setDeckClosed(true);
 deckToggle.onclick = () => {
   if (inside || held || gesture || deckGesture) return;
   hideBottleTooltip();
   saveDeckPosition();
   setDeckClosed(!bottleScroll.inert);
-  try { localStorage.setItem(deckKey, bottleScroll.inert ? '1' : '0'); } catch {}
 };
 const bottleCount = $('bottle-count');
 bottleCount.innerHTML = deckBottleSvg() + '<span class="bottle-badge"></span>';

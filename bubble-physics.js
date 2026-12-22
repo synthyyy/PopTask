@@ -4,7 +4,7 @@ const DRAG_DEFORMATION_CONFIG = {
   focus: 1,
   speed: 1.3,
   softness: .90, // 圧縮のしやすさ
-  lateralStretch: 0.05, // 押し込みに対する横への伸び（0で無効）
+  lateralStretch: 0, // 押し込みに対する横への伸び（0で無効）
   compressionShrink: .5, // 逃げ場がないときの全体の縮み
   minRadiusRatio: .15, // 最小半径比
   maxRadiusRatio: 1.55, // 最大半径比
@@ -17,10 +17,10 @@ const DRAG_DEFORMATION_CONFIG = {
 const REBOUND_CONFIG = {
   restoringForceMultiplier: 2,
   restitution: .98,
-  inertiaDurationMs: 2100, // 半径80pxの反発後の慣性。大きいほど短くする
-  flexAmplitude: .22, // 最大振幅（半径比）
+  inertiaDurationMs: 3000, // 半径80pxの反発後の慣性。大きいほど短くする
+  flexAmplitude: .2, // 最大振幅（半径比）
   flexDurationMs: 1500, // 強い衝突で撓みが続く時間
-  flexDamping: 2.6, // 大きいほど早く減衰
+  flexDamping: 1.7, // 大きいほど早く減衰
   flexOscillationMin: 1.7,
   flexOscillationMax: 2.4,
 };
@@ -632,16 +632,21 @@ const bubblePhysics = (() => {
 
   function collectPressure(group,box) {
     const {rx,ry,fixed}=box;
+    // span skips separated outlines. Probe slightly inside the contact
+    // boundary so a recovering edge does not toggle pressure every frame.
+    const releaseGap=3*box.unit;
     // Sample the actual contours before pushAside moves any centers.
     // Pressure must not propagate deformation down a chain of contacts.
     for (const b of group) {
       const m=b.motion;
+      const margin=m.direct && m.dragSource===fixed ? releaseGap : 0;
+      m.dragSource=fixed;
       m.direct=b===fixed;
       if (m.direct || !b.r || !fixed?.r) continue;
       const dx=(b.x-fixed.x)/rx, dy=(b.y-fixed.y)/ry;
       const d=Math.hypot(dx,dy);
-      if (d<=fixed.r*fixed.motion.radius+b.r*m.radius+box.tolerance) {
-        m.direct=!d || d<=span(fixed,b,dx/d,dy/d,d)+box.tolerance;
+      if (d<=fixed.r*fixed.motion.radius+b.r*m.radius+margin) {
+        m.direct=!d || d<=span(fixed,b,dx/d,dy/d,d-margin)+margin;
       }
     }
     for (let i=0;i<group.length;i++) {
@@ -656,12 +661,15 @@ const bubblePhysics = (() => {
         const b=group[j];
         if (!b.r || (!m.direct && !b.motion.direct)) continue;
         const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
-        const reach=r*m.radius+b.r*b.motion.radius;
+        const margin=m.direct && b.motion.direct ? releaseGap : 0;
+        const reach=r*m.radius+b.r*b.motion.radius+margin;
         if (dx*dx+dy*dy>=reach*reach) continue;
         const d=Math.hypot(dx,dy), x=d?dx/d:1, y=d?dy/d:0;
-        const overlap=span(a,b,x,y,d)-d;
-        if (overlap<=0) continue;
-        const moved=b.edit || m.pinned ? pushAside(b,x,y,overlap,box)
+        const overlap=span(a,b,x,y,d-margin)-d;
+        // A dent can remove the overlap that caused it. Keep supporting
+        // the contour at contact instead of alternating press and recovery.
+        if (overlap < -margin || (overlap<=0 && d>=r+b.r)) continue;
+        const moved=overlap<=0 ? 0 : b.edit || m.pinned ? pushAside(b,x,y,overlap,box)
           : b.motion.pinned ? pushAside(a,-x,-y,overlap,box) : 0;
         const compression=(Math.max(overlap,r+b.r-d)-moved)/(r+b.r);
         if (!b.edit) press(a,x,y,compression);
@@ -876,6 +884,7 @@ const bubblePhysics = (() => {
       const m=b.motion;
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
+      if (!m.pressed) m.dragSource=null;
       if (m.pressed || b===fixed || !m.propulsion) m.route=null;
       if (!m.route) m.sliding=false;
       m.contactDepth=0;

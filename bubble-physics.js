@@ -52,7 +52,7 @@ const bubblePhysics = (() => {
       base:new Float64Array(N).fill(1), impact:0, flex:null,
       blocked:0, slideX:0, slideY:0,
       profile:new Float32Array(N), load:new Float32Array(N),
-      outline:circle, n:circle.length, radius:1,
+      outline:circle, n:circle.length, radius:1, left:1, right:1, top:1, bottom:1,
     };
     b.shape.fill(1);
     return b.motion;
@@ -349,6 +349,7 @@ const bubblePhysics = (() => {
     const side=Math.abs(x)>Math.abs(y) ? (x>0?0:1) : (y>0?2:3);
     const resting=m.clock-(m.walls.get(side) ?? -Infinity)<contactGapMs;
     m.walls.set(side,m.clock);
+    if (m.pressed) return;
     const strike=closing>0 && !resting && !m.pressed && !m.soft;
     const impact=strike ? strength(closing,depth,b.r,m.unit) : depth/(2*Math.max(b.r,m.unit));
     imprint(b,x,y,impact,strike?closing:0);
@@ -374,6 +375,13 @@ const bubblePhysics = (() => {
     const ma=a.motion, mb=b.motion;
     trackContact(a,x,y,depth);
     trackContact(b,-x,-y,depth);
+    // Drag contacts only separate centers. Remember them so lifting the
+    // pointer does not turn an existing contact into a new impact.
+    if (ma.pressed || mb.pressed) {
+      ma.contacts.set(mb,ma.clock);
+      mb.contacts.set(ma,mb.clock);
+      return;
+    }
     const va=ma.vx*x+ma.vy*y, vb=mb.vx*x+mb.vy*y;
     const closing=va-vb;
     if (!ma.pinned) steer(ma,x,y);
@@ -596,7 +604,7 @@ const bubblePhysics = (() => {
   }
 
   function press(b,x,y,compression) {
-    if (compression<=0) return;
+    if (!b.motion.direct || compression<=0) return;
     const cfg=b.tuning ?? DRAG_DEFORMATION_CONFIG, m=b.motion;
     if (!m.soft) beginSoftContour(b);
     const ratio=Math.max(b.edit ? editCore : cfg.minRadiusRatio,1-cfg.softness*compression);
@@ -623,7 +631,19 @@ const bubblePhysics = (() => {
   }
 
   function collectPressure(group,box) {
-    const {rx,ry}=box;
+    const {rx,ry,fixed}=box;
+    // Sample the actual contours before pushAside moves any centers.
+    // Pressure must not propagate deformation down a chain of contacts.
+    for (const b of group) {
+      const m=b.motion;
+      m.direct=b===fixed;
+      if (m.direct || !b.r || !fixed?.r) continue;
+      const dx=(b.x-fixed.x)/rx, dy=(b.y-fixed.y)/ry;
+      const d=Math.hypot(dx,dy);
+      if (d<=fixed.r*fixed.motion.radius+b.r*m.radius+box.tolerance) {
+        m.direct=!d || d<=span(fixed,b,dx/d,dy/d,d)+box.tolerance;
+      }
+    }
     for (let i=0;i<group.length;i++) {
       const a=group[i];
       const m=a.motion, r=a.r;
@@ -634,7 +654,7 @@ const bubblePhysics = (() => {
       press(a,0,1,1-(box.bottom-a.y)/(ry*r));
       for (let j=i+1;j<group.length;j++) {
         const b=group[j];
-        if (!b.r) continue;
+        if (!b.r || (!m.direct && !b.motion.direct)) continue;
         const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
         const reach=r*m.radius+b.r*b.motion.radius;
         if (dx*dx+dy*dy>=reach*reach) continue;
@@ -682,7 +702,8 @@ const bubblePhysics = (() => {
     const follow=1-(1-cfg.deformationResponse)**dt;
     const recover=1-(1-cfg.recoveryResponse)**dt;
     const growth=cfg.growthPerFrame*box.unit*dt/Math.max(b.r,box.unit);
-    if (m.pressed) {
+    const loaded=m.pressed && m.direct;
+    if (loaded) {
       if (cfg.lateralStretch) freeStretch(b,group,box);
       else m.hit.fill(1);
       for (let k=0;k<N;k++) {
@@ -693,9 +714,9 @@ const bubblePhysics = (() => {
     }
     let remaining=0, narrowest=1;
     for (let k=0;k<N;k++) {
-      const target=m.pressed ? (m.hit[(k+N-1)%N]+2*m.hit[k]+m.hit[(k+1)%N])*.25 : 1;
+      const target=loaded ? (m.hit[(k+N-1)%N]+2*m.hit[k]+m.hit[(k+1)%N])*.25 : 1;
       const old=b.shape[k];
-      if (!m.pressed) m.profile[k]=old;
+      if (!loaded) m.profile[k]=old;
       const response=Math.abs(target-1)>Math.abs(old-1) || (target<1 && old>1) ? follow : recover;
       const r=Math.max(b.edit ? editCore : 0,Math.min(old+growth,lerp(old,target,response)));
       b.shape[k]=m.base[k]=r;
@@ -863,7 +884,7 @@ const bubblePhysics = (() => {
       if (m.pressed && m.active) beginSoftContour(b);
       m.clock+=dt*16.7;
       m.pinned=b===fixed;
-      if (m.pinned) {
+      if (m.pinned || m.pressed) {
         m.recoil=null;
         m.resistance*=Math.exp(-.32*dt);
       } else {

@@ -53,7 +53,9 @@ const BOTTLE_COLORS = [
   ['Purple', '#8d84ad'],
 ];
 const DEFAULT_BOTTLE = { id: 0, name: 'Bottle', color: BOTTLE_COLORS[0][1] };
-const COMPLETE_HOLD_MS = 30; // 指を離したときに完了と判定する最短時間（ミリ秒）
+const BUBBLE_EDIT_MS = 500;
+const BUBBLE_DRAG_PX = 8;
+const BUBBLE_MORPH_MS = 450;
 const BURST_CONFIG = {
   shrinkDurationMs: 120, // 収縮時間（ミリ秒）
   expandDurationMs: 150, // 膨張時間（ミリ秒）
@@ -478,7 +480,10 @@ function leaveBubbleView() {
 }
 window.addEventListener('pagehide', leaveBubbleView);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) leaveBubbleView();
+  if (document.hidden) {
+    if (held) endCanvasDrag();
+    leaveBubbleView();
+  }
 });
 function setDeckClosed(closed) {
   bottleScroll.inert = closed;
@@ -588,11 +593,15 @@ function finishPendingClose(overlay) {
   running.slide.onfinish = null;
   running.slide.cancel();
   running.shade.cancel();
+  running.children?.forEach(animation => animation.cancel());
   editorMotions.delete(overlay);
   overlay.querySelector('form').inert = false;
   running.after();
 }
 function slideEditor(overlay, closing, after) {
+  if (overlay === taskEdit && editingTask?.bubbleOrigin) {
+    return animateBubbleEditor(overlay, editingTask.bubbleOrigin, closing, after, editingTask.deletedId != null);
+  }
   const form = overlay.querySelector('form');
   if (overlay.id === 'bulk-modal' || form.classList.contains('bubble-editor') ||
       reduceMotion.matches || !form.animate) return false;
@@ -989,33 +998,51 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   });
 }
 
-let listMotion = [];
 let closingList = false;
 let listOrigin;
 function animateTaskList(closing) {
-  for (const animation of listMotion) {
-    animation.onfinish = null;
-    animation.cancel();
-  }
-  listMotion = [];
   if (reduceMotion.matches || !bottleForm.animate) return false;
-  const rect = bottleForm.getBoundingClientRect();
   if (!closing) listOrigin = editTasks.getBoundingClientRect();
-  if (!listOrigin) return false;
-  const dx = listOrigin.left + listOrigin.width/2 - rect.left - rect.width/2;
-  const dy = listOrigin.top + listOrigin.height/2 - rect.top - rect.height/2;
-  const timing = {duration:600, easing:'cubic-bezier(.3,0,.18,1)', direction:closing ? 'reverse' : 'normal'};
-  const motion = bottleForm.animate([
-    {transform:'translate('+dx+'px,'+dy+'px) scale('+(listOrigin.width/rect.width)+','+(listOrigin.height/rect.height)+')',borderRadius:'50%',backgroundColor:preferences.dark ? '#354b66' : '#d7e4f1'},
-    {transform:'none',borderRadius:'22px',backgroundColor:preferences.dark ? '#1e2a3b' : 'white'}
-  ],timing);
-  listMotion.push(motion, $('bottle-modal').animate([{backgroundColor:'transparent',backdropFilter:'blur(0px)'},{backgroundColor:'#34465f44',backdropFilter:'blur(3px)'}],timing));
-  for (const child of bottleForm.children) {
-    listMotion.push(child.animate([{opacity:0},{opacity:0,offset:.35},{opacity:1}],timing));
+  return listOrigin && animateBubbleEditor($('bottle-modal'), listOrigin, closing, closing ? finishBottleEditor : null);
+}
+
+function animateBubbleEditor(overlay, origin, closing, after, deleted = false) {
+  const form = overlay.querySelector('form');
+  if (reduceMotion.matches || !form.animate) return false;
+  const running = editorMotions.get(overlay);
+  if (running) {
+    running.slide.onfinish = null;
+    running.slide.cancel();
+    running.shade.cancel();
+    running.children.forEach(animation => animation.cancel());
   }
-  motion.onfinish = () => {
-    listMotion = [];
-    if (closing) finishBottleEditor();
+  if (closing && !deleted && overlay === taskEdit) {
+    const bubble = (inside ? notes : balls).find(b => b.id === editingTask.task.id);
+    if (bubble) origin = taskBubbleOrigin(bubble);
+  }
+  const rect = form.getBoundingClientRect();
+  const dx = origin.left + origin.width/2 - rect.left - rect.width/2;
+  const dy = origin.top + origin.height/2 - rect.top - rect.height/2;
+  const timing = {duration:deleted ? 180 : overlay === taskEdit ? BUBBLE_MORPH_MS : 600,
+    easing:'cubic-bezier(.3,0,.18,1)', direction:closing ? 'reverse' : 'normal'};
+  const start = {
+    transform:'translate('+dx+'px,'+dy+'px) scale('+(origin.width/rect.width)+','+(origin.height/rect.height)+')',
+    borderRadius:'50%', backgroundColor:origin.tint || (preferences.dark ? '#354b66' : '#d7e4f1')
+  };
+  const style = getComputedStyle(form);
+  const slide = form.animate(deleted ? [{opacity:0},{opacity:1}] : [
+    start, {transform:'none',borderRadius:style.borderRadius,backgroundColor:style.backgroundColor}
+  ],timing);
+  const shade = overlay.animate([{backgroundColor:'transparent',backdropFilter:'blur(0px)'},
+    {backgroundColor:getComputedStyle(overlay).backgroundColor,backdropFilter:'blur(3px)'}],timing);
+  const children = deleted ? [] : Array.from(form.children, child =>
+    child.animate([{opacity:0},{opacity:0,offset:.35},{opacity:1}],timing));
+  editorMotions.set(overlay,{slide,shade,children,after});
+  if (closing) form.inert = true;
+  slide.onfinish = () => {
+    editorMotions.delete(overlay);
+    form.inert = false;
+    after?.();
   };
   return true;
 }
@@ -1283,7 +1310,7 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
   }
 }
 
-function showTaskEditor(task, source, day = null) {
+function showTaskEditor(task, source, day = null, bubbleOrigin = null) {
   if (taskDrag) return;
   finishPendingClose(taskEdit);
   finishPendingClose($('bottle-modal'));
@@ -1293,7 +1320,7 @@ function showTaskEditor(task, source, day = null) {
   $('task-edit-title').textContent = task ? tr('Edit Task') : tr('Add Task');
   deleteTaskEdit.hidden = !task;
   $('restore-task-edit').hidden = !task?.archived;
-  editingTask = { task, source, inBottle, day };
+  editingTask = { task, source, inBottle, day, bubbleOrigin };
   $('task-colors').closest('fieldset').hidden = Boolean(day);
   if (day) $('task-edit-title').textContent = task.archived ? tr('Edit History') : tr('Edit Completed Task');
   fillTaskFields(task,day);
@@ -1377,7 +1404,10 @@ function deleteEditedTask(editor) {
   if (editor.inBottle) {
     editor.deletedId = task.id;
     removeEditorTask(task);
-  } else remove(task);
+  } else {
+    editor.deletedId = task.id;
+    remove(task);
+  }
   if (editor === editingTask) closeTaskEditor();
 }
 $('task-edit-form').addEventListener('keydown', event => {
@@ -3395,6 +3425,14 @@ function draw(b, note=false, alpha=1, showContent=true) {
     reflection(-.32,.72,.52,.18+.02*shine,.42,.62-.11*shine);
     c.restore();
   }
+  if (held?.b === b && !held.drag) {
+    const progress = clamp((performance.now()-held.start)/BUBBLE_EDIT_MS,0,1);
+    c.globalAlpha = alpha;
+    c.fillStyle = holdTint(b);
+    c.beginPath();
+    c.arc(x,y,r*progress*Math.max(1,...b.shape),0,T);
+    c.fill();
+  }
   if (showContent && b.edit) {
     c.globalAlpha = alpha;
     c.translate(x-9,y-9);
@@ -3909,6 +3947,7 @@ function scrollDeckAtEdge(clientX, bounds, dt, deposit = null) {
 }
 
 function endCanvasDrag() {
+  clearTimeout(held?.timer);
   held = null;
   highlightBottle(null);
   bottleScroll.classList.remove('dragging');
@@ -4134,7 +4173,25 @@ function moveBottleSwipe(event) {
   if (swipe.axis === 'down') bottlePull = clamp(dy, 0, h * .65);
 }
 
+function holdTint(b) {
+  return 'rgba('+b.col.map(Math.round).join(',')+',.42)';
+}
+function editHeldBubble(press) {
+  if (held !== press || press.drag) return;
+  endCanvasDrag();
+  const task = records.find(item => item.id === press.b.id);
+  if (!task || document.hidden || tab !== 'bubble' || editingData()) return;
+  showTaskEditor(task, cv, null, taskBubbleOrigin(press.b));
+}
+function taskBubbleOrigin(bubble) {
+  const {x,y,r} = screen(bubble,inside);
+  const rect = bubbleStage.getBoundingClientRect();
+  return {
+    left:rect.left+x-r, top:rect.top+y-r, width:2*r, height:2*r, tint:holdTint(bubble)
+  };
+}
 bubbleStage.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0 || !taskEdit.hidden) return;
   const cap = editBottle.contains(event.target);
   if (cap) capSwipeMoved = false;
   if (event.target !== cv && !(inside && (cap || event.target === bubbleStage))) return;
@@ -4163,6 +4220,7 @@ bubbleStage.onpointerdown = event => {
     delete bubble.rise;
   }
   held = { b: bubble, start: performance.now(), sx: point.x, sy: point.y, ...point, drag: false, id: event.pointerId };
+  held.timer = setTimeout(editHeldBubble, BUBBLE_EDIT_MS, held);
   cv.setPointerCapture(event.pointerId);
 };
 bubbleStage.onpointermove = event => {
@@ -4176,7 +4234,8 @@ bubbleStage.onpointermove = event => {
   held.vx = (point.x - held.x) * speed;
   held.vy = (point.y - held.y) * speed;
   Object.assign(held, point, { clientX: event.clientX, clientY: event.clientY });
-  if (Math.hypot(point.x - held.sx, point.y - held.sy) > 4) {
+  if (!held.drag && Math.hypot(point.x - held.sx, point.y - held.sy) >= BUBBLE_DRAG_PX) {
+    clearTimeout(held.timer);
     held.drag = true;
     if (!inside) bottleScroll.classList.add('dragging');
   }
@@ -4200,6 +4259,11 @@ bubbleStage.onpointerup = event => {
   if (held?.id !== event.pointerId) return;
   const drag = held, point = pos(event);
   const dx = point.x - drag.sx, dy = point.y - drag.sy;
+  if (!drag.drag && Math.hypot(dx,dy) < BUBBLE_DRAG_PX) {
+    if (performance.now() - drag.start >= BUBBLE_EDIT_MS) return editHeldBubble(drag);
+    endCanvasDrag();
+    return pop(drag.b);
+  }
   const record = records.find(task => task.id === drag.b.id);
   const destination = inside ? null : bottleAt(event.clientX, event.clientY)?.id ?? null;
   endCanvasDrag();
@@ -4208,7 +4272,7 @@ bubbleStage.onpointerup = event => {
   if (inside && dy <= -24 && point.y <= cap.y + cap.height &&
       (drag.reachedCap || crossesCap(drag, point))) {
     returnFromBottle(record, drag.b, point, bottleCap(geo()));
-  } else if (drag.drag || Math.hypot(dx, dy) > 4) {
+  } else {
     if (!inside && destination !== null) {
       change(record, 'jar', destination);
       animateBottleDeposit(record, drag.b, drag.preview || point, destination);
@@ -4218,10 +4282,6 @@ bubbleStage.onpointerup = event => {
       const gain = scale * Math.min(.16, 1.2/Math.max(1,Math.hypot(drag.vx,drag.vy)));
       drag.b.glide = {x:drag.vx*gain, y:drag.vy*gain};
     }
-  } else if (performance.now() - drag.start >= COMPLETE_HOLD_MS) {
-    pop(drag.b);
-  } else {
-    waves.push({ ...point, r: 3, age: 0 });
   }
 };
 bubbleStage.onpointercancel = bubbleStage.onlostpointercapture = event => {
@@ -4359,7 +4419,13 @@ function updateBottleScenes(ms,dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;
+  // Clear the hold indicator once, then preserve the scene until the editor closes.
+  if (editingTask?.bubbleOrigin && editingTask.deletedId == null) {
+    if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;
+    Object.assign(editingTask, {frozenWidth:w, frozenHeight:h});
+  }
+scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
 sync();
 checkSchedules();
 offerBadgePermission();

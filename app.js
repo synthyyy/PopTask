@@ -3543,6 +3543,7 @@ function layout(arr,t,dt,note,mini=false) {
   const box = note
     ? {left:5+inset*rx,right:95-inset*rx,top:mini?31:16,bottom:96-inset*ry,bottle:!mini,inset}
     : {left:-SIDE_BLEED,right:w+SIDE_BLEED,top:0,bottom:space.height,
+       deckCorner:space.height>space.cornerY ? space : null,
        corner:space.height>space.cornerY ? b=>avoidDeckToggle(b,space) : null};
   Object.assign(box,{rx,ry,unit,fixed:held?.b,dragging:note===inside && !!held?.drag,tolerance:(mini ? .5 : .65)*unit});
   // Include the control in collisions, never in task sizing, priority or speed.

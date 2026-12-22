@@ -742,24 +742,70 @@ const bubblePhysics = (() => {
     }
   }
 
+  function clearance(b,group,box,px,py) {
+    const {rx,ry,deckCorner}=box;
+    let gap=Math.min((px-box.left)/rx,(box.right-px)/rx,
+      (py-box.top)/ry,(box.bottom-py)/ry);
+    if (deckCorner) {
+      const dx=Math.max(0,deckCorner.cornerX-px)/rx;
+      const dy=Math.max(0,deckCorner.cornerY-py)/ry;
+      gap=Math.min(gap,Math.hypot(dx,dy));
+    }
+    for (const o of group) {
+      if (o===b) continue;
+      const dx=(px-o.x)/rx, dy=(py-o.y)/ry;
+      gap=Math.min(gap,Math.sqrt(dx*dx+dy*dy)-o.r);
+    }
+    return gap-b.r;
+  }
+
+  // Sample open space only when the progress check detects a stall.
+  // Weight each direction by the room available for this bubble's radius.
+  function openSpaceBias(b,group,box) {
+    const {left,right,top,bottom,rx,ry,unit}=box;
+    const width=(right-left)/rx, height=(bottom-top)/ry;
+    const step=Math.max(width,height)/10;
+    const cols=clamp(Math.round(width/step),3,10);
+    const rows=clamp(Math.round(height/step),3,10);
+    let vx=0, vy=0, total=0;
+    for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
+      const px=left+(i+.5)*(right-left)/cols;
+      const py=top+(j+.5)*(bottom-top)/rows;
+      const dx=(px-b.x)/rx, dy=(py-b.y)/ry, d=Math.hypot(dx,dy);
+      if (d<=b.r) continue;
+      const gap=clearance(b,group,box,px,py);
+      const weight=clamp(1+gap/Math.max(b.r,unit),0,1.5)**3;
+      vx+=weight*dx/d;
+      vy+=weight*dy/d;
+      total+=weight;
+    }
+    return total ? [vx/total,vy/total] : [0,0];
+  }
+
   // With opposing contacts the normal forces can cancel. Probe a short
   // distance in 12 directions and slide toward the least obstructed one.
-  function openDirection(b,group,box,biasX,biasY,normal=null) {
+  function openDirection(b,group,box,biasX,biasY,normal=null,stalled=false) {
     const {rx,ry,unit}=box;
     const probe=Math.min(b.r*.5,32*unit);
+    const size=clamp(b.r/(100*unit),0,1);
+    const ahead=Math.max(probe,Math.min(1.5*b.r,112*unit));
+    if (stalled) {
+      const [vx,vy]=openSpaceBias(b,group,box);
+      const pull=.55+.65*size;
+      biasX+=pull*vx;
+      biasY+=pull*vy;
+    }
     let best=-Infinity, direction=dirs[0];
     for (let k=0;k<N;k+=4) {
       const [x,y]=dirs[k];
-      const px=b.x+probe*x*rx, py=b.y+probe*y*ry;
-      let gap=Math.min((px-box.left)/rx,(box.right-px)/rx,
-        (py-box.top)/ry,(box.bottom-py)/ry)-b.r;
-      for (const o of group) {
-        if (o===b) continue;
-        const dx=(px-o.x)/rx, dy=(py-o.y)/ry;
-        gap=Math.min(gap,Math.sqrt(dx*dx+dy*dy)-b.r-o.r);
-      }
+      const gap=clearance(b,group,box,b.x+probe*x*rx,b.y+probe*y*ry);
       const across=normal ? normal.normalX*x+normal.normalY*y : 0;
-      const score=gap+probe*(biasX*x+biasY*y-.65*across*across);
+      let score=gap+probe*(biasX*x+biasY*y-.65*across*across);
+      if (stalled) {
+        // A distant opening should not outweigh an immediate obstruction.
+        const far=clearance(b,group,box,b.x+ahead*x*rx,b.y+ahead*y*ry);
+        score+=(.25+.5*size)*clamp(far,-probe,probe);
+      }
       if (score>best) { best=score; direction=dirs[k]; }
     }
     return direction;
@@ -794,7 +840,7 @@ const bubblePhysics = (() => {
       // A curved wall or another drifting bubble can block a promising
       // opening. On another stalled interval, favor a different route.
       const bias=m.route ? -.9 : .08;
-      m.route=openDirection(b,group,box,bias*m.x,bias*m.y,jam ? m : null);
+      m.route=openDirection(b,group,box,bias*m.x,bias*m.y,jam ? m : null,true);
       m.routeTime=unstick.window+6;
       m.sliding=jam;
     }

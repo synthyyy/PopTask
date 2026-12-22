@@ -769,8 +769,6 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
   bottleForm.querySelector('.bottle-actions').hidden = bubbleTasks;
   editingBottle = bottle?.id ?? null;
   bottleDeleteButton.hidden = !bottle;
-  $('apply-bottle-delete').hidden = $('back-bottle-delete').hidden = true;
-  for (const button of bottleDeleteChoices.querySelectorAll('[aria-pressed]')) button.removeAttribute('aria-pressed');
   showBottleDeleteChoices(deleting);
   if (bubbleTasks) $('bottle-title').textContent = tr('Edit Tasks');
   bottleEditorTrigger = trigger;
@@ -779,7 +777,6 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
   $('bottle-tasks').hidden = !bubbleTasks && (!bottle || tab !== 'bubble');
-  pendingBottleDeletion = null;
   $('add-bottle-task').classList.remove('has-options');
   if (!$('bottle-tasks').hidden) {
     renderBottleTasks(0);
@@ -1040,7 +1037,6 @@ function closeBottleEditor() {
 function finishBottleEditor() {
   closingList = false;
   bottleForm.inert = false;
-  pendingBottleDeletion = null;
   hideEditor($('bottle-modal'));
   if (bottleEditorTrigger?.isConnected && !bottleEditorTrigger.hidden) bottleEditorTrigger.focus({ preventScroll: true });
   else if (tab === 'list') {
@@ -1061,7 +1057,6 @@ editBottle.onclick = event => {
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   if (bottle) showBottleEditor(bottle, event.currentTarget);
 };
-let pendingBottleDeletion = null;
 function saveBottleFields() {
   const bottle = bottles.find(item => item.id === editingBottle);
   if (!bottle) return;
@@ -1084,10 +1079,7 @@ bottleForm.addEventListener('keydown', event => {
 });
 bottleForm.onsubmit = event => {
   event.preventDefault();
-  if (!bottleDeleteChoices.hidden) {
-    if (pendingBottleDeletion != null) deleteEditedBottle(pendingBottleDeletion);
-    return;
-  }
+  if (!bottleDeleteChoices.hidden) return;
   if (editingBottle !== null || bottleForm.classList.contains('bubble-editor')) return cancelBottleEditor();
   const name = bottleNameInput.value.trim() || DEFAULT_BOTTLE.name;
   const color = bottleForm.elements['bottle-color'].value;
@@ -1126,26 +1118,14 @@ bottleDeleteButton.onclick = () => {
   if (editingBottle === null) return;
   flushEditor(bottleForm);
   showBottleDeleteChoices(true);
-  $('apply-bottle-delete').hidden = $('back-bottle-delete').hidden = $('bottle-tasks').hidden;
-  $('apply-bottle-delete').disabled = true;
-  for (const button of bottleDeleteChoices.querySelectorAll('[aria-pressed]')) button.removeAttribute('aria-pressed');
   $('cancel-bottle').focus();
 };
 function cancelBottleDelete() {
-  pendingBottleDeletion = null;
   showBottleDeleteChoices(false);
   bottleDeleteButton.focus();
 }
-function chooseBottleDelete(contents) {
-  if ($('bottle-tasks').hidden) return deleteEditedBottle(contents);
-  pendingBottleDeletion = contents;
-  $('delete-bottle-return').setAttribute('aria-pressed',String(!contents));
-  $('delete-bottle-contents').setAttribute('aria-pressed',String(contents));
-  $('apply-bottle-delete').disabled = false;
-}
-$('delete-bottle-return').onclick = () => chooseBottleDelete(false);
-$('delete-bottle-contents').onclick = () => chooseBottleDelete(true);
-$('apply-bottle-delete').onclick = () => bottleForm.requestSubmit();
+$('delete-bottle-return').onclick = () => deleteEditedBottle(false);
+$('delete-bottle-contents').onclick = () => deleteEditedBottle(true);
 $('back-bottle-delete').onclick = cancelBottleDelete;
 
 

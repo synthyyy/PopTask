@@ -411,7 +411,6 @@ html:lang(ja) .reset-clock{font-size:12px}
 
 #add-bottle-task,.entry-toggle,.entry-toggle svg{-webkit-tap-highlight-color:transparent}
 html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;box-shadow:none}
-#bottle-delete-actions [aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
 </style><main id="root"><div class="view-bar">
 <header class="app-header">
     <label class="reset-clock">
@@ -554,8 +553,7 @@ html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;b
 <div class="bottle-delete-options" id="bottle-delete-actions" hidden>
   <button id="delete-bottle-return" type="button"><span aria-hidden="true">↗</span> Keep Tasks</button>
   <button id="delete-bottle-contents" type="button">Delete All</button>
-  <button type="button" id="apply-bottle-delete" class="primary" hidden>Delete</button>
-  <button type="button" id="back-bottle-delete" hidden>Cancel</button>
+  <button type="button" id="back-bottle-delete">Cancel</button>
 </div>
 </form></div>
 <div class="overlay" id="task-edit-modal" hidden>

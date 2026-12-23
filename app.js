@@ -105,8 +105,6 @@ const BURST_CONFIG = {
   particleLeadMax: 58, // 膜の外側へ飛ぶ最長距離（px）
   particleRadiusMin: .5, // 倍率をかける前の最小半径（px）
   particleRadiusMax: 2.5, // 倍率をかける前の最大半径（px）
-  rippleSegmentsMin: 9, // ????????
-  rippleSegmentsMax: 12, // ????????
   afterglowDurationMs: 1300, // 破裂後の余韻（ミリ秒）
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
@@ -3697,7 +3695,7 @@ let waterPixels, slopes;
 const wake = Float32Array.from({length:256}, (_,i) =>
   Math.sin(i*.066)*Math.exp(-i/90)*Math.min(1,(256-i)/48));
 
-function startWave(point, source) {
+function startWave(point) {
   if (reduceMotion.matches) return;
   const stage=bubbleStage.getBoundingClientRect();
   const width=window.innerWidth, height=window.innerHeight;
@@ -3723,7 +3721,7 @@ function startWave(point, source) {
     }
   }
   if (waves.length>=6) waves.shift();
-  waves.push({...point,distance,light,reach,front:0,hit:new WeakSet(source ? [source] : [])});
+  waves.push({...point,distance,light,reach,front:0,hit:new WeakSet()});
 }
 
 function advanceWater(ms) {
@@ -4298,61 +4296,9 @@ function burstPoint(b,t,r) {
   return [0,1].map(axis=>r*(left*dirs[prev][axis]+mid*dirs[k][axis]+right*dirs[next][axis]));
 }
 
-const filmSteps=16, filmSamples=64;
-const filmTaper=Array.from({length:filmSteps+1},(_,i)=>
-  i===filmSteps ? 0 : Math.sin(Math.PI*i/filmSteps)**.55);
-
-function makeFilm(b,cfg) {
-  const count=cfg.rippleSegmentsMin+Math.floor(Math.random()*(cfg.rippleSegmentsMax-cfg.rippleSegmentsMin+1));
-  const pieces=Array.from({length:count},()=>({
-    length:.35+Math.random()*.75, gap:.12+Math.random()*.42
-  }));
-  const total=pieces.reduce((sum,p)=>sum+p.length+p.gap,0);
-  let start=Math.random();
-  // Cache the original contour once. Trim both ends along that contour.
-  return pieces.map(({length,gap})=>{
-    const points=Array.from({length:filmSamples+1},(_,i)=>
-      burstPoint(b,start+length*i/(filmSamples*total),1));
-    start+=(length+gap)/total;
-    return points;
-  });
-}
-
-const filmEdge=new Float64Array((filmSteps+1)*2);
-function drawFilm(effect,u,scale) {
-  const radius=effect.r*scale;
-  const lengthScale=1-.48*u;
-  const width=2.5*(1-u)+.3;
-  c.globalAlpha=(1-u)**1.7;
-  for (const points of effect.film) {
-    // A single tapered ribbon avoids seams between translucent strokes.
-    c.beginPath();
-    for (let i=0;i<=filmSteps;i++) {
-      const pos=filmSamples*(.5+(i/filmSteps-.5)*lengthScale);
-      const k=Math.min(filmSamples-1,Math.floor(pos)), f=pos-k;
-      const a=points[k], b=points[k+1];
-      const dx=b[0]-a[0], dy=b[1]-a[1];
-      const x=(a[0]+f*dx)*radius, y=(a[1]+f*dy)*radius;
-      const half=.5*width*filmTaper[i]/(Math.hypot(dx,dy)||1);
-      if (!i) c.moveTo(x,y);
-      else c.lineTo(x+dy*half,y-dx*half);
-      filmEdge[2*i]=x-dy*half;
-      filmEdge[2*i+1]=y+dx*half;
-    }
-    for (let i=filmSteps-1;i>=0;i--) c.lineTo(filmEdge[2*i],filmEdge[2*i+1]);
-    c.closePath();
-    const gradient=c.createLinearGradient(filmEdge[0],filmEdge[1],filmEdge[2*filmSteps],filmEdge[2*filmSteps+1]);
-    for (let i=0;i<=filmSteps;i++) gradient.addColorStop(i/filmSteps,effect.stops[i]);
-    c.fillStyle=gradient;
-    c.fill();
-  }
-}
-
 function makeAfterglow(b) {
   const cfg=BURST_CONFIG, r=b.r*cfg.expandScale;
-  const particles=[], film=makeFilm(b,cfg);
-  const rgb=b.col.map(Math.round).join(',');
-  const stops=filmTaper.map(alpha=>'rgba('+rgb+','+alpha+')');
+  const particles=[];
   for (let i=0;i<cfg.particleCount;i++) {
     const t=(i+Math.random())/cfg.particleCount;
     const [x,y]=burstPoint(b,t,r);
@@ -4362,7 +4308,7 @@ function makeAfterglow(b) {
     particles.push({x,y,dx:x*lead,dy:y*lead,
       radius:radius*cfg.particleSizeMultiplier});
   }
-  return {x:b.x,y:b.y,r,color:css(b.col),film,stops,particles};
+  return {x:b.x,y:b.y,color:css(b.col),particles};
 }
 
 function drawAfterglow(effect,t) {
@@ -4371,7 +4317,6 @@ function drawAfterglow(effect,t) {
   const travel=1-(1-t)**5, fade=(1-t)**1.6;
   c.save();
   c.translate(effect.x,effect.y);
-  drawFilm(effect,t,scale);
   c.fillStyle=effect.color;
   // One canvas fill for all droplets.
   c.globalAlpha=.78*fade;
@@ -4492,8 +4437,8 @@ bubbleStage.onpointerdown = event => {
     const radius=item.shape[k]*(1-fraction)+item.shape[(k+1)%48]*fraction;
     return Math.hypot(dx, dy) < visible.r * radius;
   });
-  if (!cap) startWave(point,bubble);
   if (!bubble) {
+    if (!cap) startWave(point);
     if (inside && event.button === 0) {
       bottleSwipe = {id:event.pointerId, x:event.clientX, y:event.clientY, point, cap};
       (cap ? editBottle : event.target).setPointerCapture(event.pointerId);

@@ -2632,6 +2632,10 @@ root.addEventListener('lostpointercapture', event => {
 
 
 function open(value, id = selectedBottle) {
+  waves.length=0;
+  for (const b of inside ? notes : balls) {
+    if (b.motion) b.motion.flow=null;
+  }
   hideBottleTooltip();
   if (value) {
     const origin = deckButtons.get(id)?.querySelector('svg').getBoundingClientRect();
@@ -3537,7 +3541,10 @@ function draw(b, note=false, alpha=1, showContent=true) {
   }
   const filmRadius = r*(1-.85*compression);
   // Leave the label area clear and concentrate the task color in the film.
-  const film = c.createRadialGradient(x+.12*filmRadius,y-.04*filmRadius,0,x,y,filmRadius);
+  const refract=waves.length && note===inside && !preview && !held?.drag;
+  const lx=refract ? clamp(b.motion?.lensX || 0,-.45,.45) : 0;
+  const ly=refract ? clamp(b.motion?.lensY || 0,-.45,.45) : 0;
+  const film = c.createRadialGradient(x+(.12+lx)*filmRadius,y+(-.04+ly)*filmRadius,0,x,y,filmRadius);
   film.addColorStop(0, 'rgba('+rgb+',.035)');
   film.addColorStop(.43, 'rgba('+rgb+',.085)');
   film.addColorStop(.75, 'rgba('+rgb+',.24)');
@@ -3668,6 +3675,123 @@ function placeFreshBubble(b,neighbors,box,radius) {
   }
 }
 
+const WATER_PUSH = 15; // Unobstructed travel in CSS pixels at the reference radius.
+const water = document.createElement('canvas');
+const waterContext = water.getContext('2d');
+let waterPixels, slopes;
+
+// Broad crest and a damped wake. Sample the same travelling profile for
+// surface lighting and refraction inside the clipped bubble films.
+const wake = Float32Array.from({length:320}, (_,i) =>
+  Math.sin(i*.053)*Math.exp(-i/112)*Math.min(1,(320-i)/60));
+
+function startWave(point, source) {
+  if (reduceMotion.matches) return;
+  const cols=Math.ceil(w/6), rows=Math.ceil(h/6);
+  if (!waterPixels || water.width!==cols || water.height!==rows) {
+    waves.length=0;
+    water.width=cols;
+    water.height=rows;
+    waterPixels=waterContext.createImageData(cols,rows);
+    slopes=new Float32Array(cols*rows);
+  }
+  const distance=new Float32Array(slopes.length);
+  const light=new Float32Array(slopes.length);
+  let reach=0;
+  for (let row=0,k=0;row<rows;row++) {
+    const dy=(row+.5)*h/rows-point.y;
+    const bend=16*Math.sin(dy/79);
+    for (let col=0;col<cols;col++,k++) {
+      const dx=(col+.5)*w/cols-point.x;
+      const x=dx+bend, y=dy+19*Math.sin(dx/94);
+      const d=Math.sqrt(x*x+y*y);
+      distance[k]=d;
+      light[k]=(.44+(x*.55+y*.83)/(d+10))/(1+d/700);
+      reach=Math.max(reach,d);
+    }
+  }
+  if (waves.length>=6) waves.shift();
+  waves.push({...point,distance,light,reach,front:0,hit:new WeakSet(source ? [source] : [])});
+}
+
+function advanceWater(ms) {
+  if (!waves.length) return;
+  if (reduceMotion.matches || bottleSlide || bottlePull>3) {
+    waves.length=0;
+    return;
+  }
+  slopes.fill(0);
+  for (let j=waves.length-1;j>=0;j--) {
+    const wave=waves[j];
+    wave.front+=ms*.78;
+    if (wave.front>wave.reach+wake.length) {
+      waves.splice(j,1);
+      continue;
+    }
+    for (let k=0;k<slopes.length;k++) {
+      const i=wave.front-wave.distance[k];
+      if (i>=0 && i<wake.length) slopes[k]+=wake[i|0]*wave.light[k];
+    }
+  }
+}
+
+function drawWater() {
+  if (!waves.length) return;
+  const pixels=waterPixels.data;
+  for (let k=0;k<slopes.length;k++) {
+    const s=slopes[k], i=k*4;
+    pixels[i]=s>0 ? 255 : 48;
+    pixels[i+1]=s>0 ? 255 : 143;
+    pixels[i+2]=s>0 ? 255 : 188;
+    pixels[i+3]=Math.min(115,Math.abs(s)*(s>0 ? 145 : 84));
+  }
+  waterContext.putImageData(waterPixels,0,0);
+  c.save();
+  c.globalAlpha=1;
+  c.drawImage(water,0,0,w,h);
+  c.restore();
+}
+
+function applyWater(b,note,dt,unit,rx,ry) {
+  const m=b.motion;
+  m.lensX=m.lensY=0;
+  if (held?.drag || held?.b===b || b.rise || reduceMotion.matches) {
+    m.flow=null;
+    for (const wave of waves) wave.hit.add(b);
+    return;
+  }
+  if (waves.length) {
+    const p=screen(b,note);
+    for (const wave of waves) {
+      const dx=p.x-wave.x, dy=p.y-wave.y, d=Math.hypot(dx,dy);
+      if (d<1) continue;
+      const lag=wave.front-Math.hypot(dx+16*Math.sin(dy/79),dy+19*Math.sin(dx/94));
+      if (lag>=-p.r && !wave.hit.has(b)) {
+        wave.hit.add(b);
+        const travel=WATER_PUSH*clamp(Math.sqrt(50/Math.max(1,p.r)),.65,1.4)*unit;
+        const flow=m.flow ??= {x:0,y:0};
+        flow.x+=travel*dx/d;
+        flow.y+=travel*dy/d;
+        const limit=Math.max(1,Math.hypot(flow.x,flow.y)/(2*WATER_PUSH*unit));
+        flow.x/=limit;
+        flow.y/=limit;
+      }
+      const lens=(wake[Math.floor(lag+p.r*.55)] || 0)*.52/(d*(1+d/850));
+      m.lensX+=dx*lens;
+      m.lensY+=dy*lens;
+    }
+  }
+  // Store remaining travel so the integral is independent of frame rate.
+  if (m.flow) {
+    const fraction=1-Math.exp(-dt*.092);
+    b.x+=m.flow.x*fraction*rx;
+    b.y+=m.flow.y*fraction*ry;
+    m.flow.x*=1-fraction;
+    m.flow.y*=1-fraction;
+    if (Math.hypot(m.flow.x,m.flow.y)<.05*unit) m.flow=null;
+  }
+}
+
 function layout(arr,t,dt,note,mini=false) {
   if (!arr.length) return;
   const g = geo(), sx = Math.max(1,w-12), sy = Math.max(1,h-12);
@@ -3724,6 +3848,7 @@ function layout(arr,t,dt,note,mini=false) {
     if (!b.edit && (b.label?.name !== b.name || b.label.radius !== radius || b.label.due !== b.due)) {
       b.label = { name: b.name, radius, due:b.due, ...bubbleLabel(b.name, radius, b.due) };
     }
+    if (!b.edit && note===inside && (!note || arr===notes)) applyWater(b,note,dt,unit,rx,ry);
     const pulling = held?.b===b && held.drag && !reduceMotion.matches;
     const lag = pulling ? clamp(1-(performance.now()-held.lastMove)/150,0,1) : 0;
     const blend = 1-Math.exp(-.16*dt);
@@ -4357,11 +4482,12 @@ bubbleStage.onpointerdown = event => {
     const radius=item.shape[k]*(1-fraction)+item.shape[(k+1)%48]*fraction;
     return Math.hypot(dx, dy) < visible.r * radius;
   });
+  if (!cap) startWave(point,bubble);
   if (!bubble) {
     if (inside && event.button === 0) {
       bottleSwipe = {id:event.pointerId, x:event.clientX, y:event.clientY, point, cap};
       (cap ? editBottle : event.target).setPointerCapture(event.pointerId);
-    } else waves.push({ ...point, r: 3, age: 0 });
+    }
     return;
   }
   hideBottleTooltip();
@@ -4404,7 +4530,6 @@ bubbleStage.onpointerup = event => {
         bottleSlide = offset;
       }
     } else if (bottlePull >= clamp(h * .16, 56, 110)) open(false);
-    else if (!swipe.axis && !swipe.cap) waves.push({...swipe.point, r:3, age:0});
     return;
   }
   if (held?.id !== event.pointerId) return;
@@ -4487,7 +4612,6 @@ let bottleFlights = [];
 
 function returnFromBottle(record, bubble, point, cap) {
   const source = screen(bubble, true);
-  waves.push({ x: point.x, y: cap.y + cap.height / 2, r: 4, age: 240 });
   change(record, 'active');
   bottleFlights.push({
     bubble: {
@@ -4580,7 +4704,11 @@ function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-l
     if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;
     Object.assign(editingTask, {frozenWidth:w, frozenHeight:h});
   }
-scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);waves=waves.filter(r=>{r.age+=ms;let p=r.age/1500;if(p>=1)return false;path(r.x,r.y,r.r+p*(r.shape?65:100),r.shape);c.globalAlpha=(r.shape?.43:.38)*(1-p);c.strokeStyle='#91b5d3';c.lineWidth=(r.shape?1.65:1.4)-p*.8;c.stroke();return true});c.globalAlpha=1}resize();
+  advanceWater(ms);
+  scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);
+  drawWater();
+}
+resize();
 sync();
 checkSchedules();
 offerBadgePermission();

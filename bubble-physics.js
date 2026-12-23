@@ -325,6 +325,11 @@ const bubblePhysics = (() => {
     if (m.pinned || b.edit || m.mini) return;
     const delta=target-(m.vx*x+m.vy*y);
     m.vx+=delta*x; m.vy+=delta*y;
+    if (m.flow) {
+      const normal=m.flow.x*x+m.flow.y*y;
+      m.flow.x-=normal*x;
+      m.flow.y-=normal*y;
+    }
     if (b.glide) {
       const normal=b.glide.x*x+b.glide.y*y;
       b.glide.x-=normal*x; b.glide.y-=normal*y;
@@ -364,7 +369,7 @@ const bubblePhysics = (() => {
     imprint(b,x,y,impact,strike?closing:0);
     steer(m,x,y);
     if (closing>0 && !b.fresh && !m.mini && !m.pinned && (strike || !m.route)) {
-      setNormal(b,x,y,strike ? -releaseSpeed(closing,dent(b,x,y),false,impact,m.unit) : 0);
+      setNormal(b,x,y,strike && !m.flow ? -releaseSpeed(closing,dent(b,x,y),false,impact,m.unit) : 0);
     }
   }
 
@@ -417,7 +422,7 @@ const bubblePhysics = (() => {
     if (closing<=0 || a.fresh || b.fresh || (!strike && (ma.route || mb.route))) return;
     const dragged=(ma.pinned && va>0) || (mb.pinned && vb<0);
     const compression=Math.max(dent(a,x,y)+dent(b,-x,-y),dragged ? a.r+b.r-distance : 0);
-    const outgoing=strike ? releaseSpeed(closing,compression,dragged,impact,ma.unit) : 0;
+    const outgoing=strike && !ma.flow && !mb.flow ? releaseSpeed(closing,compression,dragged,impact,ma.unit) : 0;
     if (ma.pinned || mb.pinned) {
       // The pointer's constrained displacement is not a free-body velocity.
       // Transfer only the released motion, with a bound for fast swipes.

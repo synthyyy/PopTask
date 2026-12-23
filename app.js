@@ -3675,6 +3675,7 @@ function placeFreshBubble(b,neighbors,box,radius) {
   }
 }
 
+const WATER_SPEED = .36; // CSS pixels per millisecond
 const WATER_PUSH = 15; // Unobstructed travel in CSS pixels at the reference radius.
 const water = document.createElement('canvas');
 const waterContext = water.getContext('2d');
@@ -3700,13 +3701,11 @@ function startWave(point, source) {
   let reach=0;
   for (let row=0,k=0;row<rows;row++) {
     const dy=(row+.5)*h/rows-point.y;
-    const bend=16*Math.sin(dy/79);
     for (let col=0;col<cols;col++,k++) {
       const dx=(col+.5)*w/cols-point.x;
-      const x=dx+bend, y=dy+19*Math.sin(dx/94);
-      const d=Math.sqrt(x*x+y*y);
+      const d=Math.hypot(dx,dy);
       distance[k]=d;
-      light[k]=(.44+(x*.55+y*.83)/(d+10))/(1+d/700);
+      light[k]=1/(1+d/700);
       reach=Math.max(reach,d);
     }
   }
@@ -3723,7 +3722,7 @@ function advanceWater(ms) {
   slopes.fill(0);
   for (let j=waves.length-1;j>=0;j--) {
     const wave=waves[j];
-    wave.front+=ms*.78;
+    wave.front+=ms*WATER_SPEED;
     if (wave.front>wave.reach+wake.length) {
       waves.splice(j,1);
       continue;
@@ -3765,7 +3764,7 @@ function applyWater(b,note,dt,unit,rx,ry) {
     for (const wave of waves) {
       const dx=p.x-wave.x, dy=p.y-wave.y, d=Math.hypot(dx,dy);
       if (d<1) continue;
-      const lag=wave.front-Math.hypot(dx+16*Math.sin(dy/79),dy+19*Math.sin(dx/94));
+      const lag=wave.front-d;
       if (lag>=-p.r && !wave.hit.has(b)) {
         wave.hit.add(b);
         const travel=WATER_PUSH*clamp(Math.sqrt(50/Math.max(1,p.r)),.65,1.4)*unit;

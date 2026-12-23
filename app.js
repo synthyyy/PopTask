@@ -577,10 +577,14 @@ function updateEditorViewport() {
   const viewport = editorViewport();
   const covered = viewport ? document.documentElement.clientHeight - viewport.height : 0;
   if (covered > 90 && viewport.height > 0) {
-    const bottom = covered - clamp(viewport.offsetTop, 0, covered);
+    // Keep the backdrop full-screen and center only the form in the visible area.
+    const top = clamp(viewport.offsetTop, 0, covered);
+    const bottom = covered - top;
+    style.setProperty('--keyboard-top', top + 'px');
     style.setProperty('--keyboard-bottom', bottom + 'px');
     style.setProperty('--view-height', viewport.height + 'px');
   } else {
+    style.removeProperty('--keyboard-top');
     style.removeProperty('--keyboard-bottom');
     style.removeProperty('--view-height');
   }

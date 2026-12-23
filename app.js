@@ -11,7 +11,8 @@ document.addEventListener('pointerdown', () => {
 
 for (const type of ['selectstart', 'contextmenu']) {
   document.addEventListener(type, event => {
-    if (!event.target.closest('input, textarea')) event.preventDefault();
+    const target = event.target instanceof Element ? event.target : event.target.parentElement;
+    if (!target?.closest('input, textarea')) event.preventDefault();
   });
 }
 for (const type of ['gesturestart', 'gesturechange']) {
@@ -625,7 +626,7 @@ function updateEditorViewport() {
     style.removeProperty('--keyboard-bottom');
     style.removeProperty('--view-height');
   }
-  const sheet = document.querySelector('.entry-sheet[open]:not(.dismissing)');
+  const sheet = document.querySelector('.entry-sheet[open]:not(.dismissing,.memo-sheet)');
   if (sheet && sheet.id !== 'settings') fitEntrySheet(sheet);
 }
 function scheduleEditorViewport() {
@@ -1224,6 +1225,14 @@ function dueLabel(day) {
 function bindTaskOptions(form) {
   const field = key => form.querySelector('[data-field="' + key + '"]');
   const taskMemo = field('task-edit-memo');
+  taskMemo.readOnly = true;
+  taskMemo.setAttribute('aria-haspopup','dialog');
+  taskMemo.onclick = () => openMemoSheet(taskMemo);
+  taskMemo.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    openMemoSheet(taskMemo);
+  };
   const taskRepeat = field('task-edit-repeat');
   const interval = field('repeat-days');
   function refreshRepeat() {
@@ -2913,6 +2922,42 @@ function openSheet(sheet, panel, toggle, memo) {
     panel.animate({transform:['translateY(100%)','translateY(0)']},sheetTiming);
     panel.style.removeProperty('transform');
   }
+}
+
+function openMemoSheet(source) {
+  if (document.querySelector('.memo-sheet[open]')) return;
+  const sheet = $('memo-template').content.firstElementChild.cloneNode(true);
+  const panel = sheet.querySelector('.memo-panel');
+  const input = panel.querySelector('textarea');
+  panel.querySelector('h2').textContent = tr('Memo');
+  for (const button of panel.querySelectorAll('button')) button.setAttribute('aria-label',tr('Close'));
+  input.value = source.value;
+
+  // Keep the original form responsible for autosave, Undo and creation drafts.
+  function syncMemo(event) {
+    if (source.value === input.value) return;
+    source.value = input.value;
+    source.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:!!event?.isComposing}));
+  }
+  function dismiss() {
+    if (!sheet.open || panel.inert) return;
+    syncMemo();
+    if (source === taskMemo) flushEditor(taskForm);
+    source.setAttribute('aria-expanded','false');
+    closeSheet(sheet,panel,source);
+  }
+  input.oninput = syncMemo;
+  input.oncompositionend = () => {
+    syncMemo();
+    source.dispatchEvent(new Event('compositionend',{bubbles:true}));
+  };
+  panel.querySelector('.memo-close').onclick = dismiss;
+  sheet.oncancel = event => { event.preventDefault(); dismiss(); };
+  sheet.onclick = event => { if (event.target === sheet) dismiss(); };
+  bindSheetSwipe(panel,dismiss);
+  openSheet(sheet,panel,source);
+  input.focus({preventScroll:true});
+  input.setSelectionRange(input.value.length,input.value.length);
 }
 
 function setupSettings() {

@@ -360,6 +360,13 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 .app-header{display:flex;align-items:center;justify-content:space-between;height:var(--header-height)}
 #open-settings{display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;margin-right:4px}
 
+.memo-panel{display:flex;flex-direction:column;gap:10px;color:var(--ink,#34465f);height:min(360px,calc(100% - 16px))}
+.memo-panel header{position:relative;display:flex;align-items:center;min-height:48px}
+.memo-panel h2{font-size:18px;margin:0}
+.memo-panel .close-editor{position:absolute;inset:0 48px;width:auto;height:100%;margin:0}
+.memo-panel .memo-close{margin-left:auto;background:transparent;color:var(--subtle,#8993a2);width:44px;height:44px;padding:0;font-size:25px}
+.memo-panel textarea{flex:1;min-height:0;resize:none;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line,#d7dbe0);border-radius:12px;padding:12px;font:400 16px/1.5 system-ui;color:inherit;background:var(--surface,white);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+html:not(.keyboard-nav) :is(.memo-panel textarea,[data-field="task-edit-memo"]):focus{outline:none}
 #settings-title{font-size:20px;margin:0 0 10px}
 #settings .entry-options{color:var(--ink,#34465f);padding-inline:20px}
 .setting-row{display:flex;align-items:center;justify-content:space-between;min-height:56px;border-top:1px solid var(--line,#e7ebf0);font-size:16px}
@@ -483,6 +490,18 @@ html:lang(ja) .reset-clock{font-size:12px}
   <button id="bulk-delete" disabled>Delete</button>
 </div>
 </div></main>
+<template id="memo-template">
+  <dialog class="entry-sheet memo-sheet" aria-labelledby="memo-title">
+    <section class="entry-options memo-panel">
+      <header>
+        <h2 id="memo-title"></h2>
+        <button class="close-editor" type="button" tabindex="-1"></button>
+        <button class="memo-close" type="button">&#215;</button>
+      </header>
+      <textarea aria-labelledby="memo-title" autofocus></textarea>
+    </section>
+  </dialog>
+</template>
 <dialog id="settings" class="entry-sheet" aria-labelledby="settings-title">
   <section class="entry-options" tabindex="-1" autofocus>
     <button class="close-editor" type="button" aria-label="Close"></button>

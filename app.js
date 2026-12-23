@@ -1451,6 +1451,27 @@ async function cancelTaskEditor() {
   closeTaskEditor();
 }
 $('cancel-task-edit').onclick = cancelTaskEditor;
+
+// Only a tap that starts and ends on the backdrop should dismiss an editor.
+function bindEditorBackdrop(overlay, dismiss) {
+  let startedOutside = false;
+  overlay.addEventListener('pointerdown', event => {
+    startedOutside = event.target === overlay && event.isPrimary && event.button === 0;
+  }, true);
+  overlay.addEventListener('pointercancel', () => { startedOutside = false; });
+  overlay.addEventListener('click', event => {
+    const outside = startedOutside && event.target === overlay;
+    startedOutside = false;
+    if (outside && !overlay.inert && !overlay.querySelector('form').inert) dismiss();
+  });
+}
+bindEditorBackdrop(taskEdit, () => {
+  if (editingTask?.task) cancelTaskEditor();
+});
+bindEditorBackdrop($('bottle-modal'), () => {
+  if (!bottleDeleteChoices.hidden) cancelBottleDelete();
+  else if (editingBottle !== null || bottleForm.classList.contains('bubble-editor')) cancelBottleEditor();
+});
 $('restore-task-edit').onclick = () => {
   if (editingTask?.task?.archived) return updateArchivedTask(null, true);
 };

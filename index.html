@@ -360,6 +360,10 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 .app-header{display:flex;align-items:center;justify-content:space-between;height:var(--header-height)}
 #open-settings{display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;margin-right:4px}
 
+.memo-preview{position:relative;min-width:0;flex:1}
+.memo-preview textarea{pointer-events:none;resize:none}
+.memo-open{position:absolute;inset:0;width:100%;height:100%;padding:0;background:transparent;touch-action:manipulation}
+body:has(.memo-sheet[open]) .overlay{backdrop-filter:none}
 .memo-panel{display:flex;flex-direction:column;gap:10px;color:var(--ink,#34465f);height:min(360px,calc(100% - 16px))}
 .memo-panel header{position:relative;display:flex;align-items:center;min-height:48px}
 .memo-panel h2{font-size:18px;margin:0}
@@ -490,8 +494,7 @@ html:lang(ja) .reset-clock{font-size:12px}
   <button id="bulk-delete" disabled>Delete</button>
 </div>
 </div></main>
-<template id="memo-template">
-  <dialog class="entry-sheet memo-sheet" aria-labelledby="memo-title">
+<dialog id="memo-sheet" class="entry-sheet memo-sheet" aria-labelledby="memo-title">
     <section class="entry-options memo-panel">
       <header>
         <h2 id="memo-title"></h2>
@@ -501,7 +504,6 @@ html:lang(ja) .reset-clock{font-size:12px}
       <textarea aria-labelledby="memo-title" autofocus></textarea>
     </section>
   </dialog>
-</template>
 <dialog id="settings" class="entry-sheet" aria-labelledby="settings-title">
   <section class="entry-options" tabindex="-1" autofocus>
     <button class="close-editor" type="button" aria-label="Close"></button>
@@ -582,8 +584,11 @@ html:lang(ja) .reset-clock{font-size:12px}
   <input id="task-edit-name" required>
   <div id="task-options">
   <div id="task-memo-field" data-field="task-memo-field">
-    <label for="task-edit-memo">Memo</label>
-    <textarea id="task-edit-memo" data-field="task-edit-memo" rows="3"></textarea>
+    <label for="memo-open">Memo</label>
+    <div class="memo-preview">
+      <textarea id="task-edit-memo" data-field="task-edit-memo" rows="3" readonly tabindex="-1" aria-hidden="true"></textarea>
+      <button type="button" id="memo-open" class="memo-open" aria-label="Memo" aria-haspopup="dialog"></button>
+    </div>
   </div>
   <fieldset><legend>Color</legend><div id="task-colors" data-field="task-colors" class="bottle-colors"></div></fieldset>
   <div id="task-repeat-field" data-field="task-repeat-field">

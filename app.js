@@ -1225,14 +1225,9 @@ function dueLabel(day) {
 function bindTaskOptions(form) {
   const field = key => form.querySelector('[data-field="' + key + '"]');
   const taskMemo = field('task-edit-memo');
-  taskMemo.readOnly = true;
-  taskMemo.setAttribute('aria-haspopup','dialog');
-  taskMemo.onclick = () => openMemoSheet(taskMemo);
-  taskMemo.onkeydown = event => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    openMemoSheet(taskMemo);
-  };
+  const memoButton = form.querySelector('.memo-open');
+  memoButton.onclick = () => openMemoSheet(taskMemo, memoButton);
+  bindTouchTap(memoButton);
   const taskRepeat = field('task-edit-repeat');
   const interval = field('repeat-days');
   function refreshRepeat() {
@@ -2906,13 +2901,13 @@ function closeSheet(dialog, content, toggle) {
   let slide;
   function finish() {
     dialog.close();
-    dialog.remove();
+    if (dialog !== memoSheet) dialog.remove();
     slide?.cancel();
     content.style.removeProperty('transform');
     dialog.style.removeProperty('--view-height');
     content.inert = false;
     if (toggle.isConnected) {
-      if (toggle.matches('#add-bottle-task, .entry-toggle') && !document.documentElement.classList.contains('keyboard-nav')) toggle.blur();
+      if (toggle.matches('#add-bottle-task, .entry-toggle, .memo-open') && !document.documentElement.classList.contains('keyboard-nav')) toggle.blur();
       else toggle.focus({preventScroll:true});
     }
     checkReminders();
@@ -2929,12 +2924,15 @@ function closeSheet(dialog, content, toggle) {
 function openSheet(sheet, panel, toggle, memo) {
   updateEditorViewport();
   if (memo) fitEntrySheet(sheet);
-  document.body.append(sheet);
+  if (!sheet.isConnected) document.body.append(sheet);
   toggle.setAttribute('aria-expanded','true');
   sheet.classList.remove('dismissing');
   const animate = !reduceMotion.matches && panel.animate;
-  if (animate) panel.style.transform = 'translateY(100%)';
+  if (animate && sheet !== memoSheet) panel.style.transform = 'translateY(100%)';
+  // Focus the visible field synchronously within the user's tap before
+  // starting the transform. Off-screen focus can pan the iOS viewport.
   sheet.showModal();
+  if (sheet === memoSheet) memoInput.focus({preventScroll:true});
   if (memo) sizeEntryMemo(memo);
   panel.scrollTop = 0;
   if (animate) {
@@ -2945,41 +2943,44 @@ function openSheet(sheet, panel, toggle, memo) {
   }
 }
 
-function openMemoSheet(source) {
-  if (document.querySelector('.memo-sheet[open]')) return;
-  const sheet = $('memo-template').content.firstElementChild.cloneNode(true);
-  const panel = sheet.querySelector('.memo-panel');
-  const input = panel.querySelector('textarea');
-  panel.querySelector('h2').textContent = tr('Memo');
-  for (const button of panel.querySelectorAll('button')) button.setAttribute('aria-label',tr('Close'));
-  input.value = source.value;
+const memoSheet = $('memo-sheet');
+const memoPanel = memoSheet.querySelector('.memo-panel');
+const memoInput = memoPanel.querySelector('textarea');
+let memoSource = null;
 
-  // Keep the original form responsible for autosave, Undo and creation drafts.
-  function syncMemo(event) {
-    if (source.value === input.value) return;
-    source.value = input.value;
-    source.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:!!event?.isComposing}));
-  }
-  function dismiss() {
-    if (!sheet.open || panel.inert) return;
-    syncMemo();
-    if (source === taskMemo) flushEditor(taskForm);
-    source.setAttribute('aria-expanded','false');
-    closeSheet(sheet,panel,source);
-  }
-  input.oninput = syncMemo;
-  input.oncompositionend = () => {
-    syncMemo();
-    source.dispatchEvent(new Event('compositionend',{bubbles:true}));
-  };
-  panel.querySelector('.memo-close').onclick = dismiss;
-  sheet.oncancel = event => { event.preventDefault(); dismiss(); };
-  sheet.onclick = event => { if (event.target === sheet) dismiss(); };
-  bindSheetSwipe(panel,dismiss);
-  openSheet(sheet,panel,source);
-  input.focus({preventScroll:true});
-  input.setSelectionRange(input.value.length,input.value.length);
+function openMemoSheet(source, button) {
+  if (memoSheet.open) return;
+  memoSource = source;
+  $('memo-title').textContent = tr('Memo');
+  for (const close of memoPanel.querySelectorAll('button')) close.setAttribute('aria-label',tr('Close'));
+  memoInput.value = source.value;
+  openSheet(memoSheet,memoPanel,button);
 }
+
+// Keep the original form responsible for autosave, Undo and creation drafts.
+function syncMemo(event) {
+  if (!memoSource || memoSource.value === memoInput.value) return;
+  memoSource.value = memoInput.value;
+  memoSource.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:!!event?.isComposing}));
+}
+function dismissMemo() {
+  if (!memoSource || memoPanel.inert) return;
+  syncMemo();
+  if (memoSource === taskMemo) flushEditor(taskForm);
+  const button = memoSource.parentElement.querySelector('.memo-open');
+  button.setAttribute('aria-expanded','false');
+  memoSource = null;
+  closeSheet(memoSheet,memoPanel,button);
+}
+memoInput.oninput = syncMemo;
+memoInput.oncompositionend = () => {
+  syncMemo();
+  memoSource?.dispatchEvent(new Event('compositionend',{bubbles:true}));
+};
+memoPanel.querySelector('.memo-close').onclick = dismissMemo;
+memoSheet.oncancel = event => { event.preventDefault(); dismissMemo(); };
+memoSheet.onclick = event => { if (event.target === memoSheet) dismissMemo(); };
+bindSheetSwipe(memoPanel,dismissMemo);
 
 function setupSettings() {
   const dialog = $('settings');
@@ -4548,7 +4549,7 @@ function updateBottleScenes(ms,dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||!$('bottle-modal').hidden)return;
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||memoSheet.open||!$('bottle-modal').hidden)return;
   // Clear the hold indicator once, then preserve the scene until the editor closes.
   if (editingTask?.bubbleOrigin && editingTask.deletedId == null) {
     if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;

@@ -19,6 +19,43 @@ for (const type of ['gesturestart', 'gesturechange']) {
 }
 
 let lastTouchEnd;
+let editorPress = null;
+
+// An editor can appear under the finger before release. Consume that gesture
+// and its compatibility mouse events, never the next intentional tap.
+function consumeEditorPress(pointerId) {
+  editorPress = {pointerId};
+  lastTouchEnd = undefined;
+}
+function expireEditorPress() {
+  const press = editorPress;
+  setTimeout(() => { if (editorPress === press) editorPress = null; }, 600);
+}
+document.addEventListener('pointerdown', event => {
+  if (event.isPrimary) editorPress = null;
+}, true);
+document.addEventListener('pointerup', event => {
+  if (editorPress?.pointerId !== event.pointerId) return;
+  expireEditorPress();
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+document.addEventListener('pointercancel', event => {
+  if (editorPress?.pointerId === event.pointerId) editorPress = null;
+}, true);
+document.addEventListener('touchend', event => {
+  if (editorPress === null) return;
+  if (event.cancelable) event.preventDefault();
+  event.stopImmediatePropagation();
+}, {capture:true, passive:false});
+for (const type of ['mousedown','mouseup','click']) {
+  document.addEventListener(type, event => {
+    if (editorPress === null || event.detail === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (type === 'click') editorPress = null;
+  }, true);
+}
 document.addEventListener('touchend', event => {
   if (event.touches.length || event.changedTouches.length !== 1) return;
   // A long press can open an editor under the finger before touchend.
@@ -2380,6 +2417,7 @@ function begin(event, row, slot, task, reorder, bottle) {
     g.longPress = setTimeout(() => {
       if (gesture !== g) return;
       gesture = null;
+      consumeEditorPress(g.id);
       if (bottle) {
         showBottleEditor(bottle, row.querySelector('.section-toggle'));
         return;
@@ -4201,6 +4239,7 @@ function editHeldBubble(press) {
   endCanvasDrag();
   const task = records.find(item => item.id === press.b.id);
   if (!task || document.hidden || tab !== 'bubble' || editingData()) return;
+  consumeEditorPress(press.id);
   showTaskEditor(task, cv, null, taskBubbleOrigin(press.b));
 }
 function taskBubbleOrigin(bubble) {
@@ -4280,7 +4319,11 @@ bubbleStage.onpointerup = event => {
   const drag = held, point = pos(event);
   const dx = point.x - drag.sx, dy = point.y - drag.sy;
   if (!drag.drag && Math.hypot(dx,dy) < BUBBLE_DRAG_PX) {
-    if (performance.now() - drag.start >= BUBBLE_EDIT_MS) return editHeldBubble(drag);
+    if (performance.now() - drag.start >= BUBBLE_EDIT_MS) {
+      editHeldBubble(drag);
+      expireEditorPress();
+      return;
+    }
     endCanvasDrag();
     return pop(drag.b);
   }

@@ -622,6 +622,7 @@ function updateEditorViewport() {
     style.setProperty('--keyboard-bottom', bottom + 'px');
     style.setProperty('--view-height', viewport.height + 'px');
   } else {
+    if (!$('memo-sheet').open) releaseMemoLayout();
     style.removeProperty('--keyboard-top');
     style.removeProperty('--keyboard-bottom');
     style.removeProperty('--view-height');
@@ -1227,7 +1228,9 @@ function bindTaskOptions(form) {
   const taskMemo = field('task-edit-memo');
   const memoButton = form.querySelector('.memo-open');
   memoButton.onclick = () => openMemoSheet(taskMemo, memoButton);
-  bindTouchTap(memoButton);
+  // A long touch can suppress the native click. Accept the same release
+  // as a tap, while keeping vertical scrolling and keyboard activation.
+  bindTouchTap(memoButton, true);
   const taskRepeat = field('task-edit-repeat');
   const interval = field('repeat-days');
   function refreshRepeat() {
@@ -1411,6 +1414,7 @@ function closeTaskEditor() {
   if (!slideEditor(taskEdit, true, finishTaskEditor)) finishTaskEditor();
 }
 function finishTaskEditor() {
+  releaseMemoLayout();
   hideEditor(taskEdit);
   const editing = editingTask;
   editingTask = null;
@@ -2727,14 +2731,14 @@ async function slideForUndo(target) {
   undoSlideFrom = null;
 }
 // Some mobile browsers suppress the synthesized click after a swipe.
-function bindTouchTap(button) {
+function bindTouchTap(button, allowHold = false) {
   let touch;
   button.addEventListener('touchstart', event => {
     touch = event.touches.length === 1 ? event.touches[0] : null;
   }, { passive: true });
   button.addEventListener('touchmove', event => {
     const point = event.touches[0];
-    if (touch && Math.hypot(point.clientX - touch.clientX, point.clientY - touch.clientY) > 8) {
+    if (touch && Math.hypot(point.clientX - touch.clientX, point.clientY - touch.clientY) > (allowHold ? 16 : 8)) {
       touch = null;
     }
   }, { passive: true });
@@ -2743,9 +2747,9 @@ function bindTouchTap(button) {
     const start = touch;
     touch = null;
     const point = event.changedTouches[0];
-    if (!start || start.identifier !== point.identifier || event.touches.length || !event.cancelable ||
+    if (!start || start.identifier !== point.identifier || event.touches.length || (!allowHold && !event.cancelable) ||
         !button.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     button.click();
   }, { passive: false });
 }
@@ -2896,12 +2900,14 @@ function bindSheetSwipe(panel, dismiss) {
 }
 
 const sheetTiming = {duration:280, easing:'cubic-bezier(0.22, 1, 0.36, 1)'};
+const memoOpening = {...sheetTiming, duration:340};
 function closeSheet(dialog, content, toggle) {
   if (!dialog.open || content.inert) return;
   let slide;
   function finish() {
     dialog.close();
-    if (dialog !== memoSheet) dialog.remove();
+    if (dialog === memoSheet) updateEditorViewport();
+    else dialog.remove();
     slide?.cancel();
     content.style.removeProperty('transform');
     dialog.style.removeProperty('--view-height');
@@ -2922,7 +2928,7 @@ function closeSheet(dialog, content, toggle) {
   slide.onfinish = finish;
 }
 function openSheet(sheet, panel, toggle, memo) {
-  updateEditorViewport();
+  if (sheet !== memoSheet) updateEditorViewport();
   if (memo) fitEntrySheet(sheet);
   if (!sheet.isConnected) document.body.append(sheet);
   toggle.setAttribute('aria-expanded','true');
@@ -2938,7 +2944,7 @@ function openSheet(sheet, panel, toggle, memo) {
   if (animate) {
     // Resolve the dialog's final height before using it as the translation distance.
     panel.getBoundingClientRect();
-    panel.animate({transform:['translateY(100%)','translateY(0)']},sheetTiming);
+    panel.animate({transform:['translateY(100%)','translateY(0)']},sheet === memoSheet ? memoOpening : sheetTiming);
     panel.style.removeProperty('transform');
   }
 }
@@ -2948,8 +2954,27 @@ const memoPanel = memoSheet.querySelector('.memo-panel');
 const memoInput = memoPanel.querySelector('textarea');
 let memoSource = null;
 
+function releaseMemoLayout() {
+  const style = $('task-edit-modal').style;
+  if (!style.getPropertyValue('--view-height')) return;
+  for (const key of ['--keyboard-top','--keyboard-bottom','--view-height']) style.removeProperty(key);
+}
+taskForm.addEventListener('focusin', event => {
+  if (event.target.matches('input,select') && !memoSheet.open) releaseMemoLayout();
+});
+
 function openMemoSheet(source, button) {
   if (memoSheet.open) return;
+  // Keep the editor's current layout while only the sheet follows the keyboard.
+  if (source === taskMemo) {
+    const style = getComputedStyle(taskEdit);
+    const height = taskEdit.clientHeight;
+    const top = parseFloat(style.paddingTop);
+    const bottom = parseFloat(style.paddingBottom);
+    taskEdit.style.setProperty('--keyboard-top', top + 'px');
+    taskEdit.style.setProperty('--keyboard-bottom', bottom + 'px');
+    taskEdit.style.setProperty('--view-height', (height-top-bottom) + 'px');
+  }
   memoSource = source;
   $('memo-title').textContent = tr('Memo');
   for (const close of memoPanel.querySelectorAll('button')) close.setAttribute('aria-label',tr('Close'));

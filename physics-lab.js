@@ -1,4 +1,10 @@
 'use strict';
+document.addEventListener('keydown', event => {
+  if (event.key === 'Tab') document.documentElement.classList.add('keyboard-nav');
+}, true);
+document.addEventListener('pointerdown', () => {
+  document.documentElement.classList.remove('keyboard-nav');
+}, true);
 (() => {
 const $ = id => document.getElementById(id);
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');

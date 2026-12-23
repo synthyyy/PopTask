@@ -153,7 +153,9 @@ html.bottle-open,html.bottle-open body{overflow:hidden;overscroll-behavior:none}
 .slot+.slot::after,.inline-entry::before{content:"";position:absolute;top:0;left:14px;right:14px;height:1px;background:var(--line,#e1e6ec);pointer-events:none}
 .task .handle{width:44px;height:44px}
 .inline-entry{position:relative;display:flex;align-items:center;width:100%;padding:3px 14px;min-height:50px;color:var(--subtle,#617994);background:transparent;font-size:16px}
-button{-webkit-tap-highlight-color:transparent}
+/* Focus can move from an input to any button when a dialog closes. */
+:is(button,button *,summary,summary *,[role="button"],select,input:is([type="radio"],[type="checkbox"],[type="date"],[type="time"])){-webkit-tap-highlight-color:transparent}
+html:not(.keyboard-nav) :is(button,summary,[role="button"],select,input:is([type="radio"],[type="checkbox"],[type="date"],[type="time"])):focus{outline:none}
 button:focus:not(:focus-visible){outline:none}
 .inline-entry,.inline-entry:focus{outline:none;box-shadow:none;-webkit-tap-highlight-color:transparent}
 .inline-entry:active{background:var(--pressed,#f5f8fb)}
@@ -409,8 +411,6 @@ html:lang(ja) .reset-clock{font-size:12px}
 .repeat-wait small{flex:none;color:var(--subtle,#667389)}
 .sw.on i{font:600 9px/20px system-ui;color:#4268a4;text-align:center}
 
-#add-bottle-task,.entry-toggle,.entry-toggle svg{-webkit-tap-highlight-color:transparent}
-html:not(.keyboard-nav) :is(#add-bottle-task,.entry-toggle):focus{outline:none;box-shadow:none}
 </style><main id="root"><div class="view-bar">
 <header class="app-header">
     <label class="reset-clock">

@@ -3227,19 +3227,26 @@ setInterval(() => {
 }, 1000);
 // Extend the drawing surface while retaining stage coordinates for controls and bottles.
 const SIDE_BLEED = 6;
-cv.style.left = -SIDE_BLEED + 'px';
-cv.style.width = 'calc(100% + ' + 2*SIDE_BLEED + 'px)';
+// Water spans the full frame. Keep SIDE_BLEED for bubble collisions only.
+let canvasLeft=0, canvasWidth=0;
 function resize() {
   const rect = $('stage').getBoundingClientRect();
   if (!rect.width) return;
+  const bounds=root.getBoundingClientRect();
+  canvasLeft=bounds.left-rect.left;
+  canvasWidth=bounds.width;
+  cv.style.left=canvasLeft+'px';
+  cv.style.width=canvasWidth+'px';
   w = rect.width;
   h = rect.height;
   const d = Math.min(2,devicePixelRatio || 1);
-  cv.width = (w + 2*SIDE_BLEED)*d;
+  cv.width = canvasWidth*d;
   cv.height = h*d;
-  c.setTransform(d,0,0,d,SIDE_BLEED*d,0);
+  c.setTransform(d,0,0,d,-canvasLeft*d,0);
 }
-new ResizeObserver(resize).observe(cv);
+const canvasObserver=new ResizeObserver(resize);
+canvasObserver.observe($('stage'));
+canvasObserver.observe(root);
 function geo() {
   const origin = bottleOrigin ?? { x: w - 94, y: h - 85, width: 50, height: 82 };
   return {
@@ -3683,12 +3690,12 @@ let waterPixels, slopes;
 
 // Broad crest and a damped wake. Sample the same travelling profile for
 // surface lighting and refraction inside the clipped bubble films.
-const wake = Float32Array.from({length:320}, (_,i) =>
-  Math.sin(i*.053)*Math.exp(-i/112)*Math.min(1,(320-i)/60));
+const wake = Float32Array.from({length:256}, (_,i) =>
+  Math.sin(i*.066)*Math.exp(-i/90)*Math.min(1,(256-i)/48));
 
 function startWave(point, source) {
   if (reduceMotion.matches) return;
-  const cols=Math.ceil(w/6), rows=Math.ceil(h/6);
+  const cols=Math.ceil(canvasWidth/6), rows=Math.ceil(h/6);
   if (!waterPixels || water.width!==cols || water.height!==rows) {
     waves.length=0;
     water.width=cols;
@@ -3702,10 +3709,10 @@ function startWave(point, source) {
   for (let row=0,k=0;row<rows;row++) {
     const dy=(row+.5)*h/rows-point.y;
     for (let col=0;col<cols;col++,k++) {
-      const dx=(col+.5)*w/cols-point.x;
+      const dx=canvasLeft+(col+.5)*canvasWidth/cols-point.x;
       const d=Math.hypot(dx,dy);
       distance[k]=d;
-      light[k]=1/(1+d/700);
+      light[k]=1/(1+d/550);
       reach=Math.max(reach,d);
     }
   }
@@ -3739,15 +3746,13 @@ function drawWater() {
   const pixels=waterPixels.data;
   for (let k=0;k<slopes.length;k++) {
     const s=slopes[k], i=k*4;
-    pixels[i]=s>0 ? 255 : 48;
-    pixels[i+1]=s>0 ? 255 : 143;
-    pixels[i+2]=s>0 ? 255 : 188;
-    pixels[i+3]=Math.min(115,Math.abs(s)*(s>0 ? 145 : 84));
+    pixels[i]=pixels[i+1]=pixels[i+2]=s>0 ? 255 : 98;
+    pixels[i+3]=Math.min(76,Math.abs(s)*(s>0 ? 95 : 58));
   }
   waterContext.putImageData(waterPixels,0,0);
   c.save();
   c.globalAlpha=1;
-  c.drawImage(water,0,0,w,h);
+  c.drawImage(water,canvasLeft,0,canvasWidth,h);
   c.restore();
 }
 
@@ -4704,7 +4709,7 @@ function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-l
     Object.assign(editingTask, {frozenWidth:w, frozenHeight:h});
   }
   advanceWater(ms);
-  scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(-SIDE_BLEED,0,w+2*SIDE_BLEED,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);
+  scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(canvasLeft,0,canvasWidth,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);
   drawWater();
 }
 resize();

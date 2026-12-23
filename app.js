@@ -3227,7 +3227,7 @@ setInterval(() => {
 }, 1000);
 // Extend the drawing surface while retaining stage coordinates for controls and bottles.
 const SIDE_BLEED = 6;
-// Water spans the full frame. Keep SIDE_BLEED for bubble collisions only.
+// Keep the bubble canvas aligned with the frame and stage hit coordinates.
 let canvasLeft=0, canvasWidth=0;
 function resize() {
   const rect = $('stage').getBoundingClientRect();
@@ -3685,6 +3685,10 @@ function placeFreshBubble(b,neighbors,box,radius) {
 const WATER_SPEED = .36; // CSS pixels per millisecond
 const WATER_PUSH = 15; // Unobstructed travel in CSS pixels at the reference radius.
 const water = document.createElement('canvas');
+// Composite above the tabs and footer without extending the interactive stage.
+water.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:7;pointer-events:none;display:none';
+water.setAttribute('aria-hidden','true');
+document.body.append(water);
 const waterContext = water.getContext('2d');
 let waterPixels, slopes;
 
@@ -3695,7 +3699,9 @@ const wake = Float32Array.from({length:256}, (_,i) =>
 
 function startWave(point, source) {
   if (reduceMotion.matches) return;
-  const cols=Math.ceil(canvasWidth/6), rows=Math.ceil(h/6);
+  const stage=bubbleStage.getBoundingClientRect();
+  const width=window.innerWidth, height=window.innerHeight;
+  const cols=Math.ceil(width/6), rows=Math.ceil(height/6);
   if (!waterPixels || water.width!==cols || water.height!==rows) {
     waves.length=0;
     water.width=cols;
@@ -3707,9 +3713,9 @@ function startWave(point, source) {
   const light=new Float32Array(slopes.length);
   let reach=0;
   for (let row=0,k=0;row<rows;row++) {
-    const dy=(row+.5)*h/rows-point.y;
+    const dy=(row+.5)*height/rows-stage.top-point.y;
     for (let col=0;col<cols;col++,k++) {
-      const dx=canvasLeft+(col+.5)*canvasWidth/cols-point.x;
+      const dx=(col+.5)*width/cols-stage.left-point.x;
       const d=Math.hypot(dx,dy);
       distance[k]=d;
       light[k]=1/(1+d/550);
@@ -3742,7 +3748,10 @@ function advanceWater(ms) {
 }
 
 function drawWater() {
-  if (!waves.length) return;
+  if (!waves.length) {
+    if (water.style.display!=='none') water.style.display='none';
+    return;
+  }
   const pixels=waterPixels.data;
   for (let k=0;k<slopes.length;k++) {
     const s=slopes[k], i=k*4;
@@ -3750,10 +3759,7 @@ function drawWater() {
     pixels[i+3]=Math.min(76,Math.abs(s)*(s>0 ? 95 : 58));
   }
   waterContext.putImageData(waterPixels,0,0);
-  c.save();
-  c.globalAlpha=1;
-  c.drawImage(water,canvasLeft,0,canvasWidth,h);
-  c.restore();
+  if (water.style.display!=='block') water.style.display='block';
 }
 
 function applyWater(b,note,dt,unit,rx,ry) {
@@ -4702,7 +4708,13 @@ function updateBottleScenes(ms,dt) {
   }
 }
 
-function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);if(tab!=='bubble'||memoSheet.open||!$('bottle-modal').hidden)return;
+function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);
+  const paused=tab!=='bubble'||memoSheet.open||!$('bottle-modal').hidden;
+  if (paused || editingTask?.bubbleOrigin) {
+    waves.length=0;
+    drawWater();
+    if (paused) return;
+  }
   // Clear the hold indicator once, then preserve the scene until the editor closes.
   if (editingTask?.bubbleOrigin && editingTask.deletedId == null) {
     if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;

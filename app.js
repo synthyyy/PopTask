@@ -3625,9 +3625,8 @@ function activeSpace(dt) {
   return {height,stretch,cornerX,cornerY,area:Math.max(1,area)};
 }
 
-function bubbleBase(width,height,area,sum,limit=.44) {
+function bubbleBase(width,height,area,sum,fill,limit=.44) {
   // Keep room for changing outlines and movement even in a single-bubble scene.
-  const fill = .50;
   return Math.min(Math.min(width,height)*limit, Math.sqrt(area*fill/(Math.PI*sum)));
 }
 
@@ -3695,6 +3694,46 @@ let waterPixels, slopes;
 const wake = Float32Array.from({length:256}, (_,i) =>
   Math.sin(i*.066)*Math.exp(-i/90)*Math.min(1,(256-i)/48));
 
+// Approximate the curved glass with short facets on the 6px water grid.
+const glassOutline=[[23,5],[77,5],[77,16],[70,16],[74,20],[89,26],[95,34],
+  [95,88],[92,94],[85,96],[15,96],[8,94],[5,88],[5,34],[11,26],[26,20],[30,16],[23,16]];
+const glassPath=new Path2D(BOTTLE_OUTLINE);
+glassPath.rect(77,5,-54,11);
+
+function waterBarriers(point,stage) {
+  const faces=[];
+  function add(g) {
+    if (waterContext.isPointInPath(glassPath,(point.x-g.x)/g.sx,(point.y-g.y)/g.sy,'nonzero')) return;
+    let [a,b]=glassOutline.at(-1);
+    for (const [u,v] of glassOutline) {
+      const x=g.x+a*g.sx-point.x, y=g.y+b*g.sy-point.y;
+      const dx=(u-a)*g.sx, dy=(v-b)*g.sy;
+      a=u; b=v;
+      const length=Math.hypot(dx,dy), tx=dx/length, ty=dy/length;
+      const depth=y*tx-x*ty;
+      if (depth<=0) continue;
+      faces.push({x,y,tx,ty,length,depth,along:-x*tx-y*ty});
+    }
+  }
+  if (inside) {
+    add(geo());
+    return faces;
+  }
+  function addIcon(r) {
+    if (r.width && r.height) add({x:r.left-stage.left,y:r.top-stage.top,sx:r.width/100,sy:r.height/100});
+  }
+  addIcon(bottleCount.firstElementChild.getBoundingClientRect());
+  if (!bottleScroll.inert) {
+    const bounds=bottleScroll.getBoundingClientRect();
+    for (const button of deckButtons.values()) {
+      const r=button.firstElementChild.getBoundingClientRect();
+      if (!r.width || r.right<=bounds.left || r.left>=bounds.right) continue;
+      addIcon(r);
+    }
+  }
+  return faces;
+}
+
 function startWave(point) {
   if (reduceMotion.matches) return;
   const stage=bubbleStage.getBoundingClientRect();
@@ -3707,6 +3746,9 @@ function startWave(point) {
     waterPixels=waterContext.createImageData(cols,rows);
     slopes=new Float32Array(cols*rows);
   }
+  const faces=waterBarriers(point,stage);
+  const echo=faces.length ? new Float32Array(slopes.length) : null;
+  const gain=echo && new Float32Array(slopes.length);
   const distance=new Float32Array(slopes.length);
   const light=new Float32Array(slopes.length);
   let reach=0;
@@ -3718,10 +3760,37 @@ function startWave(point) {
       distance[k]=d;
       light[k]=1/(1+d/550);
       reach=Math.max(reach,d);
+      // Trace once per tap. The mirror source gives the complete path
+      // length, so a reflection cannot start before the crest hits glass.
+      for (const face of faces) {
+        const {x,y,tx,ty,depth,along,length}=face;
+        const normal=(dx-x)*ty-(dy-y)*tx;
+        const tangent=(dx-x)*tx+(dy-y)*ty;
+        if (normal<=0) {
+          const cross=along+(tangent-along)*depth/(depth-normal);
+          if (cross>=0 && cross<=length) {
+            light[k]=0;
+            gain[k]=0;
+            break;
+          }
+          continue;
+        }
+        const hit=along+(tangent-along)*depth/(depth+normal);
+        const miss=Math.max(0,-hit,hit-length);
+        const feather=Math.min(18,length*.6);
+        if (miss>=feather) continue;
+        const path=Math.hypot(depth+normal,tangent-along);
+        const amplitude=.78*(1-miss/feather)/(1+path/500+normal/(length*3));
+        if (amplitude>gain[k]) {
+          echo[k]=path;
+          gain[k]=amplitude;
+          reach=Math.max(reach,path);
+        }
+      }
     }
   }
   if (waves.length>=6) waves.shift();
-  waves.push({...point,distance,light,reach,front:0,hit:new WeakSet()});
+  waves.push({...point,distance,light,echo,gain,external:inside && !!echo,reach,front:0,hit:new WeakSet()});
 }
 
 function advanceWater(ms) {
@@ -3741,6 +3810,10 @@ function advanceWater(ms) {
     for (let k=0;k<slopes.length;k++) {
       const i=wave.front-wave.distance[k];
       if (i>=0 && i<wake.length) slopes[k]+=wake[i|0]*wave.light[k];
+      if (wave.gain?.[k]) {
+        const lag=wave.front-wave.echo[k];
+        if (lag>=0 && lag<wake.length) slopes[k]+=wake[lag|0]*wave.gain[k];
+      }
     }
   }
 }
@@ -3771,6 +3844,7 @@ function applyWater(b,note,dt,unit,rx,ry) {
   if (waves.length) {
     const p=screen(b,note);
     for (const wave of waves) {
+      if (wave.external) continue;
       const dx=p.x-wave.x, dy=p.y-wave.y, d=Math.hypot(dx,dy);
       if (d<1) continue;
       const lag=wave.front-d;
@@ -3818,8 +3892,8 @@ function layout(arr,t,dt,note,mini=false) {
   const sum = weights.reduce((s,v)=>s+v*v,0);
   const space = note ? null : activeSpace(dt);
   const base = note
-    ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),sum)
-    : bubbleBase(w,space.height,space.area,sum,
+    ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),sum,.55)
+    : bubbleBase(w,space.height,space.area,sum,.50,
         .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
   // Contact falls within the bottle's 1.5px stroke, including its curved ends.
   const inset=.4*unit;

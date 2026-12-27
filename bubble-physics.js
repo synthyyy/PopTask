@@ -843,7 +843,13 @@ const bubblePhysics = (() => {
     }
     // Do not nudge the outer tasks while the median is still moving.
     if (!chosen) return waiting;
+    beginEscape(chosen,route);
+    return true;
+  }
+
+  function beginEscape(chosen,route) {
     const m=chosen.motion;
+    m.confinedMs=0;
     beginSoftContour(chosen);
     m.narrowest=Math.min(...chosen.shape);
     m.escape=route;
@@ -851,7 +857,6 @@ const bubblePhysics = (() => {
     m.stalled=m.sliding=false;
     m.stillMs=0;
     m.slipX=m.slipY=0;
-    return true;
   }
 
   function escapeRoute(b,group,box) {
@@ -903,7 +908,7 @@ const bubblePhysics = (() => {
     b.x+=step*e.x*box.rx;
     b.y+=step*e.y*box.ry;
     const squeeze=Math.sin(Math.PI*Math.min(1,u*1.25));
-    const width=1-.32*squeeze, length=1+.13*squeeze;
+    const width=1-(e.squeeze ?? .32)*squeeze, length=1+.13*squeeze;
     const follow=1-Math.exp(-.22*dt);
     for (let k=0;k<N;k++) {
       const [x,y]=dirs[k];
@@ -914,6 +919,54 @@ const bubblePhysics = (() => {
     if (u===1) {
       m.x=e.x; m.y=e.y;
       m.escape=null;
+    }
+  }
+
+  // Small rebounds can reset the short stillness timer indefinitely.
+  // Track a wider envelope independently, only for large crowded bubbles.
+  function confined(b,box,dt) {
+    const m=b.motion;
+    const limit=.19*b.r;
+    if (b.r<.22*(box.right-box.left)/box.rx || m.escape || m.pinned ||
+        m.pressed || m.soft || b.fresh || !m.propulsion || m.flow || b.glide) {
+      m.confinedMs=0;
+      return false;
+    }
+    if (!m.confinedMs || Math.hypot((b.x-m.anchorX)/box.rx,(b.y-m.anchorY)/box.ry)>limit) {
+      m.anchorX=b.x;
+      m.anchorY=b.y;
+      m.confinedMs=0;
+    }
+    m.confinedMs+=dt*16.7;
+    if (m.confinedMs<Math.max(4000,2*limit/m.propulsion*16.7)) return false;
+    m.confinedMs=0;
+    return m.clock-m.touchAt<1200;
+  }
+
+  // In a narrow column the middle bubble cannot slide past a neighbor
+  // alone. Let both yield sideways while the solver keeps them apart.
+  function passNeighbor(b,group,box) {
+    if (box.bottle || group.length>4 || group.length<3) return;
+    const tasks=group.filter(o=>!o.edit);
+    if (tasks.length!==3 || tasks.some(o=>o.fresh || o.motion.escape ||
+        o.motion.soft || o.motion.pinned || o.motion.flow || o.glide)) return;
+    tasks.sort((a,b)=>a.y-b.y);
+    if (tasks[1]!==b) return;
+    const {rx,ry,unit}=box;
+    const width=(box.right-box.left)/rx;
+    for (const other of box.deckCorner ? [tasks[0],tasks[2]] : [tasks[2],tasks[0]]) {
+      const dx=(other.x-b.x)/rx, dy=(other.y-b.y)/ry;
+      const sum=b.r+other.r;
+      if (Math.abs(dx)<.45*sum || Math.hypot(dx,dy)>1.15*sum ||
+          width<1.55*sum || width>=2*sum) continue;
+      const distance=Math.abs(dy)*.88;
+      const duration=clamp(distance/(.82*unit),110,210);
+      const squeeze=1-width/(2*sum)+.08;
+      for (const o of [b,other]) {
+        beginEscape(o,{x:0,y:Math.sign(dy)*(o===b ? 1 : -1),
+          distance,duration,squeeze,age:0});
+      }
+      return;
     }
   }
 
@@ -1147,8 +1200,10 @@ const bubblePhysics = (() => {
     }
     for (const b of group) {
       // Check all candidates on the same frame before selecting the median.
-      if (!mini && !b.edit) trackStillness(b,box,dt,smallest);
-      else { b.motion.stillMs=0; b.motion.stalled=false; }
+      if (!mini && !b.edit) {
+        trackStillness(b,box,dt,smallest);
+        if (confined(b,box,dt)) passNeighbor(b,group,box);
+      } else { b.motion.stillMs=b.motion.confinedMs=0; b.motion.stalled=false; }
     }
     for (const b of group) {
       if (!mini && !b.edit) checkProgress(b,group,box);

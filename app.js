@@ -3776,6 +3776,8 @@ function applyWater(b,note,dt,unit,rx,ry) {
       const lag=wave.front-d;
       if (lag>=-p.r && !wave.hit.has(b)) {
         wave.hit.add(b);
+        // The near side faces the source, opposite the direction of travel.
+        bubblePhysics.ripple(b,-dx/d,-dy/d,1/(1+d/900));
         const travel=WATER_PUSH*clamp(Math.sqrt(50/Math.max(1,p.r)),.65,1.4)*unit;
         const flow=m.flow ??= {x:0,y:0};
         flow.x+=travel*dx/d;

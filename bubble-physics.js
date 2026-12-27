@@ -455,6 +455,15 @@ const bubblePhysics = (() => {
     }
   }
 
+  // Couple the local dent to a damped oscillation without adding recoil.
+  // Drag and escape contours already have their own recovery path.
+  function ripple(b,x,y,strength) {
+    const m=b.motion;
+    if (!b.r || m.mini || m.pressed || m.soft) return;
+    imprint(b,x,y,.20*strength,0);
+    excite(m,x,y,.32*strength);
+  }
+
   // The left and right sides of bottlePath are mirror images. Tabulate the
   // shoulder cubic and the rounded base once in the same 100-unit viewBox.
   const resolution=40;
@@ -1211,5 +1220,5 @@ const bubblePhysics = (() => {
       b.motion.lastY=b.y;
     }
   }
-  return {compliance:compliance.slice(),dirs,start,drift,solve,reflect,dragStep,drag};
+  return {compliance:compliance.slice(),dirs,start,drift,solve,reflect,ripple,dragStep,drag};
 })();

@@ -121,6 +121,7 @@ function migrateSnapshot(snapshot) {
       ? { ...task, bottleId: bottles[0].id }
       : task),
     bottles,
+    mails:snapshot.mails ?? [],
     archiveUndo: snapshot.archiveUndo,
   };
 }
@@ -167,7 +168,7 @@ function loadState() {
   };
 }
 
-let { preferences = {}, records, bottles, uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
+let { preferences = {}, records, bottles, mails = [], uid, nextBottleId = 1, generationMinute = LEGACY_GENERATION_MINUTE, lastDate, reportDay, scheduleRevision = 0, history = [], collapsedGroups = [], bottleSectionsInitialized = false } = loadState();
 const BUBBLE_SPEED = {still:0, slow:.5, normal:1, fast:2};
 preferences = {
   dark:false, language:'en', effects:true, speed:preferences.slow ? 'slow' : 'normal',
@@ -234,7 +235,7 @@ let inside=false,gesture=null,held=null,zoom=0,w=320,h=460,balls=[],notes=[],pop
 function persist(overrides = {}) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      records, bottles, uid, nextBottleId, generationMinute, lastDate, reportDay, generationScheduleVersion: 1,
+      records, bottles, mails, uid, nextBottleId, generationMinute, lastDate, reportDay, generationScheduleVersion: 1,
       preferences, history, bottleSectionsInitialized: true, collapsedGroups: [...collapsed],
       scheduleRevision, ...overrides,
     }));
@@ -247,7 +248,7 @@ function persist(overrides = {}) {
 
 // Session membership follows the actual snapshot even when history rolls over.
 function taskSnapshot(source = selectedBottle) {
-  const snapshot = structuredClone({ records, bottles });
+  const snapshot = structuredClone({ records, bottles, mails });
   bottleSession?.set(snapshot, source);
   return snapshot;
 }
@@ -495,7 +496,7 @@ function buildDeckButton(bottleId) {
 const deckToggle = $('toggle-bottles');
 const deckPositionKey = STORAGE_KEY + ':deck-position';
 function saveDeckPosition() {
-  if (!bottleScroll.clientWidth || bottleScroll.inert) return;
+  if (mailMode || !bottleScroll.clientWidth || bottleScroll.inert) return;
   const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
   const slot = range > 0 ? Math.round(bottleScroll.scrollLeft / range * (bottles.length - 3)) : 0;
   try { localStorage.setItem(deckPositionKey, String(slot)); } catch {}
@@ -534,6 +535,7 @@ function setDeckClosed(closed) {
   deckToggle.setAttribute('aria-expanded', String(!closed));
 }
 setDeckClosed(true);
+$('mail-switch').onclick=()=>switchDeck(!mailMode);
 deckToggle.onclick = () => {
   if (inside || held || gesture || deckGesture) return;
   hideBottleTooltip();
@@ -585,7 +587,8 @@ function renderDeck() {
     }
     for (const svg of entries.values()) svg.remove();
   }
-  if (firstPaint) restoreDeckPosition();
+  renderMailDeck();
+  if (firstPaint && !mailMode) restoreDeckPosition();
 }
 
 // iOS pans the visual viewport independently of the fixed layout viewport.
@@ -641,7 +644,7 @@ const easeOut = 'cubic-bezier(.22,.68,.26,1)';
 const editorMotions = new WeakMap();
 // Closing is visual only: schedules can use the already committed data.
 function editingData() {
-  return [taskEdit, $('bottle-modal')].some(overlay => !overlay.hidden && !editorMotions.get(overlay)?.after);
+  return mailEditor.open || [taskEdit, $('bottle-modal')].some(overlay => !overlay.hidden && !editorMotions.get(overlay)?.after);
 }
 function finishPendingClose(overlay) {
   const running = editorMotions.get(overlay);
@@ -751,7 +754,7 @@ function undoEdit(form) {
     writeArchivedName(editingTask,name);
     return;
   }
-  ({records,bottles} = previous);
+  ({records,bottles,mails} = previous);
   if (form === bottleForm) {
     const bottle = bottles.find(item => item.id === editingBottle);
     bottleNameInput.value = bottle.name;
@@ -1130,7 +1133,12 @@ function finishBottleEditor() {
 
 const bottlesHeading = $('bottles-heading');
 const bottlesTotal = $('bottles-total');
-$('list-add-bottle').onclick = $('add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
+$('list-add-bottle').onclick = event => showBottleEditor(null, event.currentTarget);
+$('add-bottle').onclick = event => {
+  if (held || gesture || performance.now()<deckClickAfter) return;
+  if (mailMode) openMail();
+  else showBottleEditor(null,event.currentTarget);
+};
 editTasks.onclick = () => {
   if (inside || !editBubble || held || gesture || zoom > .05) return;
   showBottleEditor(null, editTasks, {bubbleTasks:true});
@@ -1340,13 +1348,13 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
   const {id, completedAt} = task;
   const schedule = {dueDate:task.dueDate, remindDays:task.remindDays, reminded:task.reminded, remindedDay:task.remindedDay};
   const before = {id, completedAt, completedDay:day, name:task.name, memo:task.memo, ...schedule};
-  const snapshot = session?.steps[0] ?? structuredClone({records, bottles, archiveUndo:{day, task:before}});
+  const snapshot = session?.steps[0] ?? structuredClone({records, bottles, mails, archiveUndo:{day, task:before}});
   const nextHistory = [...history, snapshot].slice(-100);
   const nextRecords = records.slice();
   if (restore) {
     const index = records.findIndex(item => item.id === id);
-    if (index < 0) nextRecords.unshift({id, name:task.name, memo:task.memo ?? '', status:'active', auto:false, ...schedule});
-    else if (records[index].status === 'done') {
+    if (index < 0 && !mails.some(m=>m.items.some(item=>item.id===id))) nextRecords.unshift({id, name:task.name, memo:task.memo ?? '', status:'active', auto:false, ...schedule});
+    else if (records[index]?.status === 'done') {
       const copy = {...records[index]};
       const destination = completedDestination(copy);
       assignLocation(copy, destination.status, destination.bottleId);
@@ -1579,7 +1587,8 @@ let retryAfter = 0;
 async function checkGeneration() {
   calendar.clock();
   const today = dateKey(generationMinute);
-  if (resetInFlight || root.inert || today <= lastDate || Date.now() < retryAfter || selecting || gesture ||
+  const reset=today>lastDate;
+  if (resetInFlight || root.inert || (!reset && !mails.some(m=>m.day<=today)) || Date.now() < retryAfter || selecting || gesture ||
       held || editingData() || document.querySelector('.entry-sheet[open]')) return false;
 
   const cycle = currentCycle();
@@ -1590,52 +1599,20 @@ async function checkGeneration() {
   try {
     // Keep the original task state durable until the history transaction commits.
     // Both steps can be retried using the same cycle ID after a reload.
-    await calendarHistory.commit(cycle, days);
-    const next = [], returning = [];
-    const reminderMoves = new Map();
-    const localDay = calendarHistory.key(new Date());
-    let nextId = uid, changed = false, sourceBottle;
-    for (const task of records) {
-      if (task.status === 'done') {
-        changed = true;
-        if (!task.auto) continue;
-        // Archive the completion only once. Waiting tasks have a new ID and
-        // are outside the active and completed counts until their reset day.
-        const copy = {...task, id:nextId++, repeatStart:task.repeatStart || lastDate};
-        delete copy.completedAt;
-        delete copy.completedDay;
-        delete copy.completedBottleId;
-        copy.status = 'waiting';
-        if (repeatReady(task,today)) {
-          assignLocation(copy,'active');
-          returning.push(copy);
-        } else next.push(copy);
-      } else if ((task.status === 'jar' || task.status === 'waiting') && repeatReady(task,today)) {
-        changed = true;
-        const copy = {...task};
-        if (task.status === 'jar' && reminderDue(task,localDay)) {
-          copy.reminded = true;
-          copy.remindedDay = localDay;
-          reminderMoves.set(task.id,task.bottleId);
-        }
-        assignLocation(copy,'active');
-        if (task.status === 'jar') {
-          sourceBottle ??= task.bottleId;
-          next.push(copy);
-        } else returning.push(copy);
-      } else next.push(task);
-    }
-    next.push(...returning);
-    const nextHistory = history.slice();
+    if (reset) await calendarHistory.commit(cycle, days);
+    const {next,pending,nextId,changed,sourceBottle,reminderMoves,arrived,due} =
+      planDelivery(today,calendarHistory.key(new Date()),reset);
+    const nextHistory=history.slice();
     if (changed) nextHistory.push(taskSnapshot(sourceBottle));
     const updated = {
-      records:next, uid:nextId, history:nextHistory.slice(-100),
-      lastDate:today, reportDay:today,
+      records:next, mails:pending, uid:nextId, history:nextHistory.slice(-100),
+      lastDate:reset?today:lastDate, reportDay:reset?today:reportDay,
     };
     if (!persist(updated)) throw new Error('Reset state could not be saved');
-    ({records, uid, history, lastDate, reportDay} = updated);
-    retryAfter = 0;
+    ({records,mails,uid,history,lastDate,reportDay}=updated);
+    retryAfter=0;
     sync(false,reminderMoves);
+    if (due.length) queueMailArrival(arrived.map(t=>t.id));
     return true;
   } catch (error) {
     retryAfter = Date.now() + 30000;
@@ -1693,8 +1670,8 @@ function scheduleResetBadge() {
   const times = [...new Set([due.getTime(),midnight.getTime()])].sort((a,b)=>a-b);
   const projections = times.map(at=>{
     const day = calendarHistory.key(new Date(at));
-    const count = records.filter(task => task.status === 'active' ||
-      (at >= due.getTime() && repeatReady(task,resetDay)) ||
+    const projected=at>=due.getTime()?planDelivery(resetDay,day).next:records;
+    const count = projected.filter(task => task.status === 'active' ||
       (task.status === 'jar' && reminderReady(task,day))).length;
     return {at,count};
   });
@@ -1764,6 +1741,11 @@ function offerBadgePermission() {
 let checkedReminderDay;
 function sync(write = true, reminderMoves = null) {
   checkedReminderDay = null;
+  if (mails.length) {
+    const validIds=new Set(records.filter(t=>t.status!=='done'||t.auto).map(t=>t.id));
+    for (const m of mails) for (const item of m.items) validIds.add(item.id);
+    for (const m of mails) m.ids=m.ids.filter(id=>validIds.has(id));
+  }
   const active = [];
   const stored = new Map(bottles.map(bottle => [bottle.id, []]));
   for (const task of records) {
@@ -2788,7 +2770,15 @@ undoButton.onclick = async () => {
     }
   }
   const rowSizes = rememberRows();
-  ({ records, bottles } = history.pop());
+  ({ records, bottles, mails } = history.pop());
+  // Undo never rewinds the reset clock. Restore already opened envelopes as
+  // live tasks without replaying their arrival or scheduling a second reset.
+  if (mails.some(m=>m.day<=lastDate)) {
+    const restored=planDelivery(lastDate,dateKey(0),false);
+    records=restored.next;
+    mails=restored.pending;
+  }
+  arrival=pendingArrival=null;
   if (!bottles.some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
     open(false);
@@ -3260,7 +3250,7 @@ function screen(b,note) {
     const g = geo();
     return {x:g.x+b.x*g.sx,y:g.y+b.y*g.sy,r:b.r*Math.min(g.sx,g.sy)};
   }
-  return b.rise?.position ?? b;
+  return b.rise?.position ?? (arrival ? arrivalBubble(b) : b);
 }
 
 const REMINDER_RISE_MS = 3600;
@@ -3275,7 +3265,7 @@ function startReminderFlights(moves) {
   for (const bubble of balls) {
     if (!moves.has(bubble.id)) continue;
     const bottleId = moves.get(bubble.id);
-    const rise = bubble.rise = {bottleId, fromEdge:bottleScroll.inert, age:-Math.min(index++,6)*380};
+    const rise = bubble.rise = {bottleId, fromEdge:mailMode || bottleScroll.inert, age:-Math.min(index++,6)*380};
     const source = sources?.get(bubble.id);
     if (source && bottleId === selectedBottle) {
       rise.exit = {source, age:-Math.min(exitIndex++,6)*520};
@@ -3312,7 +3302,7 @@ function updateReminderFlights(ms) {
       const deck = bottleScroll.getBoundingClientRect();
       const icon = deckButtons.get(rise.bottleId)?.querySelector('svg')?.getBoundingClientRect();
       const center = icon && icon.left + icon.width/2;
-      const tucked = rise.fromEdge || bottleScroll.inert;
+      const tucked = rise.fromEdge || mailMode || bottleScroll.inert;
       const left = !tucked && (!icon || center < deck.left);
       const outside = tucked || left || center > deck.right;
       rise.origin = {
@@ -4076,7 +4066,7 @@ function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (bottleScroll.inert) return null;
   if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
   let nearby = null;
-  for (const [id, button] of deckButtons) {
+  for (const [id, button] of deckMap()) {
     const svg = button.firstElementChild;
     const rect = svg.getBoundingClientRect();
     if (x < rect.left-dropPadding || x > rect.right+dropPadding ||
@@ -4108,7 +4098,7 @@ bottleScroll.addEventListener('scroll', () => {
     bottleBarUntil = now + BOTTLE_BAR_MS;
     deckInputUntil = now + 180;
   }
-  const target = held?.drag && deckButtons.get(highlightedBottle);
+  const target = held?.drag && deckMap().get(highlightedBottle);
   if (target) positionBottleTooltip(target, 65);
   else hideBottleTooltip();
 });
@@ -4116,19 +4106,21 @@ let deckClickAfter = 0;
 let deckGesture = null;
 bottleScroll.addEventListener('pointerdown', event => {
   if (gesture || held || !event.isPrimary || event.button !== 0) return;
-  if (event.pointerType !== 'mouse' && !event.target.closest('.bottle-item')) return;
-  deckGesture = { id: event.pointerId, x: event.clientX, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
+  deckGesture = { id: event.pointerId, x: event.clientX, y:event.clientY, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
 });
 bottleScroll.addEventListener('pointermove', event => {
   const g = deckGesture;
   if (!g || g.id !== event.pointerId || !(event.buttons & 1)) return;
   const distance = event.clientX - g.x;
-  if (!g.drag && Math.abs(distance) < 8) return;
+  const vertical=event.clientY-g.y;
+  if (!g.drag && Math.max(Math.abs(distance),Math.abs(vertical))<8) return;
   if (!g.drag) {
+    g.vertical=Math.abs(vertical)>Math.abs(distance);
     g.drag = true;
     bottleScroll.setPointerCapture(event.pointerId);
     bottleScroll.classList.add('dragging');
   }
+  if (g.vertical) return;
   const elapsed = event.timeStamp - g.time;
   if (elapsed > 0) g.velocity = (g.lastX - event.clientX) / elapsed;
   g.lastX = event.clientX;
@@ -4140,7 +4132,9 @@ function endDeckGesture(event) {
   if (g?.id !== event.pointerId) return;
   if (event.type === 'lostpointercapture' && event.target !== bottleScroll) return;
   if (g.drag) {
-    if (event.type === 'pointerup' && event.pointerType !== 'mouse' && event.timeStamp - g.time < 80) {
+    if (g.vertical) {
+      if (event.type==='pointerup' && Math.abs(event.clientY-g.y)>=30) switchDeck(event.clientY<g.y);
+    } else if (event.type === 'pointerup' && event.pointerType !== 'mouse' && event.timeStamp - g.time < 80) {
       const distance = clamp(g.velocity * 140, -bottleScroll.clientWidth, bottleScroll.clientWidth);
       bottleScroll.scrollBy({ left: distance, behavior: 'smooth' });
     }
@@ -4157,9 +4151,9 @@ bottleScroll.addEventListener('lostpointercapture', endDeckGesture);
 let highlightedBottle = null;
 function highlightBottle(id) {
   if (highlightedBottle === id) return;
-  deckButtons.get(highlightedBottle)?.classList.remove('drop-target');
+  deckMap().get(highlightedBottle)?.classList.remove('drop-target');
   highlightedBottle = id;
-  const target = deckButtons.get(id);
+  const target = deckMap().get(id);
   bottleScroll.classList.toggle('targeting', !!target);
   bottleTooltip.classList.toggle('drop-label', !!target);
   if (!target) {
@@ -4167,7 +4161,7 @@ function highlightBottle(id) {
     return;
   }
   target.classList.add('drop-target');
-  showBottleTooltip(target, bottles.find(bottle => bottle.id === id).name, 65);
+  showBottleTooltip(target,mailMode?uiDate(calendarHistory.date(id),'detail'):bottles.find(bottle => bottle.id === id).name,65);
 }
 
 const depositShrinkMs = 240;
@@ -4510,7 +4504,9 @@ bubbleStage.onpointerup = event => {
     returnFromBottle(record, drag.b, point, bottleCap(geo()));
   } else {
     if (!inside && destination !== null) {
-      change(record, 'jar', destination);
+      if (mailMode) {
+        if (!depositMail(record,destination)) return;
+      } else change(record, 'jar', destination);
       animateBottleDeposit(record, drag.b, drag.preview || point, destination);
     } else if (drag.drag && performance.now()-drag.lastMove < 90 &&
                !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -4528,7 +4524,7 @@ cv.oncontextmenu = event => event.preventDefault();
 
 
 function animateBottleDeposit(record, bubble, point, destination) {
-  const thumbnail = deckButtons.get(destination);
+  const thumbnail = deckMap().get(destination);
   if (!thumbnail || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const stage = $('stage');
   const canvas = $('stage').getBoundingClientRect();
@@ -4603,7 +4599,7 @@ let previewElapsed=0, previewRemainder=0;
 const visiblePreviews=[];
 function updateBottleScenes(ms,dt) {
   const neighborId=adjacentBottle()?.id;
-  const deckVisible=!bottleScroll.inert && zoom<1;
+  const deckVisible=!mailMode && !bottleScroll.inert && zoom<1;
   previewElapsed=deckVisible ? previewElapsed+ms : 0;
   if (!deckVisible) previewRemainder=0;
   const refresh=previewElapsed+previewRemainder>=previewInterval;
@@ -4655,7 +4651,7 @@ function updateBottleScenes(ms,dt) {
 }
 
 function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);
-  const paused=tab!=='bubble'||memoSheet.open||!$('bottle-modal').hidden;
+  const paused=tab!=='bubble'||mailEditor.open||memoSheet.open||!$('bottle-modal').hidden;
   if (paused || editingTask?.bubbleOrigin) {
     waves.length=0;
     drawWater();
@@ -4666,8 +4662,10 @@ function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-l
     if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;
     Object.assign(editingTask, {frozenWidth:w, frozenHeight:h});
   }
+  playMailArrival(ms);
   advanceWater(ms);
   scrollDeckDuringDrag(dt);zoom+=(Number(inside)-zoom)*.13*dt;if(Math.abs(zoom-Number(inside))<.001)zoom=Number(inside);activeSceneTime+=ms;if(zoom<1)layout(balls,activeSceneTime,dt,false);updateReminderFlights(ms);updateBottleScenes(ms,dt);c.clearRect(canvasLeft,0,canvasWidth,h);$('bottle-deck').style.opacity=1-zoom;if(zoom<1){balls.forEach(b=>{if(!(held?.b===b&&held.drag))draw(b,false,1-zoom)});if(!balls.length&&!pops.length){c.save();c.globalAlpha=1-zoom;c.fillStyle='#89aaa0';c.textAlign='center';c.font='20px system-ui';c.fillText(tr('All clear'),w/2,h*.43);c.restore()}}drawEditBubble();bottle(dt);drawBottleFlights(ms);if(held?.drag&&!inside)draw(held.b,false);drawBursts(t);
+  drawMailArrival();
   drawWater();
 }
 resize();

@@ -45,6 +45,7 @@ function createCalendar(getLive, editTask, wrapRow) {
     const version = ++detailVersion;
     selected = day;
     list.inert = true;
+    calendarMail(day);
     byId('calendar-date').textContent = uiDate(date(day), 'full');
     for (const cell of days.children) cell.setAttribute('aria-pressed', cell.dataset.day === day);
     try {
@@ -76,6 +77,10 @@ function createCalendar(getLive, editTask, wrapRow) {
       if (day > today) button.className = 'future';
       const circle = document.createElement('span');
       circle.textContent = number;
+      if (mailFor(day)) {
+        button.classList.add('has-mail');
+        button.setAttribute('aria-label',button.getAttribute('aria-label')+', '+mailText('Bottle Mail','ボトルメール'));
+      }
       button.append(circle);
       button.onclick = () => select(day);
       fragment.append(button);

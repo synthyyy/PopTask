@@ -1,0 +1,65 @@
+#mail-switch {
+  position:absolute; right:0; bottom:0; width:44px; height:34px; padding:0;
+  color:var(--subtle,#617994); background:none; pointer-events:auto;
+  display:grid; place-items:center; touch-action:manipulation;
+}
+#mail-switch svg {width:19px;height:19px}
+#mail-switch[aria-pressed=true],.mail-icon {color:#428c89}
+.dark .mail-icon,.dark #mail-switch[aria-pressed=true] {color:#84cfc2}
+#bottle-deck[aria-hidden=true] #mail-switch {pointer-events:none}
+#bottle-deck {--deck-center:max(54px,calc(3px + (var(--bottle-item-width) - 4px) * 91 / 116))}
+#mail-track {display:flex;gap:var(--bottle-gap)}
+#mail-track:not(:empty) {margin-right:var(--bottle-gap)}
+#mail-track[hidden],#bottle-track[hidden] {display:none}
+#bottle-scroll,#add-bottle {touch-action:none}
+.mail-icon .bottle-badge {background:#428c89}
+.mail-label {
+  position:absolute;top:55%;left:4%;width:92%;font:650 12px/1.55 system-ui;
+  background:var(--surface,white);border:1px solid currentColor;border-radius:5px;
+  pointer-events:none;font-variant-numeric:tabular-nums
+}
+#calendar-days .has-mail span::before {
+  content:"";position:absolute;top:0;right:0;width:10px;height:7px;
+  border-radius:2px;background:linear-gradient(32deg,transparent 46%,white 48% 53%,transparent 55%) left top/50% 70% no-repeat,
+  linear-gradient(-32deg,transparent 46%,white 48% 53%,transparent 55%) right top/50% 70% no-repeat,#428c89;
+  box-shadow:0 0 0 1.5px var(--page,#f7f8fb)
+}
+#calendar-mail:not([hidden]) {
+  display:flex;align-items:center;gap:10px;padding:9px 14px;margin:10px 0 16px;
+  width:100%;border-radius:15px;background:#56b4a91c;text-align:left;font-size:14px
+}
+#calendar-mail svg {width:21px;height:34px}
+#calendar-mail b {margin-left:auto;font:500 22px system-ui}
+#mail-editor {
+  box-sizing:border-box;color:var(--ink,#34465f);background:var(--page,#f7f8fb);
+  border:0;padding:0 18px 18px;width:min(428px,calc(100vw - 24px));
+  max-height:85dvh;overflow-y:auto;overscroll-behavior:contain;
+  border-radius:24px;box-shadow:0 16px 55px #132a4933;margin:auto;
+}
+#mail-editor::backdrop {background:#14243d60}
+body:has(#mail-editor[open]) {overflow:hidden}
+#mail-editor header,.mail-row,#mail-add {display:flex;align-items:center;gap:10px}
+#mail-editor header {position:sticky;top:0;padding:14px 0;background:var(--page,#f7f8fb);z-index:1}
+#mail-editor header svg {width:25px;height:39px}
+#mail-editor h2 {font-size:18px;margin:0;flex:1}
+#mail-editor h3 {font-size:13px;margin:18px 4px 6px;color:var(--subtle,#617994)}
+#mail-editor button {background:none;color:inherit;font:600 15px system-ui;min-height:40px;padding:0 6px}
+#mail-editor .mail-primary {color:white;background:#337a76;border-radius:13px;padding:0 14px}
+.mail-group {background:var(--surface,#fff);border-radius:16px;padding:0 12px}
+.mail-row {min-height:49px;font-size:14px;overflow-wrap:anywhere}
+.mail-row+.mail-row {border-top:1px solid var(--line,#e7ebf0)}
+.mail-row>span,.mail-row>input[type=text],#mail-add input {min-width:0;flex:1;text-align:left}
+#mail-editor input {font:400 16px system-ui;color:inherit;background:transparent;border:none;min-width:0;padding:6px 0}
+#mail-editor input[type=date] {width:155px;text-align:right}
+#mail-editor input[type=checkbox] {appearance:none;width:44px;height:26px;border-radius:22px;background:var(--switchOff,#c0ccda);padding:3px;margin:0}
+#mail-editor input[type=checkbox]::before {content:"";display:block;width:20px;height:20px;border-radius:50%;background:white}
+#mail-editor input:checked {background:#428c89}
+#mail-editor input:checked::before {transform:translateX(18px)}
+#mail-editor .mail-row button {width:40px;font-size:20px;color:var(--subtle,#617994)}
+#mail-editor .mail-row button[aria-pressed=true] {color:#428c89}
+#mail-editor small {display:block;color:var(--subtle,#617994);font-size:12px;line-height:1.5;margin:4px 0}
+#mail-editor #mail-delete,#mail-editor #mail-error {color:var(--danger,#b34950)}
+#mail-editor #mail-delete {margin-top:14px}
+#mail-add {margin-top:10px}
+#mail-add input {padding:10px 12px!important;background:var(--surface,white)!important;border-radius:13px}
+#mail-add button {font-size:21px}

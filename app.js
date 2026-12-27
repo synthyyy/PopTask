@@ -208,8 +208,9 @@ let bottleSlide = 0; // Horizontal offset in canvas widths.
 function adjacentBottle() {
   if (!bottleSlide) return null;
   if (undoSlideFrom) return undoSlideFrom;
-  const index = bottles.findIndex(item => item.id === selectedBottle);
-  return index < 0 ? null : bottles[index - Math.sign(bottleSlide)];
+  const pages=deckPages();
+  const index = pages.findIndex(item => item.id === selectedBottle);
+  return index < 0 ? null : pages[index - Math.sign(bottleSlide)];
 }
 const editBottle = $('edit-bottle');
 const editTasks = $('edit-tasks');
@@ -517,7 +518,10 @@ function leaveBubbleView() {
   if (tab !== 'bubble' || editingData() || $('input').value ||
       document.querySelector('dialog[open], .entry-toggle.has-options')) return;
   deckGesture = null;
+  deckStrip.style.removeProperty('transform');
+  deckStrip.style.removeProperty('opacity');
   open(false);
+  if (mailMode) switchDeck(false,0);
   zoom = bottlePull = 0;
   bottleFlights = [];
   $('bottle-deck').style.opacity = 1;
@@ -537,7 +541,7 @@ function setDeckClosed(closed) {
 setDeckClosed(true);
 $('mail-switch').onclick=()=>switchDeck(!mailMode);
 deckToggle.onclick = () => {
-  if (inside || held || gesture || deckGesture) return;
+  if (inside || held || gesture || deckGesture || performance.now()<deckClickAfter) return;
   hideBottleTooltip();
   saveDeckPosition();
   setDeckClosed(!bottleScroll.inert);
@@ -545,6 +549,26 @@ deckToggle.onclick = () => {
 const bottleCount = $('bottle-count');
 bottleCount.innerHTML = deckBottleSvg() + '<span class="bottle-badge"></span>';
 
+
+function syncMiniatures(item,scene,id) {
+  // Reconcile miniatures separately from the counter and List.
+  const miniatures = item.querySelector('.mini-notes');
+  const entries = new Map([...miniatures.children].map(svg => [Number(svg.dataset.id), svg]));
+  for (const bubble of scene.bubbles) {
+    let svg = entries.get(bubble.id);
+    if (svg) entries.delete(bubble.id);
+    else {
+      svg = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      svg.dataset.id = bubble.id;
+      svg.innerHTML = '<circle r="1" fill="currentColor" fill-opacity=".24" stroke="currentColor" stroke-width=".15" stroke-opacity=".4"/>' +
+        '<g class="glass-light" fill="url(#glass-deck-' + id + ')" style="animation-delay:-' + bubble.id%9 + 's">' +
+        '<circle cx=".39" cy="-.43" r=".43"/><circle cx="-.3" cy=".55" r=".32"/></g>';
+      miniatures.append(svg);
+    }
+    bubble.miniature = svg;
+  }
+  for (const svg of entries.values()) svg.remove();
+}
 
 function renderDeck() {
   bottleCount.lastElementChild.textContent = bottles.length;
@@ -569,23 +593,7 @@ function renderDeck() {
       bottleTrack.insertBefore(item, bottleTrack.children[index] ?? null);
     }
 
-    // Reconcile miniatures separately from the counter and List.
-    const miniatures = item.querySelector('.mini-notes');
-    const entries = new Map([...miniatures.children].map(svg => [Number(svg.dataset.id), svg]));
-    for (const bubble of scene.bubbles) {
-      let svg = entries.get(bubble.id);
-      if (svg) entries.delete(bubble.id);
-      else {
-        svg = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        svg.dataset.id = bubble.id;
-        svg.innerHTML = '<circle r="1" fill="currentColor" fill-opacity=".24" stroke="currentColor" stroke-width=".15" stroke-opacity=".4"/>' +
-          '<g class="glass-light" fill="url(#glass-deck-' + bottle.id + ')" style="animation-delay:-' + bubble.id%9 + 's">' +
-          '<circle cx=".39" cy="-.43" r=".43"/><circle cx="-.3" cy=".55" r=".32"/></g>';
-        miniatures.append(svg);
-      }
-      bubble.miniature = svg;
-    }
-    for (const svg of entries.values()) svg.remove();
+    syncMiniatures(item,scene,bottle.id);
   }
   renderMailDeck();
   if (firstPaint && !mailMode) restoreDeckPosition();
@@ -1145,6 +1153,7 @@ editTasks.onclick = () => {
 };
 editBottle.onclick = event => {
   if (held || gesture || bottleSwipe || bottleSlide || (event.detail && capSwipeMoved)) return;
+  if (inside && mailMode) return openMail(selectedBottle);
   const bottle = inside ? bottles.find(b => b.id === selectedBottle) : null;
   if (bottle) showBottleEditor(bottle, event.currentTarget);
 };
@@ -1758,9 +1767,11 @@ function sync(write = true, reminderMoves = null) {
   syncEditBubble();
   scheduleResetBadge();
   syncBadge();
+  const mailDays=new Set(mailMode ? mails.map(m=>m.day) : []);
   for (const id of bottleScenes.keys()) {
-    if (!stored.has(id)) bottleScenes.delete(id);
+    if (!stored.has(id) && !mailDays.has(id)) bottleScenes.delete(id);
   }
+  syncMailScenes();
   for (const [id, tasks] of stored) {
     const scene = bottleScenes.get(id) ?? { time: 0, bubbles: [] };
     scene.bubbles = reconcileBubbles(scene.bubbles, tasks, true);
@@ -2618,7 +2629,7 @@ function open(value, id = selectedBottle) {
   }
   hideBottleTooltip();
   if (value) {
-    const origin = deckButtons.get(id)?.querySelector('svg').getBoundingClientRect();
+    const origin = deckMap().get(id)?.querySelector('svg').getBoundingClientRect();
     const canvas = $('stage').getBoundingClientRect();
     if (!origin) return;
     selectedBottle = id;
@@ -2693,10 +2704,11 @@ function updateUndoButton() {
 }
 
 async function slideForUndo(target) {
-  const from = bottles.findIndex(b => b.id === selectedBottle);
-  const to = bottles.findIndex(b => b.id === target);
+  const pages=deckPages();
+  const from = pages.findIndex(b => b.id === selectedBottle);
+  const to = pages.findIndex(b => b.id === target);
   if (to < 0 || from === to) return;
-  const previous = bottles[from];
+  const previous = pages[from];
   open(true, target);
   if (reduceMotion.matches) return;
   // Slide directly from the visible bottle, even across skipped bottles.
@@ -2779,7 +2791,7 @@ undoButton.onclick = async () => {
     mails=restored.pending;
   }
   arrival=pendingArrival=null;
-  if (!bottles.some(bottle => bottle.id === selectedBottle)) {
+  if (!deckPages().some(bottle => bottle.id === selectedBottle)) {
     selectedBottle = bottles[0]?.id ?? null;
     open(false);
   }
@@ -2792,6 +2804,16 @@ undoButton.onclick = async () => {
   revealRestoredRows(rowSizes);
 };
 function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) {
+  const envelope=mailMode && inside && mailFor(bottleId);
+  if (envelope) {
+    const before=taskSnapshot();
+    const task={name,id:uid++,auto,color,memo,...schedule};
+    envelope.order=mailOrder(envelope);
+    envelope.items.push(task);
+    envelope.order=mailOrder(envelope);
+    commitMail(before);
+    return task;
+  }
   save();
   const task = { name, id: uid++, auto, color, memo, ...schedule };
   assignLocation(task, bottleId == null ? 'active' : 'jar', bottleId);
@@ -3059,7 +3081,8 @@ function setupSettings() {
         });
       }
       recolor(balls);
-      for (const scene of bottleScenes.values()) recolor(scene.bubbles);
+      for (const [id,scene] of bottleScenes) if (!mailFor(id)) recolor(scene.bubbles);
+      if (mailMode) sync(false);
     }
     renderOptions();
   }
@@ -3078,7 +3101,7 @@ function setupSettings() {
 }
 setupSettings();
 
-function setupTaskEntry(toggle, destination, input, onAdded) {
+function setupTaskEntry(toggle, destination, input, onAdded, saveEntry) {
   toggle.setAttribute('aria-expanded','false');
   toggle.setAttribute('aria-haspopup','dialog');
   let sheet, panel, options, sheetName, localize;
@@ -3112,13 +3135,15 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
     }
     const {memo,color,auto,repeatDays,dueDate,remindDays} = options?.values() ?? {};
     const schedule = dueDate ? {dueDate,remindDays,reminded:false} : {};
+    if (saveEntry && !saveEntry({name,color,memo,auto,repeatDays,...schedule})) return false;
     dismiss();
     if (input) input.value = '';
     sheet = panel = options = sheetName = null;
     toggle.classList.remove('has-options');
-    addTask(name,destination(),color,memo,auto,{...schedule,repeatDays});
+    if (!saveEntry) addTask(name,destination(),color,memo,auto,{...schedule,repeatDays});
     onAdded?.();
-    if (dueDate) checkReminders();
+    if (dueDate && !saveEntry) checkReminders();
+    return true;
   }
   if (input) input.form.onsubmit = submit;
   toggle.onclick = () => {
@@ -3131,7 +3156,7 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
       panel.className = 'entry-options bottle-form';
       panel.tabIndex = -1;
       panel.autofocus = true;
-      panel.id = input ? 'new-task-options' : 'new-task-options-' + destination();
+      panel.id = saveEntry ? 'mail-task-options' : input ? 'new-task-options' : 'new-task-options-' + destination();
       sheet.append(panel);
       panel.innerHTML = '<button class="close-editor" type="button" aria-label="Close"></button>' +
         '<div class="entry-heading"><svg class="entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1Zm10-10 4 4"/></svg>' +
@@ -3155,6 +3180,7 @@ function setupTaskEntry(toggle, destination, input, onAdded) {
     }
     show();
   };
+  return ()=>submit({preventDefault(){}});
 }
 
 setupQuickEntry($('task-entry'), $('input'));
@@ -3939,7 +3965,7 @@ function drawBottleCap(g, bottle, scale) {
   }
   c.beginPath();
   c.roundRect(-cap.width / 2, -cap.height / 2, cap.width, cap.height, 4);
-  c.fillStyle = preferences.dark ? '#101925' : '#f7f8fb';
+  c.fillStyle = mailMode ? (preferences.dark?'#57432e':'#f3dcbc') : preferences.dark ? '#101925' : '#f7f8fb';
   c.fill();
   c.stroke();
   if (zoom > .75) {
@@ -3961,14 +3987,16 @@ function drawBottleCap(g, bottle, scale) {
 
 function drawBottlePosition() {
   const now = performance.now();
-  if (inside ? bottleSwipe?.axis === 'horizontal' : deckGesture?.drag) {
+  if (inside ? bottleSwipe?.axis === 'horizontal' : deckGesture?.drag && !deckGesture.vertical) {
     bottleBarUntil = now + BOTTLE_BAR_MS;
   }
-  if (now >= bottleBarUntil || bottlePull || (inside ? bottles.length < 2 : bottleScroll.inert)) return;
+  if (now >= bottleBarUntil || bottlePull || (!inside && bottleScroll.inert)) return;
   let x = w/2, y = h - 12, fraction, position;
   if (inside) {
-    fraction = 1 / bottles.length;
-    position = (bottles.findIndex(item => item.id === selectedBottle) - bottleSlide) / (bottles.length - 1);
+    const pages=deckPages();
+    if (pages.length<2) return;
+    fraction = 1 / pages.length;
+    position = (pages.findIndex(item => item.id === selectedBottle) - bottleSlide) / (pages.length - 1);
   } else {
     const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
     if (range <= 0) return;
@@ -4002,8 +4030,9 @@ function bottle(dt) {
     bottleSlide *= Math.pow(.68, dt);
     if (Math.abs(bottleSlide) < .005 || reduceMotion.matches) bottleSlide = 0;
   }
-  const selected = bottles.find(item => item.id === selectedBottle);
-  if (!selected || zoom === 0) return;
+  if (!zoom) return;
+  const selected = deckPages().find(item => item.id === selectedBottle);
+  if (!selected) return;
   drawBottlePage(selected, bottleSlide);
   const neighbor = adjacentBottle();
   if (neighbor) drawBottlePage(neighbor, bottleSlide - Math.sign(bottleSlide));
@@ -4104,11 +4133,14 @@ bottleScroll.addEventListener('scroll', () => {
 });
 let deckClickAfter = 0;
 let deckGesture = null;
-bottleScroll.addEventListener('pointerdown', event => {
+const deckSurface=$('bottle-deck');
+const deckStrip=bottleScroll.querySelector('.deck-strip');
+deckSurface.addEventListener('pointerdown', event => {
   if (gesture || held || !event.isPrimary || event.button !== 0) return;
+  if (inside || bottleScroll.inert || event.target.closest('#mail-switch')) return;
   deckGesture = { id: event.pointerId, x: event.clientX, y:event.clientY, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
 });
-bottleScroll.addEventListener('pointermove', event => {
+deckSurface.addEventListener('pointermove', event => {
   const g = deckGesture;
   if (!g || g.id !== event.pointerId || !(event.buttons & 1)) return;
   const distance = event.clientX - g.x;
@@ -4117,10 +4149,17 @@ bottleScroll.addEventListener('pointermove', event => {
   if (!g.drag) {
     g.vertical=Math.abs(vertical)>Math.abs(distance);
     g.drag = true;
-    bottleScroll.setPointerCapture(event.pointerId);
+    deckSurface.setPointerCapture(event.pointerId);
     bottleScroll.classList.add('dragging');
   }
-  if (g.vertical) return;
+  if (g.vertical) {
+    if (!reduceMotion.matches) {
+      g.pull=48*Math.tanh(vertical/65);
+      deckStrip.style.transform='translateY('+g.pull+'px)';
+      deckStrip.style.opacity=1-Math.abs(g.pull)/74;
+    }
+    return;
+  }
   const elapsed = event.timeStamp - g.time;
   if (elapsed > 0) g.velocity = (g.lastX - event.clientX) / elapsed;
   g.lastX = event.clientX;
@@ -4130,10 +4169,14 @@ bottleScroll.addEventListener('pointermove', event => {
 function endDeckGesture(event) {
   const g = deckGesture;
   if (g?.id !== event.pointerId) return;
-  if (event.type === 'lostpointercapture' && event.target !== bottleScroll) return;
+  if (event.type === 'lostpointercapture' && event.target !== deckSurface) return;
   if (g.drag) {
     if (g.vertical) {
-      if (event.type==='pointerup' && Math.abs(event.clientY-g.y)>=30) switchDeck(event.clientY<g.y);
+      const dy=event.clientY-g.y;
+      deckStrip.style.removeProperty('transform');
+      deckStrip.style.removeProperty('opacity');
+      if (event.type==='pointerup' && Math.abs(dy)>=18) switchDeck(!mailMode,Math.sign(dy));
+      else if (g.pull) settleDeck(g.pull);
     } else if (event.type === 'pointerup' && event.pointerType !== 'mouse' && event.timeStamp - g.time < 80) {
       const distance = clamp(g.velocity * 140, -bottleScroll.clientWidth, bottleScroll.clientWidth);
       bottleScroll.scrollBy({ left: distance, behavior: 'smooth' });
@@ -4144,9 +4187,9 @@ function endDeckGesture(event) {
   }
   deckGesture = null;
 }
-bottleScroll.addEventListener('pointerup', endDeckGesture);
-bottleScroll.addEventListener('pointercancel', endDeckGesture);
-bottleScroll.addEventListener('lostpointercapture', endDeckGesture);
+deckSurface.addEventListener('pointerup', endDeckGesture);
+deckSurface.addEventListener('pointercancel', endDeckGesture);
+deckSurface.addEventListener('lostpointercapture', endDeckGesture);
 
 let highlightedBottle = null;
 function highlightBottle(id) {
@@ -4404,6 +4447,10 @@ function holdTint(b) {
 function editHeldBubble(press) {
   if (held !== press || press.drag) return;
   endCanvasDrag();
+  if (inside && mailMode) {
+    consumeEditorPress(press.id);
+    return openMail(selectedBottle);
+  }
   const task = records.find(item => item.id === press.b.id);
   if (!task || document.hidden || tab !== 'bubble' || editingData()) return;
   consumeEditorPress(press.id);
@@ -4492,11 +4539,21 @@ bubbleStage.onpointerup = event => {
       return;
     }
     endCanvasDrag();
+    if (inside && mailMode) return openMail(selectedBottle);
     return pop(drag.b);
   }
   const record = records.find(task => task.id === drag.b.id);
   const destination = inside ? null : bottleAt(event.clientX, event.clientY)?.id ?? null;
   endCanvasDrag();
+  if (inside && mailMode) {
+    if (dy<=-24 && (drag.reachedCap || crossesCap(drag,point))) {
+      const mail=mailFor(selectedBottle);
+      const before=taskSnapshot();
+      releaseReservation(mail,drag.b.id,true);
+      commitMail(before);
+    }
+    return;
+  }
   if (!record) return;
   const cap = inside ? exitBounds() : null;
   if (inside && dy <= -24 && point.y <= cap.y + cap.height &&
@@ -4599,7 +4656,7 @@ let previewElapsed=0, previewRemainder=0;
 const visiblePreviews=[];
 function updateBottleScenes(ms,dt) {
   const neighborId=adjacentBottle()?.id;
-  const deckVisible=!mailMode && !bottleScroll.inert && zoom<1;
+  const deckVisible=!bottleScroll.inert && zoom<1;
   previewElapsed=deckVisible ? previewElapsed+ms : 0;
   if (!deckVisible) previewRemainder=0;
   const refresh=previewElapsed+previewRemainder>=previewInterval;
@@ -4618,7 +4675,7 @@ function updateBottleScenes(ms,dt) {
       layout(scene.bubbles,scene.time,dt,true);
     }
     if (!bounds || !scene.bubbles.length) continue;
-    const button=deckButtons.get(id);
+    const button=deckMap().get(id);
     const rect=button?.getBoundingClientRect();
     const visible=rect && rect.right>=bounds.left && rect.left<=bounds.right;
     if (scene.previewVisible!==visible) {
@@ -4636,7 +4693,9 @@ function updateBottleScenes(ms,dt) {
       const radius=Math.min(10,bubble.r*.44);
       const rx=radius*(bubble.shape[0]+bubble.shape[24])/2;
       const ry=radius*.64*(bubble.shape[12]+bubble.shape[36])/2;
-      const transform='translate('+bubble.x.toFixed(1)+' '+bubble.y.toFixed(1)+') scale('+rx.toFixed(2)+' '+ry.toFixed(2)+')';
+      const x=mailMode ? 50+(bubble.x-50)*.79 : bubble.x;
+      const y=mailMode ? 55+(bubble.y-31)*.52 : bubble.y;
+      const transform='translate('+x.toFixed(1)+' '+y.toFixed(1)+') scale('+rx.toFixed(2)+' '+ry.toFixed(2)+')';
       if (oval.lastTransform!==transform) {
         oval.setAttribute('transform',transform);
         oval.lastTransform=transform;

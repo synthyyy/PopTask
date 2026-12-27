@@ -486,7 +486,7 @@ html:lang(ja) .reset-clock{font-size:12px}
   <div id="calendar-days" aria-labelledby="calendar-month" role="group"></div>
   </div>
   <section class="day-detail" aria-labelledby="calendar-date">
-    <h2 id="calendar-date"></h2><button id="calendar-mail" type="button" hidden></button>
+    <h2 id="calendar-date"></h2><button id="calendar-mail" type="button" hidden></button><div id="calendar-reservations"></div>
     <h3>Completed</h3>
     <div id="calendar-completed" aria-live="polite"></div>
   </section>
@@ -638,19 +638,34 @@ html:lang(ja) .reset-clock{font-size:12px}
   </div>
 </form></div>
 <dialog id="mail-editor" aria-labelledby="mail-title">
-  <header><span id="mail-symbol" class="mail-icon"></span><h2 id="mail-title"></h2><button type="button" id="mail-close"></button></header>
-  <div class="mail-group">
-    <label class="mail-row"><span id="mail-date-label"></span><input id="mail-date" type="date" required></label>
-    <label class="mail-row"><span id="mail-repeat-label"></span><input id="mail-repeat" role="switch" type="checkbox"></label>
+  <header><h2 id="mail-title"></h2><button type="button" id="mail-close" autofocus>
+    <svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" fill="none"><path d="M5 12l5 5L20 6"/></svg>
+  </button></header>
+  <div id="mail-scroll">
+    <div class="mail-group">
+      <label class="mail-row"><span id="mail-date-label"></span><input id="mail-date" type="date" required></label>
+      <label class="mail-row"><span id="mail-repeat-label"></span><input id="mail-repeat" role="switch" type="checkbox"></label>
+    </div>
+    <small id="mail-hint"></small>
+    <p id="mail-error" role="alert" hidden></p>
+    <h3 id="mail-items-title"></h3>
+    <div id="mail-items" class="mail-group"></div>
+    <section id="mail-deadlines"><h3></h3><div class="mail-group"></div></section>
+    <section id="mail-repeats"><h3></h3><div class="mail-group"></div></section>
   </div>
-  <small id="mail-hint"></small>
-  <p id="mail-error" role="alert" hidden></p>
-  <h3 id="mail-items-title"></h3>
-  <div id="mail-items" class="mail-group"></div>
-  <form id="mail-add"><input id="mail-input" required maxlength="200" enterkeyhint="done"><button class="mail-primary">+</button></form>
-  <section id="mail-options"><h3 id="mail-options-title"></h3><div id="mail-candidates" class="mail-group"></div></section>
-  <button id="mail-create" class="mail-primary" type="button"></button>
-  <button id="mail-delete" type="button"></button>
+  <div class="bottle-actions controls">
+    <button id="mail-undo" type="button" class="editor-undo"></button>
+    <form id="mail-add" class="task-entry">
+      <input id="mail-input" maxlength="200" enterkeyhint="done" autocomplete="off">
+      <button type="button" class="entry-toggle"></button>
+      <button type="submit"></button>
+    </form>
+    <button id="mail-delete" type="button" class="editor-trash"></button>
+  </div>
+</dialog>
+<dialog id="mail-confirm" aria-labelledby="mail-question">
+  <h2 id="mail-question"></h2><p id="mail-warning"></p>
+  <div><button id="mail-cancel" type="button" autofocus></button><button id="mail-discard" type="button"></button></div>
 </dialog>
 <div class="celebration" id="celebration" role="status"></div><script>
 (() => {

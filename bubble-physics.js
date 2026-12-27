@@ -34,7 +34,7 @@ const bubblePhysics = (() => {
   const correction = .8, maxPasses = 3, recoveryStiffness = .035;
   const contactGapMs = 180;
   // Times are in 60 Hz steps. Slide speed is relative to normal propulsion.
-  const unstick = {waitMs:2500, tolerancePx:2, routeSteps:96, recentContactMs:360, slide:.65, pressure:.075};
+  const unstick = {waitMs:2500, tolerancePx:1, routeSteps:96, slide:.65, pressure:.075};
   const circle = new Float64Array(dirs.flat());
   const compliance = [1.5, 1.2, .9]; // Small (including edit), medium, large.
   const impactSpeedScale = 1.5;
@@ -48,7 +48,7 @@ const bubblePhysics = (() => {
     b.motion = {
       x:Math.cos(angle), y:Math.sin(angle), turn:0, next:0, target:0, squeezeX:0, squeezeY:0,
       active:false, resistance:0, hit:new Float32Array(N), spring:new Float32Array(N),
-      clock:0, contacts:new WeakMap(), walls:new Map(),
+      clock:0, stillPairs:new WeakMap(), stalledWith:[], contacts:new WeakMap(), walls:new Map(),
       base:new Float64Array(N).fill(1), impact:0, flex:null,
       blocked:0, slideX:0, slideY:0,
       profile:new Float32Array(N), load:new Float32Array(N),
@@ -827,22 +827,15 @@ const bubblePhysics = (() => {
 
   // Rank only the connected cluster around the stalled task, in screen order.
   function startEscape(stalled,group,box) {
-    const {rx,ry,unit}=box;
     const cluster=new Set([stalled]);
     for (const a of cluster) {
       if (a.motion.escape) return true;
-      for (const o of group) {
-        if (cluster.has(o) || o.edit || o.fresh || !o.r) continue;
-        const gap=Math.hypot((o.x-a.x)/rx,(o.y-a.y)/ry)-a.r-o.r;
-        if (gap<=Math.max(3*unit,.08*Math.min(a.r,o.r))) cluster.add(o);
-      }
+      for (const o of a.motion.stalledWith) cluster.add(o);
     }
-    if (cluster.size<2) return false;
     const ordered=[...cluster].sort((a,b)=>a.y-b.y || a.x-b.x);
-    let chosen, route, best=-Infinity, waiting=false;
+    let chosen, route, best=-Infinity;
     for (let i=Math.floor((ordered.length-1)/2);i<=Math.floor(ordered.length/2);i++) {
-      const candidate=ordered[i], motion=candidate.motion;
-      if (!motion.stalled) { waiting=true; continue; }
+      const candidate=ordered[i];
       const option=escapeRoute(candidate,group,box);
       if (option && option.room>best) {
         chosen=candidate;
@@ -850,23 +843,20 @@ const bubblePhysics = (() => {
         best=option.room;
       }
     }
-    // Do not nudge the outer tasks while the median is still moving.
-    if (!chosen) return waiting;
+    if (!chosen) return false;
     beginEscape(chosen,route);
     return true;
   }
 
   function beginEscape(chosen,route) {
     const m=chosen.motion;
-    m.confinedMs=0;
     beginSoftContour(chosen);
     m.narrowest=Math.min(...chosen.shape);
     route.startX=chosen.x;
     route.startY=chosen.y;
     m.escape=route;
     m.recoil=m.route=chosen.glide=null;
-    m.stalled=m.sliding=false;
-    m.stillMs=0;
+    m.sliding=false;
     m.slipX=m.slipY=0;
   }
 
@@ -971,27 +961,6 @@ const bubblePhysics = (() => {
     m.escape=null;
   }
 
-  // Small rebounds can reset the short stillness timer indefinitely.
-  // Track a wider envelope independently, only for large crowded bubbles.
-  function confined(b,box,dt) {
-    const m=b.motion;
-    const limit=.19*b.r;
-    if (b.r<.22*(box.right-box.left)/box.rx || m.escape || m.pinned ||
-        m.pressed || m.soft || b.fresh || !m.propulsion || m.flow || b.glide) {
-      m.confinedMs=0;
-      return false;
-    }
-    if (!m.confinedMs || Math.hypot((b.x-m.anchorX)/box.rx,(b.y-m.anchorY)/box.ry)>limit) {
-      m.anchorX=b.x;
-      m.anchorY=b.y;
-      m.confinedMs=0;
-    }
-    m.confinedMs+=dt*16.7;
-    if (m.confinedMs<Math.max(4000,2*limit/m.propulsion*16.7)) return false;
-    m.confinedMs=0;
-    return m.clock-m.touchAt<1200;
-  }
-
   // In a narrow column the middle bubble cannot slide past a neighbor
   // alone. Let both yield sideways while the solver keeps them apart.
   function passNeighbor(b,group,box) {
@@ -1004,9 +973,10 @@ const bubblePhysics = (() => {
     const {rx,ry,unit}=box;
     const width=(box.right-box.left)/rx;
     for (const other of box.deckCorner ? [tasks[0],tasks[2]] : [tasks[2],tasks[0]]) {
+      if (!b.motion.stalledWith.includes(other)) continue;
       const dx=(other.x-b.x)/rx, dy=(other.y-b.y)/ry;
       const sum=b.r+other.r;
-      if (Math.abs(dx)<.45*sum || Math.hypot(dx,dy)>1.15*sum ||
+      if (Math.abs(dx)<.45*sum ||
           width<1.55*sum || width>=2*sum) continue;
       const distance=Math.abs(dy)*.88;
       const duration=clamp(distance/(.82*unit),110,210);
@@ -1019,38 +989,59 @@ const bubblePhysics = (() => {
     }
   }
 
-  // Measure continuous stillness around one anchor. Returning to the same
-  // point after a loop must not count as time spent stuck.
-  function trackStillness(b,box,dt,smallest) {
-    const m=b.motion;
-    m.stalled=false;
-    if (m.escape || m.pinned || m.pressed || b.fresh || !m.propulsion ||
-        !(m.clock-m.touchAt<unstick.recentContactMs)) {
-      m.stillMs=0;
-      return;
+  // Only sustained contact between the same two stationary task contours
+  // counts. Wall contacts and brief collisions still inform steering separately.
+  function trackStalls(group,box,mini) {
+    const {rx,ry,unit}=box;
+    const limit=unstick.tolerancePx*unit;
+    for (const b of group) {
+      const m=b.motion;
+      m.stalledWith.length=0;
+      m.canStall=!mini && !box.fixed && !box.dragging && !b.edit && !b.fresh &&
+        b.r>0 && !!m.propulsion && !m.escape && !m.flow && !b.glide && !m.sliding;
     }
-    const limit=unstick.tolerancePx*m.unit;
-    if (!m.stillMs || Math.hypot((b.x-m.originX)/box.rx,(b.y-m.originY)/box.ry)>limit) {
-      m.originX=b.x;
-      m.originY=b.y;
-      m.stillMs=0;
+    for (let i=0;i<group.length;i++) {
+      const a=group[i], ma=a.motion;
+      if (!ma.canStall) continue;
+      for (let j=i+1;j<group.length;j++) {
+        const b=group[j], mb=b.motion;
+        if (!mb.canStall) continue;
+        const dx=(b.x-a.x)/rx, dy=(b.y-a.y)/ry;
+        const reach=a.r*ma.radius+b.r*mb.radius+unit*.5;
+        if (dx*dx+dy*dy>reach*reach) continue;
+        const d=Math.hypot(dx,dy);
+        // Half a screen pixel covers rounding in the contour solver.
+        if (!d || span(a,b,dx/d,dy/d,d-unit*.5)<d-unit*.5) continue;
+        let pair=ma.stillPairs.get(mb);
+        if (!pair) {
+          pair={};
+          ma.stillPairs.set(mb,pair);
+        }
+        // A skipped frame (separation, drag, new partner) breaks continuity.
+        if (pair.last!==ma.previousClock ||
+            Math.hypot((a.x-pair.ax)/rx,(a.y-pair.ay)/ry)>limit ||
+            Math.hypot((b.x-pair.bx)/rx,(b.y-pair.by)/ry)>limit) {
+          pair.ax=a.x; pair.ay=a.y; pair.bx=b.x; pair.by=b.y;
+          pair.start=ma.clock;
+        }
+        pair.last=ma.clock;
+        if (ma.clock-pair.start>=unstick.waitMs) {
+          ma.stalledWith.push(b);
+          mb.stalledWith.push(a);
+          pair.last=null;
+        }
+      }
     }
-    m.stillMs+=dt*16.7;
-    const priority=clamp(1-smallest/b.r,0,.5);
-    m.stalled=m.stillMs>=unstick.waitMs-1000*priority;
   }
 
   function checkProgress(b,group,box) {
     const m=b.motion;
-    if (!m.stalled) return;
-    if (!startEscape(b,group,box)) {
+    if (!m.escape && !startEscape(b,group,box)) {
       const bias=m.route ? -.9 : .08;
       m.route=openDirection(b,group,box,bias*m.x,bias*m.y,m,true);
       m.routeTime=unstick.routeSteps;
       m.sliding=true;
     }
-    m.stillMs=0;
-    m.stalled=false;
   }
 
   function releasePressure(b,group,box,dt) {
@@ -1165,6 +1156,7 @@ const bubblePhysics = (() => {
       // Ease the transition between center correction and film compression.
       if (!mini) m.yielding=lerp(m.yielding || 0,m.route ? 1 : 0,1-Math.exp(-.15*dt));
       if (m.pressed && m.active) beginSoftContour(b);
+      m.previousClock=m.clock;
       m.clock+=dt*16.7;
       m.pinned=b===fixed;
       if (m.pinned || m.pressed) {
@@ -1256,21 +1248,10 @@ const bubblePhysics = (() => {
     }
     if (!mini && (recovering || (!box.dragging && needsCheck))) settleContours(group,box,dt);
     for (const b of group) if (b.motion.escape) resolveEscape(b,group,box);
-    let smallest=Infinity;
-    if (!mini && !box.dragging) {
-      for (const b of group) {
-        if (!b.edit && !b.fresh && b.r>0) smallest=Math.min(smallest,b.r);
-      }
-    }
+    trackStalls(group,box,mini);
+    for (const b of group) if (b.motion.stalledWith.length) passNeighbor(b,group,box);
     for (const b of group) {
-      // Check all candidates on the same frame before selecting the median.
-      if (!mini && !fixed && !b.edit) {
-        trackStillness(b,box,dt,smallest);
-        if (confined(b,box,dt)) passNeighbor(b,group,box);
-      } else { b.motion.stillMs=b.motion.confinedMs=0; b.motion.stalled=false; }
-    }
-    for (const b of group) {
-      if (!mini && !b.edit) checkProgress(b,group,box);
+      if (b.motion.stalledWith.length) checkProgress(b,group,box);
       b.motion.lastX=b.x;
       b.motion.lastY=b.y;
     }

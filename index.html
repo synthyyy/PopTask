@@ -364,13 +364,15 @@ html:has(.entry-sheet[open]),body:has(.entry-sheet[open]){overflow:hidden;oversc
 .memo-preview textarea{pointer-events:none;resize:none}
 .memo-open{position:absolute;inset:0;width:100%;height:100%;padding:0;background:transparent;touch-action:manipulation}
 body:has(.memo-sheet[open]) .overlay{backdrop-filter:none}
-.memo-panel{display:flex;flex-direction:column;gap:10px;color:var(--ink,#34465f);height:min(360px,calc(100% - 16px))}
+/* Keep the header and first line anchored as the visual viewport changes. */
+.memo-sheet{inset:var(--keyboard-top,0px) 0 auto}
+.memo-panel{display:flex;flex-direction:column;gap:10px;color:var(--ink,#34465f);height:100%;max-height:100%;border-radius:0;padding-top:max(4px,env(safe-area-inset-top,0px))}
 .memo-panel header{position:relative;display:flex;align-items:center;min-height:48px}
 .memo-panel h2{font-size:18px;margin:0}
 .memo-panel .close-editor{position:absolute;inset:0 48px;width:auto;height:100%;margin:0}
 .memo-panel .memo-close{margin-left:auto;background:transparent;color:var(--subtle,#8993a2);width:44px;height:44px;padding:0;font-size:25px}
 .memo-panel textarea{flex:1;min-height:0;resize:none;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line,#d7dbe0);border-radius:12px;padding:12px;font:400 16px/1.5 system-ui;color:inherit;background:var(--surface,white);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
-html:not(.keyboard-nav) :is(.memo-panel textarea,[data-field="task-edit-memo"]):focus{outline:none}
+html:not(.keyboard-nav) :is(.entry-heading input,.memo-panel textarea,[data-field="task-edit-memo"]):focus{outline:none;box-shadow:none}
 #settings-title{font-size:20px;margin:0 0 10px}
 #settings .entry-options{color:var(--ink,#34465f);padding-inline:20px}
 .setting-row{display:flex;align-items:center;justify-content:space-between;min-height:56px;border-top:1px solid var(--line,#e7ebf0);font-size:16px}

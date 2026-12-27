@@ -3625,9 +3625,9 @@ function activeSpace(dt) {
   return {height,stretch,cornerX,cornerY,area:Math.max(1,area)};
 }
 
-function bubbleBase(width,height,area,count,sum,limit=.44,ranked=false) {
+function bubbleBase(width,height,area,sum,limit=.44) {
   // Keep room for changing outlines and movement even in a single-bubble scene.
-  const fill = ranked ? .53 : count === 1 ? .66 : count === 2 ? .55 : count <= 4 ? .59 : .62;
+  const fill = .50;
   return Math.min(Math.min(width,height)*limit, Math.sqrt(area*fill/(Math.PI*sum)));
 }
 
@@ -3813,14 +3813,14 @@ function layout(arr,t,dt,note,mini=false) {
   const weights = arr.map((_,i)=>ranked
     ? ACTIVE_PRIORITY_SCALES[Math.min(i, ACTIVE_PRIORITY_SCALES.length-1)]
     : equal ? 1 : 1-.24*i/Math.max(1,arr.length-1));
-  const sum = weights.reduce((s,v)=>s+v*v,0);
   // Keep the three-task adjustment only inside an expanded bottle.
-  const largestScale = note && !mini && !equal && arr.length===3 ? .95 : 1;
+  if (note && !mini && !equal && arr.length===3) weights[0]*=.95;
+  const sum = weights.reduce((s,v)=>s+v*v,0);
   const space = note ? null : activeSpace(dt);
   const base = note
-    ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),arr.length,sum)
-    : bubbleBase(w,space.height,space.area,arr.length,sum,
-        .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0), ranked);
+    ? bubbleBase(86/rx,63/ry,86*63/(rx*ry),sum)
+    : bubbleBase(w,space.height,space.area,sum,
+        .44 - .12*(1-space.height/h) - (arr.length>1 ? .015 : 0));
   // Contact falls within the bottle's 1.5px stroke, including its curved ends.
   const inset=.4*unit;
   const box = note
@@ -3837,7 +3837,7 @@ function layout(arr,t,dt,note,mini=false) {
   let dragTarget;
   arr.forEach((b,i)=>{
     if (b === preview) return;
-    const target = b.edit ? EDIT_RADIUS : base*weights[i]*(i===0 ? largestScale : 1);
+    const target = b.edit ? EDIT_RADIUS : base*weights[i];
     if (!b.motion) {
       if (b.fresh) placeFreshBubble(b,arr,box,target);
       bubblePhysics.start(b).initialRadius=target;

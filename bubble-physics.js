@@ -861,6 +861,8 @@ const bubblePhysics = (() => {
     m.confinedMs=0;
     beginSoftContour(chosen);
     m.narrowest=Math.min(...chosen.shape);
+    route.startX=chosen.x;
+    route.startY=chosen.y;
     m.escape=route;
     m.recoil=m.route=chosen.glide=null;
     m.stalled=m.sliding=false;
@@ -913,11 +915,21 @@ const bubblePhysics = (() => {
     e.age=Math.min(e.duration,e.age+dt);
     const u=e.age/e.duration;
     // Ease both ends, leaving the contact solver in charge of final positions.
-    const step=e.distance*(u*u*(3-2*u)-t*t*(3-2*t));
+    const step=e.distance*(u*u*(3-2*u)-t*t*(3-2*t))+
+      Math.max(0,u-.65)*1.6*box.unit*dt;
     b.x+=step*e.x*box.rx;
     b.y+=step*e.y*box.ry;
-    const squeeze=Math.sin(Math.PI*Math.min(1,u*1.25));
-    const width=1-(e.squeeze ?? .32)*squeeze, length=1+.13*squeeze;
+    // Hold the narrow contour through the crossing. Increase compliance
+    // gradually if the original travel time was insufficient.
+    const squeeze=Math.sin(Math.PI*.5*Math.min(1,u*2.5));
+    e.extra=Math.min(1,(e.extra || 0)+(u===1 ? dt/80 : 0));
+    const width=1-((e.squeeze ?? .32)+.16*e.extra)*squeeze;
+    const length=1+(.10-.25*e.extra)*squeeze;
+    if (e.partner && e.extra>0) {
+      // If centers align, establish distinct lanes before pushing farther.
+      const lane=e.side ??= (Math.sign(b.x-e.partner.x) || e.y);
+      b.x+=lane*.42*e.extra*box.unit*box.rx*dt;
+    }
     const follow=1-Math.exp(-.22*dt);
     for (let k=0;k<N;k++) {
       const [x,y]=dirs[k];
@@ -925,10 +937,38 @@ const bubblePhysics = (() => {
       b.shape[k]=m.base[k]=lerp(b.shape[k],radius,follow);
     }
     m.narrowest=Math.min(...b.shape);
-    if (u===1) {
-      m.x=e.x; m.y=e.y;
-      m.escape=null;
+  }
+
+  // Check actual progress after walls and neighbors have corrected positions.
+  // The existing soft contour recovery restores the shape only after release.
+  function resolveEscape(b,group,box) {
+    const m=b.motion, e=m.escape;
+    if (e.partner) {
+      const other=e.partner;
+      if (group.includes(other) && other.motion.escape?.partner===b) {
+        const lead=(b.y-other.y)*e.y/box.ry;
+        if (lead<.5*(b.r+other.r)) return;
+        other.motion.x=-e.x;
+        other.motion.y=-e.y;
+        other.motion.escape=null;
+      }
+    } else {
+      const dx=(b.x-e.startX)/box.rx, dy=(b.y-e.startY)/box.ry;
+      if (dx*e.x+dy*e.y<e.distance-box.unit) {
+        if (e.extra===1) {
+          // Replan from the corrected center without resetting the contour
+          // or losing the distance already covered.
+          const [x,y]=openDirection(b,group,box,-.5*e.x,-.5*e.y,null,true);
+          const remaining=Math.max(.5*b.r,e.distance-Math.hypot(dx,dy));
+          Object.assign(e,{x,y,startX:b.x,startY:b.y,distance:remaining,
+            duration:clamp(remaining/(.82*box.unit),60,180),age:0,extra:0});
+        }
+        return;
+      }
     }
+    m.x=e.x;
+    m.y=e.y;
+    m.escape=null;
   }
 
   // Small rebounds can reset the short stillness timer indefinitely.
@@ -973,7 +1013,7 @@ const bubblePhysics = (() => {
       const squeeze=1-width/(2*sum)+.08;
       for (const o of [b,other]) {
         beginEscape(o,{x:0,y:Math.sign(dy)*(o===b ? 1 : -1),
-          distance,duration,squeeze,age:0});
+          partner:o===b ? other : b,distance,duration,squeeze,age:0});
       }
       return;
     }
@@ -1103,7 +1143,21 @@ const bubblePhysics = (() => {
       m.unit=box.unit ?? 1;
       m.pressed=!mini && !!box.dragging;
       if (!m.pressed) m.dragSource=null;
-      if (mini || m.pressed || b===fixed || !m.propulsion) m.escape=null;
+      // Hand control to the pointer without discarding an unfinished pass.
+      if (mini || m.pressed || fixed || !m.propulsion) {
+        if (m.escape) {
+          m.pausedEscape=m.escape;
+          m.escape=null;
+        }
+      } else if (m.pausedEscape) {
+        const route=m.pausedEscape;
+        m.pausedEscape=null;
+        if (!route.partner || group.includes(route.partner)) {
+          beginSoftContour(b);
+          m.escape=route;
+          m.recoil=b.glide=null;
+        }
+      }
 
       if (m.pressed || b===fixed || !m.propulsion) m.route=null;
       if (!m.route) m.sliding=false;
@@ -1201,6 +1255,7 @@ const bubblePhysics = (() => {
       if (error<=box.tolerance) break;
     }
     if (!mini && (recovering || (!box.dragging && needsCheck))) settleContours(group,box,dt);
+    for (const b of group) if (b.motion.escape) resolveEscape(b,group,box);
     let smallest=Infinity;
     if (!mini && !box.dragging) {
       for (const b of group) {
@@ -1209,7 +1264,7 @@ const bubblePhysics = (() => {
     }
     for (const b of group) {
       // Check all candidates on the same frame before selecting the median.
-      if (!mini && !b.edit) {
+      if (!mini && !fixed && !b.edit) {
         trackStillness(b,box,dt,smallest);
         if (confined(b,box,dt)) passNeighbor(b,group,box);
       } else { b.motion.stillMs=b.motion.confinedMs=0; b.motion.stalled=false; }

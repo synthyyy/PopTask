@@ -203,7 +203,7 @@ function renderMailDeck() {
       button=document.createElement('button');
       button.type='button';
       button.className='bottle-item mail-icon';
-      button.innerHTML=mailSvg(mail.day.slice(5).replace('-','/'))+'<span class="bottle-badge"></span>';
+      button.innerHTML='<span class="bottle-art">'+mailSvg(mail.day.slice(5).replace('-','/'))+'</span><span class="bottle-badge"></span>';
       const day=mail.day;
       button.querySelector('.mail-cork').insertAdjacentHTML('beforebegin','<g class="mini-notes"></g>'+miniatureGradient('deck-'+day));
       button.onclick=()=>{if (!held && performance.now()>=deckClickAfter) open(true,day);};

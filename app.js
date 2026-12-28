@@ -458,7 +458,10 @@ function buildDeckButton(bottleId) {
   badge.className = 'bottle-badge';
   const tag = document.createElement('span');
   tag.className = 'bottle-tag';
-  item.append(tag, badge);
+  const art = document.createElement('span');
+  art.className = 'bottle-art';
+  art.append(item.firstElementChild, tag);
+  item.append(art, badge);
   item.onclick = () => {
     if (performance.now() < deckClickAfter || inside || held) return;
     open(true, bottleId);
@@ -4064,7 +4067,7 @@ function bottleAt(x, y, bounds = bottleScroll.getBoundingClientRect()) {
   if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
   let nearby = null;
   for (const [id, button] of deckMap()) {
-    const svg = button.firstElementChild;
+    const svg = button.querySelector('svg');
     const rect = svg.getBoundingClientRect();
     if (x < rect.left-dropPadding || x > rect.right+dropPadding ||
         y < rect.top-dropPadding || y > rect.bottom+dropPadding) continue;
@@ -4652,7 +4655,8 @@ function updateBottleScenes(ms,dt) {
       const rx=radius*(bubble.shape[0]+bubble.shape[24])/2;
       const ry=radius*.64*(bubble.shape[12]+bubble.shape[36])/2;
       const x=mailMode ? 50+(bubble.x-50)*.79 : bubble.x;
-      const y=mailMode ? 55+(bubble.y-31)*.52 : bubble.y;
+      // Map only the miniature into the space below the label.
+      const y=clamp(60+(bubble.y-31)*.52,60+ry,94-ry);
       const transform='translate('+x.toFixed(1)+' '+y.toFixed(1)+') scale('+rx.toFixed(2)+' '+ry.toFixed(2)+')';
       if (oval.lastTransform!==transform) {
         oval.setAttribute('transform',transform);

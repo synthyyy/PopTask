@@ -35,25 +35,26 @@
   .glass-light{transform-box:fill-box;transform-origin:center;animation:bottle-light 6s steps(60) infinite alternate paused}
   .bottle-deck:not([aria-hidden=true]) .bottle-scroll:not([inert]) .preview-visible .glass-light{animation-play-state:running}
 }
-.bottle-deck{--deck-center:calc(3px + (var(--bottle-item-width) - 4px) * 91 / 116);--bottle-item-width:clamp(46px,calc((100vw - 135px)/4),62px);--bottle-gap:clamp(8px,calc((100vw - 106px - 4 * var(--bottle-item-width)) / 3),15px);position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
+.bottle-deck{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
 .bottle-deck[aria-hidden=true]{pointer-events:none}
 .bottle-deck[aria-hidden=true] button,.bottle-deck[aria-hidden=true] .bottle-scroll{pointer-events:none}
-.deck-window{flex:1;min-width:0;max-width:calc(4 * var(--bottle-item-width) + 3 * var(--bottle-gap) + 4px);margin-left:auto;overflow:clip}
+.deck-window{flex:1;min-width:0;max-width:324px;margin-left:auto;overflow:clip;container-type:inline-size}
+.deck-strip{--bottle-gap:clamp(4px,2cqw,10px);--bottle-item-width:calc((100cqw - 36px)/4 - var(--bottle-gap))}
 .bottle-scroll{transition:transform .32s ease-in-out,visibility 0s;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll[inert]{transform:translateX(100%);visibility:hidden;transition-delay:0s,.32s;pointer-events:none}
-#bottle-switch{display:flex;flex:none;align-items:center;margin-bottom:calc(var(--deck-center) - 29px);touch-action:none;pointer-events:auto}
+#bottle-switch{position:relative;display:flex;flex:none;margin:0 -6px 25px 0;touch-action:none;pointer-events:auto}
 #bottle-switch .regular-icon{color:var(--subtle,#617994)}
 #bottle-switch .regular-icon .bottle-badge{background:#617994}
-#bottle-switch button{display:flex;align-items:center;justify-content:center;width:30px;height:58px;padding:0;background:transparent;touch-action:none;opacity:.55}
-#bottle-switch button[aria-expanded]{order:-1;width:55px;gap:9px;opacity:1}
-#bottle-switch button[aria-expanded]::before{content:"";width:7px;height:7px;border:solid var(--subtle,#617994);border-width:2px 2px 0 0;transform:rotate(45deg);transition:transform .2s}
+#bottle-switch button{width:29px;height:58px;padding:0;background:transparent;touch-action:none}
+#bottle-switch button[aria-expanded]{order:-1;width:49px}
+#bottle-switch button[aria-expanded]::before{content:"";position:absolute;left:3px;top:24px;width:7px;height:7px;border:solid var(--subtle,#617994);border-width:2px 2px 0 0;transform:rotate(45deg);transition:transform .2s}
 #bottle-switch button[aria-expanded=false]::before{transform:rotate(-135deg)}
-#bottle-switch .icon{position:relative;display:block;width:20px;height:31px;pointer-events:none}
-#bottle-switch button[aria-expanded] .icon{width:31px;height:49px}
+#bottle-switch .icon{position:absolute;left:16px;top:4px;width:31px;height:49px;pointer-events:none;transform:translate(32px,19px) scale(.64);opacity:.55;transition:transform .38s cubic-bezier(.22,.72,.22,1),opacity .3s}
+#bottle-switch button[aria-expanded] .icon{transform:translate(0,0) scale(1);opacity:1;z-index:1}
 #bottle-switch svg{display:block;width:100%;height:100%;overflow:visible}
-#bottle-switch .bottle-badge{right:-4px;top:-2px}
-#bottle-switch button:not([aria-expanded]) .bottle-badge{transform:scale(.8);transform-origin:top right}
-@media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#bottle-switch button[aria-expanded]::before{transition:none}}
+#bottle-switch .bottle-badge{right:-4px;top:-2px;transform-origin:top right;transition:transform .38s}
+#bottle-switch button:not([aria-expanded]) .bottle-badge{transform:scale(1.2)}
+@media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#bottle-switch button[aria-expanded]::before,#bottle-switch .icon,#bottle-switch .bottle-badge{transition:none}}
 .bottle-scroll::-webkit-scrollbar{display:none}
 .bottle-scroll.dragging{scroll-snap-type:none}
 .bottle-scroll.targeting .bottle-item:not(.drop-target),.bottle-scroll.targeting #add-bottle{opacity:.4}
@@ -67,13 +68,14 @@
 .deck-strip{display:flex;align-items:center;width:max-content;margin-left:auto;padding:11px 2px 3px}
 .bottle-track{display:flex;gap:var(--bottle-gap)}
 .bottle-track:not(:empty){margin-right:var(--bottle-gap)}
-.bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
+.bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:start;scroll-margin-left:2px;flex:none}
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-art{display:block;position:relative;transition:transform .2s ease-out;transform-origin:center bottom}
 .bottle-item svg,#add-bottle svg{display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item:is(.drop-target,.depositing) .bottle-art{transform:scale(1.12)}
 #deposit-label{position:absolute;z-index:5;pointer-events:none;max-width:95%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:10px;padding:5px 10px;font:600 14px/1.35 system-ui;background:#34465f;color:white}
 #deposit-label::before{content:"\2193  ";font-weight:700}
-#add-bottle{pointer-events:auto;position:relative;width:var(--bottle-item-width);height:auto;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
+#add-bottle{pointer-events:auto;position:relative;width:32px;height:58px;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
+#add-bottle svg{width:30px}
 #add-bottle::after{content:"";position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
 #edit-tasks{position:absolute;left:0;top:0;border-radius:50%;padding:0;background:transparent;touch-action:none}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}

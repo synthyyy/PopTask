@@ -502,14 +502,14 @@ const deckPositionKey = STORAGE_KEY + ':deck-position';
 function saveDeckPosition() {
   if (mailMode || !bottleScroll.clientWidth || bottleScroll.inert) return;
   const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
-  const slot = range > 0 ? Math.round(bottleScroll.scrollLeft / range * (bottles.length - 4)) : 0;
+  const slot = range > 0 ? Math.round(bottleScroll.scrollLeft / range * (bottles.length - 3)) : 0;
   try { localStorage.setItem(deckPositionKey, String(slot)); } catch {}
 }
 function restoreDeckPosition() {
   let slot;
   try { slot = localStorage.getItem(deckPositionKey); } catch {}
   const range = bottleScroll.scrollWidth - bottleScroll.clientWidth;
-  bottleScroll.scrollLeft = slot == null ? range : range * Number(slot) / Math.max(1, bottles.length - 4);
+  bottleScroll.scrollLeft = slot == null ? range : range * Number(slot) / Math.max(1, bottles.length - 3);
 }
 bottleScroll.addEventListener('scrollend', saveDeckPosition);
 function leaveBubbleView() {

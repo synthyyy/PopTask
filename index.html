@@ -38,8 +38,8 @@
 .bottle-deck{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;gap:6px;height:108px;pointer-events:none}
 .bottle-deck[aria-hidden=true]{pointer-events:none}
 .bottle-deck[aria-hidden=true] button,.bottle-deck[aria-hidden=true] .bottle-scroll{pointer-events:none}
-.deck-window{flex:1;min-width:0;max-width:324px;margin-left:auto;overflow:clip;container-type:inline-size}
-.deck-strip{--bottle-gap:clamp(4px,2cqw,10px);--bottle-item-width:calc((100cqw - 36px)/4 - var(--bottle-gap))}
+.deck-window{flex:1;min-width:0;max-width:294px;margin-left:auto;overflow:clip;container-type:inline-size}
+.deck-strip{--bottle-gap:max(6px,calc((100cqw - 252px)/3));--bottle-item-width:calc((100cqw - 4px - 3 * var(--bottle-gap))/4)}
 .bottle-scroll{transition:transform .32s ease-in-out,visibility 0s;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll[inert]{transform:translateX(100%);visibility:hidden;transition-delay:0s,.32s;pointer-events:none}
 #bottle-switch{position:relative;display:flex;flex:none;margin:0 -6px 25px 0;touch-action:none;pointer-events:auto}
@@ -74,8 +74,8 @@
 .bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item:is(.drop-target,.depositing) .bottle-art{transform:scale(1.12)}
 #deposit-label{position:absolute;z-index:5;pointer-events:none;max-width:95%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:10px;padding:5px 10px;font:600 14px/1.35 system-ui;background:#34465f;color:white}
 #deposit-label::before{content:"\2193  ";font-weight:700}
-#add-bottle{pointer-events:auto;position:relative;width:32px;height:58px;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
-#add-bottle svg{width:30px}
+#add-bottle{pointer-events:auto;position:relative;width:var(--bottle-item-width);height:auto;flex:none;padding:0;background:transparent;color:#b5c2d1;scroll-snap-align:end;scroll-margin-right:2px}
+#add-bottle.mail-icon::after{top:66%}
 #add-bottle::after{content:"";position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 2px no-repeat}
 #edit-tasks{position:absolute;left:0;top:0;border-radius:50%;padding:0;background:transparent;touch-action:none}
 #edit-bottle{position:absolute;right:0;top:5px;display:grid;place-items:center;width:44px;height:44px;padding:0}

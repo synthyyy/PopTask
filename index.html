@@ -62,7 +62,9 @@
 .bottle-item{touch-action:none;position:relative;width:var(--bottle-item-width);height:auto;padding:0;background:transparent;scroll-snap-align:end;flex:none}
 .bottle-badge{position:absolute;top:0;right:0;min-width:16px;padding:0 2px;border-radius:10px;color:white;font:600 9px/16px system-ui}.bottle-art{display:block;position:relative;transition:transform .2s ease-out;transform-origin:center bottom}
 .bottle-item svg,#add-bottle svg{display:block;margin:auto;width:calc(var(--bottle-item-width) - 4px);height:auto;aspect-ratio:58 / 91;overflow:visible}
-.bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item.drop-target .bottle-art{transform:scale(1.12)}
+.bottle-item.drop-target svg>path{fill-opacity:.25}.bottle-item.drop-target svg>path,.bottle-item.drop-target svg>rect{stroke-width:2.5}.bottle-item:is(.drop-target,.depositing) .bottle-art{transform:scale(1.12)}
+#deposit-label{position:absolute;z-index:5;pointer-events:none;max-width:95%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:10px;padding:5px 10px;font:600 14px/1.35 system-ui;background:#34465f;color:white}
+#deposit-label::before{content:"\2193  ";font-weight:700}
 #bottle-count{position:relative;width:44px;height:44px;display:grid;place-items:center;pointer-events:none}
 #bottle-count svg{width:25.3px;height:39.1px}
 #bottle-count .bottle-badge{background:#617994;top:-2px;right:-1px}
@@ -448,7 +450,7 @@ html:lang(ja) .reset-clock{font-size:12px}
 </button>
 <button id="mail-switch" type="button" aria-pressed="false" aria-label="Bottle Mail">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>
-</button></div></div><div id="list" hidden>
+</button></div><div id="deposit-label" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
   <div class="list-settings">
     <h2>Tasks</h2>

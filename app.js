@@ -4159,6 +4159,7 @@ deckSurface.addEventListener('pointerup', endDeckGesture);
 deckSurface.addEventListener('pointercancel', endDeckGesture);
 deckSurface.addEventListener('lostpointercapture', endDeckGesture);
 
+const depositLabel = $('deposit-label');
 let highlightedBottle = null;
 function highlightBottle(id) {
   if (highlightedBottle === id) return;
@@ -4167,6 +4168,13 @@ function highlightBottle(id) {
   const target = deckMap().get(id);
   bottleScroll.classList.toggle('targeting', !!target);
   target?.classList.add('drop-target');
+  depositLabel.hidden = !target;
+  if (!target) return;
+  depositLabel.textContent = mailMode ? uiDate(calendarHistory.date(id),'detail') : target.querySelector('.bottle-tag').textContent;
+  const stage = bubbleStage.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  depositLabel.style.left = clamp(rect.left-stage.left+(rect.width-depositLabel.offsetWidth)/2,0,stage.width-depositLabel.offsetWidth)+'px';
+  depositLabel.style.top = Math.max(0,rect.top-stage.top-68-depositLabel.offsetHeight)+'px';
 }
 
 const depositShrinkMs = 240;
@@ -4563,6 +4571,9 @@ function animateBottleDeposit(record, bubble, point, destination) {
     borderColor: css(bubble.col), backgroundColor: 'rgba(' + bubble.col.join(',') + ',.65)',
   });
   stage.append(incoming);
+  thumbnail.classList.add('depositing');
+  clearTimeout(thumbnail.depositTimer);
+  thumbnail.depositTimer = setTimeout(() => thumbnail.classList.remove('depositing'), 690);
   incoming.animate([
     { transform: 'scale(' + startScale + ')', opacity: 1 },
     { transform: 'translate(' + x + 'px,' + (y - 26) + 'px) scale(.66)', opacity: 1, offset: .32 },

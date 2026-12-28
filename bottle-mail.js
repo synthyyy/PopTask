@@ -371,7 +371,10 @@ function openMail(day) {
       action.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 3 3 7-7"/></svg>';
       action.setAttribute('aria-label',(task.deposited?t('Return to Bubble','バブルに戻す'):t('Unschedule','予約を解除'))+' '+task.name);
       action.onclick=()=>{
-        if (update(m=>releaseReservation(m,task.id))) {collect();renderMail();}
+        if (update(m=>{
+          if (inside && mailMode && m.items.some(item=>item.id===task.id && !item.deposited)) queueBubbleRemoval(task.id);
+          releaseReservation(m,task.id);
+        })) {collect();renderMail();}
       };
       const handle=document.createElement('button');
       handle.type='button';

@@ -931,13 +931,17 @@ function swipeableEditorRow(face, onDelete) {
   return slot;
 }
 
+function queueBubbleRemoval(id) {
+  if (tab !== 'bubble' || reduceMotion.matches) return;
+  const bubble = (inside ? notes : balls).find(b => b.id === id);
+  if (!bubble) return;
+  const sourceBottle = inside ? selectedBottle : null;
+  if (pops.some(b => b.removed && b.id === id && b.sourceBottle === sourceBottle)) return;
+  pops.push({...snapshotBurst(bubble,inside), removed:true, sourceBottle, started:null});
+}
+
 function removeEditorTask(task) {
-  const inBottle = inside && task.bottleId === selectedBottle;
-  if ((inBottle || bottleForm.classList.contains('bubble-editor')) && !reduceMotion.matches) {
-    const bubble = (inBottle ? notes : balls).find(b => b.id === task.id);
-    // The canvas pauses behind the editor. Start the fade when it resumes.
-    if (bubble) pops.push({...snapshotBurst(bubble,inBottle), removed:true, sourceBottle:inBottle ? selectedBottle : null, started:null});
-  }
+  queueBubbleRemoval(task.id);
   remove(task);
 }
 
@@ -1501,13 +1505,8 @@ function deleteEditedTask(editor) {
     if (!confirm(archived ? tr('Delete this task from the selected day?') : tr('Delete this task from Completed and Calendar?'))) return;
     if (archived) return updateArchivedTask(null, false, editor);
   }
-  if (editor.inBottle) {
-    editor.deletedId = task.id;
-    removeEditorTask(task);
-  } else {
-    editor.deletedId = task.id;
-    remove(task);
-  }
+  editor.deletedId = task.id;
+  removeEditorTask(task);
   if (editor === editingTask) closeTaskEditor();
 }
 $('task-edit-form').addEventListener('keydown', event => {
@@ -4373,14 +4372,14 @@ function drawBursts(now) {
   if (pops.length) pops=pops.filter(b=>{
     if (b.removed) {
       b.started ??= now;
-      const t=Math.min(1,(now-b.started)/280);
+      const t=Math.min(1,(now-b.started)/500);
       if (t>=1 || b.sourceBottle !== (inside ? selectedBottle : null) || reduceMotion.matches || (inside ? notes : balls).some(item=>item.id===b.id)) return false;
       const scale=1-t*t*(3-2*t);
       c.save();
       c.translate(b.x,b.y);
       c.scale(scale,scale);
       c.translate(-b.x,-b.y);
-      draw(b,false,1-t);
+      draw(b,false,Math.min(1,(1-t)*4));
       c.restore();
       return true;
     }
@@ -4717,7 +4716,7 @@ function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-l
     if (paused) return;
   }
   // Clear the hold indicator once, then preserve the scene until the editor closes.
-  if (editingTask?.bubbleOrigin && editingTask.deletedId == null) {
+  if (editingTask?.bubbleOrigin) {
     if (editingTask.frozenWidth === w && editingTask.frozenHeight === h) return;
     Object.assign(editingTask, {frozenWidth:w, frozenHeight:h});
   }

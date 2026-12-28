@@ -471,9 +471,8 @@ function buildDeckButton(bottleId) {
   return item;
 }
 
-const carousel = $('bottle-carousel');
-const carouselPages = $('bottle-pages');
-const carouselButtons = [false,true].map(mail=>{
+const deckSwitch = $('bottle-switch');
+const deckSwitchButtons = [false,true].map(mail=>{
   const button=document.createElement('button');
   button.type='button';
   button.className=mail?'mail-icon':'regular-icon';
@@ -485,21 +484,18 @@ const carouselButtons = [false,true].map(mail=>{
     saveDeckPosition();
     setDeckClosed(!bottleScroll.inert);
   };
-  carousel.insertBefore(button,carouselPages);
-  carouselPages.append(document.createElement('i'));
+  deckSwitch.append(button);
   return button;
 });
-function renderCarousel() {
-  carouselButtons.forEach((button,index)=>{
+function renderDeckSwitch() {
+  deckSwitchButtons.forEach((button,index)=>{
     const mail=Boolean(index), active=mail===mailMode;
-    const count=mail ? mails.reduce((n,m)=>n+mailCount(m),0)
-      : bottles.reduce((n,b)=>n+(bottleScenes.get(b.id)?.bubbles.length ?? 0),0);
+    const count=mail ? mails.length : bottles.length;
     button.querySelector('.bottle-badge').textContent=count;
     const name=mail?mailText('Bottle Mail','\u30dc\u30c8\u30eb\u30e1\u30fc\u30eb'):mailText('Bottles','\u30dc\u30c8\u30eb');
     button.setAttribute('aria-label',name+', '+count);
     if (active) button.setAttribute('aria-expanded',String(!bottleScroll.inert));
     else button.removeAttribute('aria-expanded');
-    carouselPages.children[index].classList.toggle('current',active);
   });
 }
 const deckPositionKey = STORAGE_KEY + ':deck-position';
@@ -525,7 +521,6 @@ function leaveBubbleView() {
   if (tab !== 'bubble' || editingData() || $('input').value ||
       document.querySelector('dialog[open], .entry-toggle.has-options')) return;
   deckGesture = null;
-  carousel.style.removeProperty('transform');
   deckStrip.style.removeProperty('transform');
   deckStrip.style.removeProperty('opacity');
   open(false);
@@ -544,7 +539,7 @@ document.addEventListener('visibilitychange', () => {
 function setDeckClosed(closed) {
   bottleScroll.inert = closed;
 
-  carousel.querySelector('[aria-expanded]')?.setAttribute('aria-expanded',String(!closed));
+  deckSwitch.querySelector('[aria-expanded]')?.setAttribute('aria-expanded',String(!closed));
 }
 setDeckClosed(true);
 
@@ -593,7 +588,7 @@ function renderDeck() {
     syncMiniatures(item,scene,bottle.id);
   }
   renderMailDeck();
-  renderCarousel();
+  renderDeckSwitch();
   if (firstPaint && !mailMode) restoreDeckPosition();
 }
 
@@ -3627,8 +3622,8 @@ function activeSpace(dt) {
   const reserved = Math.max(0,bottleScroll.offsetHeight-5);
   const height = Math.max(1,h - open*reserved);
   const stretch = height/Math.max(1,h - before*reserved);
-  const cornerX = w - carousel.offsetWidth - 4;
-  const cornerY = h - carousel.parentElement.offsetHeight + carousel.offsetTop - 4;
+  const cornerX = w - deckSwitch.offsetWidth - 4;
+  const cornerY = h - deckSwitch.parentElement.offsetHeight + deckSwitch.offsetTop - 4;
   const area = w*height - (w-cornerX)*Math.max(0,height-cornerY) - Math.PI*(EDIT_RADIUS+5)**2;
   return {height,stretch,cornerX,cornerY,area:Math.max(1,area)};
 }
@@ -4126,9 +4121,9 @@ const deckSurface=$('bottle-deck');
 const deckStrip=bottleScroll.querySelector('.deck-strip');
 deckSurface.addEventListener('pointerdown', event => {
   if (gesture || held || !event.isPrimary || event.button !== 0) return;
-  const onCarousel=carousel.contains(event.target);
-  if (inside || (bottleScroll.inert && !onCarousel) || deckGesture) return;
-  deckGesture = { onCarousel, id: event.pointerId, x: event.clientX, y:event.clientY, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
+  const onDeckSwitch=deckSwitch.contains(event.target);
+  if (inside || (bottleScroll.inert && !onDeckSwitch) || deckGesture) return;
+  deckGesture = { onDeckSwitch, id: event.pointerId, x: event.clientX, y:event.clientY, offset: bottleScroll.scrollLeft, lastX: event.clientX, time: event.timeStamp, velocity: 0 };
 });
 deckSurface.addEventListener('pointermove', event => {
   const g = deckGesture;
@@ -4142,10 +4137,7 @@ deckSurface.addEventListener('pointermove', event => {
     deckSurface.setPointerCapture(event.pointerId);
     bottleScroll.classList.add('dragging');
   }
-  if (g.onCarousel) {
-    if (!reduceMotion.matches && !g.vertical) carousel.style.transform='translateX('+8*Math.tanh(distance/26)+'px)';
-    return;
-  }
+  if (g.onDeckSwitch) return;
   if (g.vertical) {
     if (!reduceMotion.matches) {
       g.pull=48*Math.tanh(vertical/65);
@@ -4165,11 +4157,8 @@ function endDeckGesture(event) {
   if (g?.id !== event.pointerId) return;
   if (event.type === 'lostpointercapture' && event.target !== deckSurface) return;
   if (g.drag) {
-    if (g.onCarousel) {
+    if (g.onDeckSwitch) {
       const dx=event.clientX-g.x,dy=event.clientY-g.y;
-      const transform=carousel.style.transform;
-      carousel.style.removeProperty('transform');
-      if (transform && !reduceMotion.matches) carousel.animate([{transform},{transform:'none'}],{duration:250,easing:'ease-out'});
       if (event.type==='pointerup') {
         if (g.vertical && Math.abs(dy)>=18) switchDeck(!mailMode,Math.sign(dy));
         else if (!g.vertical && Math.abs(dx)>=14) switchDeck(!mailMode);

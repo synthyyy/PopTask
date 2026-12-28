@@ -41,20 +41,19 @@
 .deck-window{flex:1;min-width:0;max-width:calc(4 * var(--bottle-item-width) + 3 * var(--bottle-gap) + 4px);margin-left:auto;overflow:clip}
 .bottle-scroll{transition:transform .32s ease-in-out,visibility 0s;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;pointer-events:auto}
 .bottle-scroll[inert]{transform:translateX(100%);visibility:hidden;transition-delay:0s,.32s;pointer-events:none}
-#bottle-carousel{position:relative;flex:none;width:70px;height:69px;margin-bottom:calc(var(--deck-center) - 34px);touch-action:none;pointer-events:auto}
-#bottle-carousel .regular-icon{color:var(--subtle,#617994)}
-#bottle-carousel .regular-icon .bottle-badge{background:#617994}
-#bottle-carousel button{position:absolute;top:0;left:0;width:42px;height:58px;background:transparent;padding:0;display:grid;place-items:center;touch-action:none;transform:translateX(0);transition:transform .36s cubic-bezier(.22,.7,.24,1),opacity .32s}
-#bottle-carousel button[aria-expanded]{z-index:1;transform:translateX(28px)}
-#bottle-carousel button:not([aria-expanded]){opacity:.45}
-#bottle-carousel .icon{position:relative;display:block;width:32px;height:50px;pointer-events:none;transition:transform .36s cubic-bezier(.22,.7,.24,1)}
-#bottle-carousel button:not([aria-expanded]) .icon{transform:translateY(4px) scale(.61)}
-#bottle-carousel svg{display:block;width:100%;height:100%;overflow:visible}
-#bottle-carousel .bottle-badge{right:-4px;top:-2px}
-#bottle-pages{position:absolute;bottom:2px;left:0;right:0;display:flex;justify-content:center;gap:3px;pointer-events:none}
-#bottle-pages i{width:4px;height:4px;border-radius:4px;background:var(--subtle,#617994);opacity:.28;transition:width .3s,opacity .3s}
-#bottle-pages i.current{width:9px;opacity:.92}
-@media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#bottle-carousel button,#bottle-carousel .icon,#bottle-pages i{transition:none}}
+#bottle-switch{display:flex;flex:none;align-items:center;margin-bottom:calc(var(--deck-center) - 29px);touch-action:none;pointer-events:auto}
+#bottle-switch .regular-icon{color:var(--subtle,#617994)}
+#bottle-switch .regular-icon .bottle-badge{background:#617994}
+#bottle-switch button{display:flex;align-items:center;justify-content:center;width:30px;height:58px;padding:0;background:transparent;touch-action:none;opacity:.55}
+#bottle-switch button[aria-expanded]{order:-1;width:55px;gap:9px;opacity:1}
+#bottle-switch button[aria-expanded]::before{content:"";width:7px;height:7px;border:solid var(--subtle,#617994);border-width:2px 2px 0 0;transform:rotate(45deg);transition:transform .2s}
+#bottle-switch button[aria-expanded=false]::before{transform:rotate(-135deg)}
+#bottle-switch .icon{position:relative;display:block;width:20px;height:31px;pointer-events:none}
+#bottle-switch button[aria-expanded] .icon{width:31px;height:49px}
+#bottle-switch svg{display:block;width:100%;height:100%;overflow:visible}
+#bottle-switch .bottle-badge{right:-4px;top:-2px}
+#bottle-switch button:not([aria-expanded]) .bottle-badge{transform:scale(.8);transform-origin:top right}
+@media(prefers-reduced-motion:reduce){.bottle-scroll,.bottle-scroll[inert],#bottle-switch button[aria-expanded]::before{transition:none}}
 .bottle-scroll::-webkit-scrollbar{display:none}
 .bottle-scroll.dragging{scroll-snap-type:none}
 .bottle-scroll.targeting .bottle-item:not(.drop-target),.bottle-scroll.targeting #add-bottle{opacity:.4}
@@ -450,7 +449,7 @@ html:lang(ja) .reset-clock{font-size:12px}
     <svg viewBox="0 0 52 52" aria-hidden="true"><rect x="6" y="9" width="40" height="37" rx="6"/><path d="M16 5v8M36 5v8M6 19h40"/><text id="calendar-icon-day" x="26" y="39" text-anchor="middle" fill="currentColor" stroke="none" font-size="18" font-weight="600"></text></svg>
   </button>
 </nav></div><div class="stage" id="stage"><canvas aria-label="Task bubbles"></canvas><button id="edit-tasks" type="button" aria-label="Edit Tasks" aria-haspopup="dialog" hidden></button><button hidden id="edit-bottle" type="button" aria-label="Edit Bubble tasks"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l4 4M3 21l4.8-1.2L20.5 7.1a2.83 2.83 0 0 0-4-4L3.9 15.8 3 21Z"/></svg></button><div class="bottle-deck" id="bottle-deck"><div class="deck-window"><div class="bottle-scroll" id="bottle-scroll" inert><div class="deck-strip"><div class="bottle-track" id="bottle-track"></div><div id="mail-track" hidden></div><button id="add-bottle" type="button" aria-label="New Bottle"></button></div></div></div>
-<div id="bottle-carousel"><span id="bottle-pages" aria-hidden="true"></span></div></div><div id="deposit-label" hidden></div></div><div id="list" hidden>
+<div id="bottle-switch"></div></div><div id="deposit-label" hidden></div></div><div id="list" hidden>
 <div class="select-bar">
   <div class="list-settings">
     <h2>Tasks</h2>

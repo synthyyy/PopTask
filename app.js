@@ -473,79 +473,34 @@ function buildDeckButton(bottleId) {
 
 const carousel = $('bottle-carousel');
 const carouselPages = $('bottle-pages');
-const carouselSelection = [null,null];
-const carouselButtons = new Map();
-function revealCarouselBottle() {
-  if (bottleScroll.inert) return;
-  const item=deckMap().get(carouselSelection[+mailMode]);
-  if (!item) return;
-  const rect=item.getBoundingClientRect(), box=bottleScroll.getBoundingClientRect();
-  if (rect.left<box.left || rect.right>box.right) {
-    bottleScroll.scrollBy({left:rect.left-box.left+(rect.width-box.width)/2,behavior:reduceMotion.matches?'instant':'smooth'});
-  }
-}
-function stepCarousel(step) {
-  const pages=deckPages();
-  if (pages.length<2 || held || gesture || inside) return;
-  const index=pages.findIndex(p=>p.id===carouselSelection[+mailMode]);
-  carouselSelection[+mailMode]=pages[(index+step+pages.length)%pages.length].id;
-  renderCarousel();
-  revealCarouselBottle();
-}
+const carouselButtons = [false,true].map(mail=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.className=mail?'mail-icon':'regular-icon';
+  button.setAttribute('aria-controls','bottle-scroll');
+  button.innerHTML='<span class="icon" aria-hidden="true">'+(mail?mailSvg():deckBottleSvg())+'<span class="bottle-badge"></span></span>';
+  button.onclick=()=>{
+    if (inside || held || gesture || deckGesture || performance.now()<deckClickAfter) return;
+    if (mail!==mailMode) return switchDeck(mail);
+    saveDeckPosition();
+    setDeckClosed(!bottleScroll.inert);
+  };
+  carousel.insertBefore(button,carouselPages);
+  carouselPages.append(document.createElement('i'));
+  return button;
+});
 function renderCarousel() {
-  const pages=deckPages(), n=pages.length;
-  const index=Math.max(0,pages.findIndex(p=>p.id===carouselSelection[+mailMode]));
-  carouselSelection[+mailMode]=pages[index]?.id ?? null;
-  const slots=n>2 ? [-1,0,1] : n===2 ? [-1,0] : [0];
-  carousel.dataset.count=slots.length;
-  const visible=new Set();
-  for (const slot of slots) {
-    const page=pages[(index+slot+n)%n];
-    const key=page?.id ?? 'empty';
-    visible.add(key);
-    let button=carouselButtons.get(key);
-    if (!button) {
-      button=document.createElement('button');
-      button.type='button';
-      button.innerHTML='<span class="icon" aria-hidden="true">'+(mailMode?mailSvg():deckBottleSvg())+'<span class="bottle-badge"></span></span>';
-      button.onclick=()=>{
-        if (inside || held || gesture || deckGesture || performance.now()<deckClickAfter) return;
-        const step=Number(button.dataset.slot);
-        if (step) return stepCarousel(step);
-        saveDeckPosition();
-        setDeckClosed(!bottleScroll.inert);
-        revealCarouselBottle();
-      };
-      carousel.insertBefore(button,carouselPages);
-      carouselButtons.set(key,button);
-      if (slot && !reduceMotion.matches) button.animate([{opacity:0},{opacity:.45}],{duration:330});
-    }
-    // A wrapping neighbor passes behind the selected bottle.
-    if (Math.abs(Number(button.dataset.slot)-slot)===2 && !reduceMotion.matches) {
-      button.animate([{opacity:.45},{opacity:0,offset:.22},{opacity:0,offset:.68},{opacity:.45}],{duration:360});
-    }
-    button.dataset.slot=slot;
-    button.style.setProperty('--x',(slots.length===1 ? 0 : 27*(slot+1))+'px');
-    button.style.color=page?.color || '#428c89';
-    const badge=button.querySelector('.bottle-badge');
-    badge.style.backgroundColor=button.style.color;
-    badge.textContent=bottleScenes.get(key)?.bubbles.length ?? 0;
-    button.setAttribute('aria-label',(page?.name || 'Bottle Mail')+', '+badge.textContent);
-    button.setAttribute('aria-controls','bottle-scroll');
-    if (slot) button.removeAttribute('aria-expanded');
-    else button.setAttribute('aria-expanded',String(!bottleScroll.inert));
-  }
-  for (const [key,button] of carouselButtons) if (!visible.has(key)) {
-    button.remove();
-    carouselButtons.delete(key);
-  }
-  const dots=n>1 ? Math.min(n,9) : 0;
-  const start=clamp(index-4,0,n-dots);
-  while (carouselPages.childElementCount>dots) carouselPages.lastChild.remove();
-  for (let i=0;i<dots;i++) {
-    if (!carouselPages.children[i]) carouselPages.append(document.createElement('i'));
-    carouselPages.children[i].classList.toggle('current',i+start===index);
-  }
+  carouselButtons.forEach((button,index)=>{
+    const mail=Boolean(index), active=mail===mailMode;
+    const count=mail ? mails.reduce((n,m)=>n+mailCount(m),0)
+      : bottles.reduce((n,b)=>n+(bottleScenes.get(b.id)?.bubbles.length ?? 0),0);
+    button.querySelector('.bottle-badge').textContent=count;
+    const name=mail?mailText('Bottle Mail','\u30dc\u30c8\u30eb\u30e1\u30fc\u30eb'):mailText('Bottles','\u30dc\u30c8\u30eb');
+    button.setAttribute('aria-label',name+', '+count);
+    if (active) button.setAttribute('aria-expanded',String(!bottleScroll.inert));
+    else button.removeAttribute('aria-expanded');
+    carouselPages.children[index].classList.toggle('current',active);
+  });
 }
 const deckPositionKey = STORAGE_KEY + ':deck-position';
 function saveDeckPosition() {
@@ -2670,8 +2625,6 @@ function open(value, id = selectedBottle) {
     const canvas = $('stage').getBoundingClientRect();
     if (!origin) return;
     selectedBottle = id;
-    carouselSelection[+mailMode]=id;
-    renderCarousel();
     bottleOrigin = { x: origin.left - canvas.left, y: origin.top - canvas.top, width: origin.width, height: origin.height };
     notes = bottleScenes.get(id)?.bubbles ?? [];
   }
@@ -4219,7 +4172,7 @@ function endDeckGesture(event) {
       if (transform && !reduceMotion.matches) carousel.animate([{transform},{transform:'none'}],{duration:250,easing:'ease-out'});
       if (event.type==='pointerup') {
         if (g.vertical && Math.abs(dy)>=18) switchDeck(!mailMode,Math.sign(dy));
-        else if (!g.vertical && Math.abs(dx)>=14) stepCarousel(-Math.sign(dx));
+        else if (!g.vertical && Math.abs(dx)>=14) switchDeck(!mailMode);
       }
     } else if (g.vertical) {
       const dy=event.clientY-g.y;

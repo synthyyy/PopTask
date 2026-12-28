@@ -49,8 +49,6 @@
 .bottle-scroll::-webkit-scrollbar{display:none}
 .bottle-scroll.dragging{scroll-snap-type:none}
 .bottle-scroll.targeting .bottle-item:not(.drop-target),.bottle-scroll.targeting #add-bottle{opacity:.4}
-.bottle-tooltip.drop-label{background:var(--action,#34465f);color:white;border:0;font-weight:600;animation:none}
-.bottle-tooltip.drop-label::before{content:"↓ ";font-weight:700}
 .sort-neighbor{transition:transform .18s ease-out}
 .sorting{position:relative;z-index:5}
 .bottle-item.sorting{transform:translateY(-5px) scale(1.08);filter:drop-shadow(0 3px 3px #34465f30)}
@@ -138,9 +136,6 @@ html.bottle-open,html.bottle-open body{overflow:hidden;overscroll-behavior:none}
 .bottle-actions .editor-undo svg{width:23px;height:23px}
 .editor-trash,#delete-bottle-contents{color:var(--danger,#a15a60);background:var(--dangerBg,#f4e9eb)}
 .bottle-delete-options{display:grid;gap:16px;margin-top:16px}
-.bottle-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:calc(100% - 12px);padding:6px 11px;border:1px solid var(--line,#dce2ec);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#34465f);box-shadow:0 3px 12px #34465f1c;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:bottle-tooltip-in .18s ease-out both}
-@keyframes bottle-tooltip-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-@media(prefers-reduced-motion:reduce){.bottle-tooltip{animation:none}}
 .section-toggle{display:inline-flex;align-items:center;gap:5px;padding:5px 0;background:transparent;min-width:0;min-height:44px;text-align:left;overflow-wrap:anywhere}
 .section-toggle::before{content:'▾';color:var(--section-color,var(--subtle,#8796a8))}
 .section-toggle[aria-expanded=false]::before{content:'▸'}
@@ -193,7 +188,6 @@ button:focus:not(:focus-visible){outline:none}
 .task .check,.task .sw,.task .handle,.bottle-list-count,.bottle-list-chevron{flex-shrink:0}
 .task .name,.bottle-list-name{white-space:normal;overflow-wrap:anywhere}
 .task .name{line-height:1.35;align-self:stretch;min-height:44px}
-.bottle-tooltip{text-align:center}
 input{font-family:inherit;font-weight:500}
 .bottle-form h2{font-weight:600}
 .section-toggle{font-weight:500}
@@ -453,7 +447,7 @@ html:lang(ja) .reset-clock{font-size:12px}
 </button>
 <button id="mail-switch" type="button" aria-pressed="false" aria-label="Bottle Mail">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>
-</button></div><div class="bottle-tooltip" id="bottle-tooltip" role="status" hidden></div></div><div id="list" hidden>
+</button></div></div><div id="list" hidden>
 <div class="select-bar">
   <div class="list-settings">
     <h2>Tasks</h2>

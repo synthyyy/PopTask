@@ -13,7 +13,11 @@
 #mail-track[hidden],#bottle-track[hidden] {display:none}
 #bottle-scroll,#add-bottle,#toggle-bottles {touch-action:none}
 .mail-icon .bottle-badge {background:#428c89}
-.mail-label {
+.bottle-tag {
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;
+  padding:0 2px;box-sizing:border-box
+}
+.bottle-tag,.mail-label {
   position:absolute;top:31%;left:4%;width:92%;font:650 11px/1.38 system-ui;
   background:var(--surface,white);border:1px solid currentColor;border-radius:5px;
   pointer-events:none;font-variant-numeric:tabular-nums

@@ -162,7 +162,6 @@ function settleDeck(offset) {
 function switchDeck(next,direction=next?-1:1) {
   if (held || inside || gesture || next===mailMode || resetInFlight) return;
   if (!mailMode) saveDeckPosition();
-  hideBottleTooltip();
   mailMode=next;
   selectedBottle=next ? null : bottles[0]?.id ?? null;
   syncMailScenes();

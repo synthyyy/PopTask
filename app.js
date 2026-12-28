@@ -109,7 +109,7 @@ const BURST_CONFIG = {
   preserveBurstShape: true, // trueで完了時の凹みを維持
 };
 const BOTTLE_DELETE_SWIPE_PX = 120;
-const ACTIVE_PRIORITY_SCALES = [1, .89, .78, .67, .56, .50];
+const ACTIVE_PRIORITY_SCALES = [1, .89, .78, .67, .56];
 const resetIcon = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3l5 5-5 5M18 8h-7a6.5 6.5 0 1 0 6.3 8"/></svg>';
 const LIST_LONG_PRESS_MS = 480;
 
@@ -193,8 +193,6 @@ const collapsed = new Set(collapsedGroups);
 if (!bottleSectionsInitialized) bottles.forEach(bottle => collapsed.add('jar-' + bottle.id));
 const bottleTrack = $('bottle-track');
 const bottleScroll = $('bottle-scroll');
-const bottleTooltip = $('bottle-tooltip');
-let bottleTooltipTimeout;
 let selectedBottle = bottles[0]?.id ?? null;
 let bottleOrigin = null;
 let bottleSwipe = null;
@@ -384,28 +382,7 @@ function bottleTasks(id) {
 
 const BOTTLE_OUTLINE = 'M30 14C30 23 5 23 5 34V88Q5 96 15 96H85Q95 96 95 88V34C95 23 70 23 70 14Z';
 
-function hideBottleTooltip() {
-  clearTimeout(bottleTooltipTimeout);
-  bottleTooltip.hidden = true;
-}
-
-function showBottleTooltip(item, name, gap = 8) {
-  hideBottleTooltip();
-  bottleTooltip.textContent = name;
-  bottleTooltip.hidden = false;
-  positionBottleTooltip(item, gap);
-}
-
-function positionBottleTooltip(item, gap) {
-  const stage = $('stage').getBoundingClientRect();
-  const bottle = item.getBoundingClientRect();
-  const width = bottleTooltip.offsetWidth;
-  bottleTooltip.style.left = clamp(bottle.left - stage.left + (bottle.width - width) / 2,
-    6, stage.width - width - 6) + 'px';
-  bottleTooltip.style.top = Math.max(0, bottle.top - stage.top - bottleTooltip.offsetHeight - gap) + 'px';
-}
-
-function bindBottleTooltip(item, bottleId) {
+function bindBottlePress(item, bottleId) {
   let press;
   let suppressClick = false;
   function endPress(event) {
@@ -413,18 +390,14 @@ function bindBottleTooltip(item, bottleId) {
     clearTimeout(press.timer);
     clearTimeout(press.sortTimer);
     press = null;
-    if (suppressClick && !gesture?.bottleSort) bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
   }
   item.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || inside || held || gesture) return;
-    hideBottleTooltip();
     suppressClick = false;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     press.timer = setTimeout(() => {
       if (!item.isConnected || inside || tab !== 'bubble' || held) return;
       suppressClick = true;
-      const label = bottles.find(entry => entry.id === bottleId)?.name;
-      if (label) showBottleTooltip(item, label);
     }, 300);
     press.sortTimer = setTimeout(() => {
       if (!item.isConnected || inside || tab !== 'bubble' || held || gesture || deckGesture?.drag) return;
@@ -437,7 +410,6 @@ function bindBottleTooltip(item, bottleId) {
     if (press?.id === event.pointerId &&
         Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 8) {
       endPress(event);
-      hideBottleTooltip();
     }
   });
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
@@ -484,12 +456,14 @@ function buildDeckButton(bottleId) {
   item.innerHTML = deckBottleSvg('<g class="mini-notes"></g>' + miniatureGradient('deck-'+bottleId));
   const badge = document.createElement('span');
   badge.className = 'bottle-badge';
-  item.append(badge);
+  const tag = document.createElement('span');
+  tag.className = 'bottle-tag';
+  item.append(tag, badge);
   item.onclick = () => {
     if (performance.now() < deckClickAfter || inside || held) return;
     open(true, bottleId);
   };
-  bindBottleTooltip(item, bottleId);
+  bindBottlePress(item, bottleId);
   deckButtons.set(bottleId, item);
   return item;
 }
@@ -542,7 +516,6 @@ setDeckClosed(true);
 $('mail-switch').onclick=()=>switchDeck(!mailMode);
 deckToggle.onclick = () => {
   if (inside || held || gesture || deckGesture || performance.now()<deckClickAfter) return;
-  hideBottleTooltip();
   saveDeckPosition();
   setDeckClosed(!bottleScroll.inert);
 };
@@ -586,6 +559,7 @@ function renderDeck() {
     const scene = bottleScenes.get(bottle.id);
     item.setAttribute('aria-label', bottle.name + (isJapanese() ? '、タスク' + scene.bubbles.length + '件' : ', ' + scene.bubbles.length + ' tasks'));
     item.style.color = bottle.color;
+    item.querySelector('.bottle-tag').textContent = bottle.name;
     const badge = item.querySelector('.bottle-badge');
     badge.textContent = scene.bubbles.length;
     badge.style.backgroundColor = bottle.color;
@@ -2365,7 +2339,6 @@ function startBottleSort(event, id, deck) {
   if (deck) {
     deckGesture = null;
     bottleScroll.classList.add('dragging');
-    if (!bottleTooltip.hidden) positionBottleTooltip(nodes[from], 17);
   }
   root.setPointerCapture(event.pointerId);
   nodes[from].classList.add('sorting');
@@ -2378,7 +2351,6 @@ function previewBottleSort(g) {
   const delta = g.pointer - g.start + scroll - g.scrollStart;
   if (!g.moved && Math.abs(delta) < 5) return;
   g.moved = true;
-  if (deck && !bottleTooltip.hidden) hideBottleTooltip();
   const axis = deck ? 'X' : 'Y';
   const min = deck ? boxes[0].left - boxes[from].left : boxes[0].top - boxes[from].top;
   const max = deck ? boxes.at(-1).right - boxes[from].right : boxes.at(-1).bottom - boxes[from].bottom;
@@ -2416,8 +2388,6 @@ function finishBottleSort(g, cancel) {
   if (g.deck) {
     deckClickAfter = performance.now() + 250;
     bottleScroll.classList.remove('dragging');
-    if (g.moved || cancel) hideBottleTooltip();
-    else bottleTooltipTimeout = setTimeout(hideBottleTooltip, 1450);
   }
 }
 
@@ -2626,7 +2596,6 @@ function open(value, id = selectedBottle) {
   for (const b of inside ? notes : balls) {
     if (b.motion) b.motion.flow=null;
   }
-  hideBottleTooltip();
   if (value) {
     const origin = deckMap().get(id)?.querySelector('svg').getBoundingClientRect();
     const canvas = $('stage').getBoundingClientRect();
@@ -4126,9 +4095,6 @@ bottleScroll.addEventListener('scroll', () => {
     bottleBarUntil = now + BOTTLE_BAR_MS;
     deckInputUntil = now + 180;
   }
-  const target = held?.drag && deckMap().get(highlightedBottle);
-  if (target) positionBottleTooltip(target, 65);
-  else hideBottleTooltip();
 });
 let deckClickAfter = 0;
 let deckGesture = null;
@@ -4197,13 +4163,7 @@ function highlightBottle(id) {
   highlightedBottle = id;
   const target = deckMap().get(id);
   bottleScroll.classList.toggle('targeting', !!target);
-  bottleTooltip.classList.toggle('drop-label', !!target);
-  if (!target) {
-    hideBottleTooltip();
-    return;
-  }
-  target.classList.add('drop-target');
-  showBottleTooltip(target,mailMode?uiDate(calendarHistory.date(id),'detail'):bottles.find(bottle => bottle.id === id).name,65);
+  target?.classList.add('drop-target');
 }
 
 const depositShrinkMs = 240;
@@ -4486,7 +4446,6 @@ bubbleStage.onpointerdown = event => {
     }
     return;
   }
-  hideBottleTooltip();
   if (bubble.rise) {
     const {x,y} = screen(bubble,false);
     Object.assign(bubble,{x,y});

@@ -175,21 +175,15 @@ function renderMailDeck() {
   const track=$('mail-track');
   track.hidden=!mailMode;
   bottleTrack.hidden=mailMode;
-  $('mail-switch').setAttribute('aria-pressed',String(mailMode));
-  $('mail-switch').setAttribute('aria-label',mailMode?mailText('Show bottles','通常ボトルに切り替え'):mailText('Show Bottle Mail','ボトルメールに切り替え'));
   const add=$('add-bottle');
   const markup=mailMode?mailSvg():deckBottleSvg();
   if (add.dataset.mode!==String(mailMode)) {
     add.innerHTML=markup;
     add.dataset.mode=String(mailMode);
-    bottleCount.firstElementChild.outerHTML=markup;
   }
   add.classList.toggle('mail-icon',mailMode);
-  bottleCount.classList.toggle('mail-icon',mailMode);
   add.setAttribute('aria-label',mailMode?mailText('New Bottle Mail','ボトルメールを作成'):tr('New Bottle'));
   if (!mailMode) return;
-  bottleCount.lastElementChild.textContent=mails.length;
-  deckToggle.setAttribute('aria-label',mailText('Bottle Mail','ボトルメール')+' '+mails.length);
   const sorted=mails.slice().sort((a,b)=>a.day.localeCompare(b.day));
   mailPages=sorted.map(m=>({id:m.day,color:'#428c89',name:uiDate(calendarHistory.date(m.day),'short')}));
   const days=new Set(sorted.map(m=>m.day));

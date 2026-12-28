@@ -7,7 +7,7 @@
 .footer .progress{gap:8px}
 .footer .track{height:11px}
 #count{min-width:44px;text-align:center}
-.footer{position:sticky;bottom:0;background:var(--page,#f7f8fb);padding:1px 0 env(safe-area-inset-bottom);z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-top:0;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
+.footer{position:sticky;bottom:0;background:var(--page,#f7f8fb);padding:1px 0 max(4px,env(safe-area-inset-bottom,0px));z-index:6} main{display:grid;grid-template-rows:auto 1fr auto;min-height:100vh;min-height:100dvh;padding-block:0;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.celebration{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:7}
 .celebration-message{position:absolute;inset-inline:16px;top:43%;width:max-content;max-width:calc(100% - 32px);margin:auto;color:var(--ink,#34465f);font-size:clamp(20px,6vw,28px);font-weight:600;text-align:center;animation:celebration-message 2.8s both}
 .celebration-bubble{position:absolute;bottom:-60px;border-radius:48% 52% 54% 46%;border:1px solid;animation:celebration-rise 2.2s ease-out both}
 @keyframes celebration-message{0%,100%{opacity:0}12%,81%{opacity:1}}

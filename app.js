@@ -845,11 +845,22 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
   for (const radio of bottleForm.elements['bottle-color']) {
     radio.checked = radio.value === (bottle?.color ?? DEFAULT_BOTTLE.color);
   }
-  $('bottle-tasks').hidden = !bubbleTasks && (!bottle || tab !== 'bubble');
+  $('bottle-tasks').hidden = !bubbleTasks && !bottle;
+  $('bottle-entry').hidden = !bottle;
+  bottleForm.querySelector('.bottle-actions').classList.toggle('controls',!!bottle);
   $('add-bottle-task').classList.remove('has-options');
   if (!$('bottle-tasks').hidden) {
     renderBottleTasks(0);
-    if (bottle) setupTaskEntry($('add-bottle-task'), () => bottle.id, null, () => renderBottleTasks(0));
+    if (bottle) {
+      const field=$('bottle-input'), toggle=$('add-bottle-task');
+      field.value='';
+      field.placeholder=tr('Add a task');
+      field.setAttribute('aria-label',field.placeholder);
+      $('bottle-entry').lastElementChild.setAttribute('aria-label',field.placeholder);
+      toggle.innerHTML=$('task-entry').querySelector('.entry-toggle').innerHTML;
+      toggle.setAttribute('aria-label',tr('Task details'));
+      setupTaskEntry(toggle, () => bottle.id, field, () => renderBottleTasks(0));
+    }
   }
   beginEditor(bottleForm,Boolean(bottle),saveBottleFields);
   openEditor($('bottle-modal'), bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
@@ -2796,8 +2807,8 @@ function addTask(name, bottleId, color, memo = '', auto = false, schedule = {}) 
     const before=taskSnapshot();
     const task={name,id:uid++,auto,color,memo,...schedule};
     envelope.order=mailOrder(envelope);
-    envelope.items.push(task);
-    envelope.order=mailOrder(envelope);
+    envelope.items.unshift(task);
+    envelope.order.unshift(task.id);
     commitMail(before);
     return task;
   }
@@ -3094,7 +3105,10 @@ function setupTaskEntry(toggle, destination, input, onAdded, saveEntry) {
   let sheet, panel, options, sheetName, localize;
   function dismiss() {
     if (!sheet?.open || panel.inert) return;
-    if (input) input.value = sheetName.value;
+    if (input) {
+      input.value = sheetName.value;
+      if (saveEntry) input.dispatchEvent(new Event('input'));
+    }
     toggle.setAttribute('aria-expanded','false');
     toggle.classList.toggle('has-options',(!input && !!sheetName.value) || Object.values(options.values()).some(Boolean));
     closeSheet(sheet, panel, toggle);
@@ -3143,7 +3157,7 @@ function setupTaskEntry(toggle, destination, input, onAdded, saveEntry) {
       panel.className = 'entry-options bottle-form';
       panel.tabIndex = -1;
       panel.autofocus = true;
-      panel.id = saveEntry ? 'mail-task-options' : input ? 'new-task-options' : 'new-task-options-' + destination();
+      panel.id = saveEntry ? 'mail-task-options' : input && input.id!=='bottle-input' ? 'new-task-options' : 'new-task-options-' + destination();
       sheet.append(panel);
       panel.innerHTML = '<button class="close-editor" type="button" aria-label="Close"></button>' +
         '<div class="entry-heading"><svg class="entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1Zm10-10 4 4"/></svg>' +

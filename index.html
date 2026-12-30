@@ -129,7 +129,6 @@ html.bottle-open,html.bottle-open body{overflow:hidden;overscroll-behavior:none}
 .bottle-colors input:checked+.swatch-check{visibility:visible}
 .bottle-tasks-heading{display:flex;align-items:center;justify-content:space-between;margin-top:-10px}
 .bottle-tasks-heading h3{font:inherit;color:var(--subtle,#667389);margin:0}
-#add-bottle-task{width:44px;height:44px;padding:0;margin-right:-6px;background:transparent;font-size:23px}
 #bottle-task-list{max-height:clamp(88px,calc(var(--view-height,100dvh) - 408px),320px);overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;margin-bottom:16px}
 .bottle-task{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 0;background:var(--surface,white)}
 .bottle-task .name{font-size:16px;white-space:normal;line-height:1.35;padding:6px 0}
@@ -233,7 +232,7 @@ input{font-family:inherit;font-weight:500}
   :is(#open-settings,.select-bar button,.reset-clock,#list-add-bottle):active{scale:.95}
 }
 .app-header svg,.select-bar svg,#list-groups .row-pencil svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-#list-edit[aria-pressed=true] svg,#exit-selection svg,#mail-close.confirm svg{box-sizing:content-box;padding:5px;border-radius:10px;background:var(--action,#34465f);color:white}
+#list-edit[aria-pressed=true] svg,#exit-selection svg,#mail-save svg{box-sizing:content-box;padding:5px;border-radius:10px;background:var(--action,#34465f);color:white}
 #select-all{justify-self:start;white-space:nowrap}
 #selected-count{text-align:center;font-size:14px}
 .row-pencil{display:grid;place-items:center;color:var(--ink,#34465f);flex:none}
@@ -564,12 +563,16 @@ html:lang(ja) .reset-clock{font-size:12px}
   <section id="bottle-tasks" aria-labelledby="bottle-tasks-title" hidden>
     <div class="bottle-tasks-heading">
       <h3 id="bottle-tasks-title">Tasks</h3>
-      <button id="add-bottle-task" type="button" aria-label="Add a task">+</button>
     </div>
     <div id="bottle-task-list"></div>
   </section>
   <div class="bottle-actions">
     <button id="undo-bottle-edit" class="editor-undo" type="button" aria-label="Undo" disabled hidden></button>
+    <div id="bottle-entry" class="task-entry" hidden>
+      <input id="bottle-input" form="bottle-add" maxlength="200" enterkeyhint="done" autocomplete="off">
+      <button id="add-bottle-task" type="button" class="entry-toggle"></button>
+      <button type="submit" form="bottle-add"></button>
+    </div>
     <button id="delete-bottle" class="editor-trash" type="button" aria-label="Delete bottle" hidden></button>
     <button class="primary" type="submit">Save</button>
   </div>
@@ -635,14 +638,19 @@ html:lang(ja) .reset-clock{font-size:12px}
     <button class="primary" type="submit">Save</button>
   </div>
 </form></div>
+<form id="bottle-add" hidden></form>
 <dialog id="mail-editor" aria-labelledby="mail-title">
-  <header><h2 id="mail-title">Bottle Mail</h2><button type="button" id="mail-close" autofocus></button></header>
+  <header><h2 id="mail-title">Bottle Mail</h2>
+    <button type="button" id="mail-save" hidden></button>
+    <button type="button" id="mail-close" autofocus></button>
+  </header>
+  <label class="mail-arrival">
+    <span id="mail-date-label"></span>
+    <input id="mail-date" type="date" required>
+  </label>
+  <time id="mail-time"></time>
+  <p id="mail-error" role="alert" hidden></p>
   <div id="mail-scroll">
-    <div class="mail-group">
-      <label class="mail-row"><span id="mail-date-label"></span><input id="mail-date" type="date" required></label>
-      <div class="mail-row"><span id="mail-time-label"></span><time id="mail-time"></time></div>
-    </div>
-    <p id="mail-error" role="alert" hidden></p>
     <h3 id="mail-items-title"></h3>
     <div id="mail-items" class="mail-group"></div>
     <h3 id="mail-suggestions"></h3>
@@ -663,9 +671,9 @@ html:lang(ja) .reset-clock{font-size:12px}
     <button id="mail-delete" type="button" class="editor-trash"></button>
   </div>
 </dialog>
-<dialog id="mail-confirm" aria-labelledby="mail-question">
-  <h2 id="mail-question"></h2><p id="mail-warning"></p>
-  <div><button id="mail-cancel" type="button" autofocus></button><button id="mail-discard" type="button"></button></div>
+<dialog id="mail-confirm" aria-label="Bottle Mail">
+  <section><strong>Bottle Mail</strong><h2 id="mail-question"></h2><p id="mail-warning"></p></section>
+  <div><button id="mail-keep" type="button"></button><button id="mail-discard" type="button"></button><button id="mail-cancel" type="button" autofocus></button></div>
 </dialog>
 <div class="celebration" id="celebration" role="status"></div><script>
 (() => {

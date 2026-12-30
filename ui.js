@@ -19,7 +19,7 @@ const japanese = {
   'Show a badge on the app icon?':'アプリアイコンに件数を表示しますか？',
   'Allow notifications to show the number of tasks in Bubble. Tasks in bottles are excluded. No notifications will be sent.':'通知を許可すると、ボトル内を除くバブルのタスク数を表示できます。通知は送信されません。',
   'No thanks':'今はしない','Enable':'有効にする','Name':'名前','Bottle':'ボトル','Color':'色',
-  'Delete bottle':'ボトルを削除','Save':'保存','Keep Tasks':'タスクを残す','Delete All':'すべて削除',
+  'Delete bottle':'ボトルを削除','Create':'\u4f5c\u6210','Save':'保存','Keep Tasks':'タスクを残す','Delete All':'すべて削除',
   'Edit Task':'タスクを編集','Memo':'メモ','Due date':'期限','None':'なし','Clear due date':'期限を解除',
   '7 days':'7日','Remind':'リマインド','On the day':'当日','1 day before':'1日前','3 days before':'3日前',
   '7 days before':'7日前','14 days before':'14日前','30 days before':'30日前','Delete task':'タスクを削除',

@@ -736,7 +736,7 @@ function endEditor(form) {
   const first = session.steps[0];
   if (!first) return;
   if (first.archiveUndo ? first.archiveUndo.task.name === editingTask.task.name :
-      JSON.stringify([records,bottles]) === JSON.stringify([first.records,first.bottles])) return;
+      JSON.stringify([records,bottles,mails]) === JSON.stringify([first.records,first.bottles,first.mails])) return;
   rememberChange(first);
   updateUndoButton();
   persist();
@@ -762,7 +762,8 @@ function undoEdit(form) {
     bottleForm.elements['bottle-color'].value = bottle.color;
     if (!$('bottle-tasks').hidden) renderBottleTasks();
   } else {
-    editingTask.task = records.find(task => task.id === editingTask.task.id);
+    const tasks=mailTaskIndex();
+    editingTask.task = reservationTask(tasks.get(editingTask.task.id) ?? tasks.get(editingTask.reservation?.sourceId),editingTask.reservation);
     fillTaskFields(editingTask.task,editingTask.day);
   }
   sync();
@@ -806,6 +807,8 @@ bottleDeleteButton.insertAdjacentHTML('afterbegin', trashIcon);
 
 function showBottleDeleteChoices(show) {
   bottleDeleteChoices.hidden = !show;
+  bottleForm.classList.toggle('deleting',show);
+  $('cancel-bottle').hidden=show;
   bottleEditorFields.hidden = show;
   $('bottle-title').textContent = show ? tr('Delete Bottle')
     : editingBottle === null ? tr('New Bottle') : tr('Edit Bottle');
@@ -863,7 +866,7 @@ function showBottleEditor(bottle, trigger, {deleting = false, bubbleTasks = fals
     }
   }
   beginEditor(bottleForm,Boolean(bottle),saveBottleFields);
-  openEditor($('bottle-modal'), bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
+  openEditor($('bottle-modal'), deleting ? $('back-bottle-delete') : bottle || bubbleTasks ? $('cancel-bottle') : bottleNameInput);
   if (bubbleTasks) {
     // The stage freezes behind the editor. Remove the source bubble from that frame.
     if (editBubble) {
@@ -1226,7 +1229,7 @@ bottleDeleteButton.onclick = () => {
   if (editingBottle === null) return;
   flushEditor(bottleForm);
   showBottleDeleteChoices(true);
-  $('cancel-bottle').focus();
+  $('back-bottle-delete').focus();
 };
 function cancelBottleDelete() {
   showBottleDeleteChoices(false);
@@ -1396,7 +1399,12 @@ async function updateArchivedTask(name, restore = false, editor = editingTask) {
   }
 }
 
-function showTaskEditor(task, source, day = null, bubbleOrigin = null) {
+function reservationTask(task,reservation) {
+  if (!reservation || !mailFor(reservation.day)?.ids.includes(task.id)) return task;
+  // A linked task starts as a one-time occurrence. Allocate its own ID only on edit.
+  return {...task,auto:false,repeatDays:undefined};
+}
+function showTaskEditor(task, source, day = null, bubbleOrigin = null, reservation = null) {
   if (taskDrag) return;
   finishPendingClose(taskEdit);
   finishPendingClose($('bottle-modal'));
@@ -1406,7 +1414,8 @@ function showTaskEditor(task, source, day = null, bubbleOrigin = null) {
   $('task-edit-title').textContent = task ? tr('Edit Task') : tr('Add Task');
   deleteTaskEdit.hidden = !task;
   $('restore-task-edit').hidden = !task?.archived;
-  editingTask = { task, source, inBottle, day, bubbleOrigin };
+  task=reservationTask(task,reservation);
+  editingTask = { task, source, inBottle, day, bubbleOrigin, reservation };
   $('task-colors').closest('fieldset').hidden = Boolean(day);
   if (day) $('task-edit-title').textContent = task.archived ? tr('Edit History') : tr('Edit Completed Task');
   fillTaskFields(task,day);
@@ -1441,6 +1450,10 @@ function finishTaskEditor() {
   hideEditor(taskEdit);
   const editing = editingTask;
   editingTask = null;
+  if (editing?.reservation?.resume) {
+    editing.reservation.resume();
+    return;
+  }
   if (editing?.inBottle) {
     $('bottle-modal').inert = false;
     renderBottleTasks(editing.added ? 0 : bottleTaskList.scrollTop, editing.deletedId);
@@ -1510,7 +1523,15 @@ function deleteEditedTask(editor) {
     if (archived) return updateArchivedTask(null, false, editor);
   }
   editor.deletedId = task.id;
-  removeEditorTask(task);
+  if (editor.reservation) {
+    const mail=mailFor(editor.reservation.day);
+    if (mail) {
+      save();
+      if (inside && mailMode && selectedBottle===mail.day) queueBubbleRemoval(task.id);
+      releaseReservation(mail,task.id);
+      sync();
+    }
+  } else removeEditorTask(task);
   if (editor === editingTask) closeTaskEditor();
 }
 $('task-edit-form').addEventListener('keydown', event => {
@@ -1547,7 +1568,18 @@ function saveTaskFields() {
   } else if (changedDue || editingTask.task.repeatDays !== repeatDays || editingTask.task.name !== name || editingTask.task.color !== selectedColor ||
              (editingTask.task.memo ?? '') !== memo || Boolean(editingTask.task.auto) !== auto) {
     save();
-    const task = editingTask.task;
+    let task = editingTask.task;
+    const reservation=editingTask.reservation;
+    const mail=reservation && mailFor(reservation.day);
+    if (mail?.ids.includes(task.id)) {
+      const sourceId=task.id;
+      const copy=mailOccurrence(task);
+      copy.sourceId=reservation.sourceId=sourceId;
+      mail.order=mailOrder(mail).map(id=>id===sourceId?copy.id:id);
+      mail.ids=mail.ids.filter(id=>id!==sourceId);
+      mail.items.push(copy);
+      editingTask.task=task=copy;
+    }
     if (task.status === 'jar' && repeatDays && (!task.repeatStart || !task.auto)) task.repeatStart = dateKey(generationMinute);
     Object.assign(task, { name, color: selectedColor, memo, auto, repeatDays, ...schedule });
     if (task.status === 'waiting' && (!auto || repeatDate(task) <= lastDate)) assignLocation(task,'active');
@@ -4317,16 +4349,18 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function pop(b) {
-  const record = records.find(task => task.id === b.id);
+  const mail=inside && mailMode && mailFor(selectedBottle);
+  const record = mail ? mailTaskIndex().get(b.id) : records.find(task => task.id === b.id);
   if (!record) return;
   const burst = snapshotBurst(b,inside);
+  if (mail && !takeMailTask(mail,b.id,'done')) return;
   pops.push(burst);
   held = null;
   burst.finishing = tab === 'bubble' && !inside && record.status === 'active' && balls.length === 1;
   if (burst.finishing && editBubble) {
     pops.push(snapshotBurst(editBubble,false));
   }
-  change(record, 'done');
+  if (!mail) change(record, 'done');
 }
 
 // Emit droplets from the captured midpoint quadratic outline.
@@ -4452,14 +4486,11 @@ function holdTint(b) {
 function editHeldBubble(press) {
   if (held !== press || press.drag) return;
   endCanvasDrag();
-  if (inside && mailMode) {
-    consumeEditorPress(press.id);
-    return openMail(selectedBottle);
-  }
-  const task = records.find(item => item.id === press.b.id);
+  const reservation=inside && mailMode ? {day:selectedBottle} : null;
+  const task=reservation ? mailTaskIndex().get(press.b.id) : records.find(item => item.id === press.b.id);
   if (!task || document.hidden || tab !== 'bubble' || editingData()) return;
   consumeEditorPress(press.id);
-  showTaskEditor(task, cv, null, taskBubbleOrigin(press.b));
+  showTaskEditor(task, cv, null, taskBubbleOrigin(press.b),reservation);
 }
 function taskBubbleOrigin(bubble) {
   const {x,y,r} = screen(bubble,inside);
@@ -4543,22 +4574,12 @@ bubbleStage.onpointerup = event => {
       return;
     }
     endCanvasDrag();
-    if (inside && mailMode) return openMail(selectedBottle);
     return pop(drag.b);
   }
   const record = records.find(task => task.id === drag.b.id);
   const destination = inside ? null : bottleAt(event.clientX, event.clientY)?.id ?? null;
   endCanvasDrag();
-  if (inside && mailMode) {
-    if (dy<=-24 && (drag.reachedCap || crossesCap(drag,point))) {
-      const mail=mailFor(selectedBottle);
-      const before=taskSnapshot();
-      releaseReservation(mail,drag.b.id,true);
-      commitMail(before);
-    }
-    return;
-  }
-  if (!record) return;
+  if (!record && !(inside && mailMode)) return;
   const cap = inside ? exitBounds() : null;
   if (inside && dy <= -24 && point.y <= cap.y + cap.height &&
       (drag.reachedCap || crossesCap(drag, point))) {
@@ -4628,11 +4649,18 @@ let bottleFlights = [];
 
 function returnFromBottle(record, bubble, point, cap) {
   const source = screen(bubble, true);
-  change(record, 'active');
+  let id=bubble.id;
+  if (mailMode) {
+    const mail=mailFor(selectedBottle);
+    const taken=mail && takeMailTask(mail,bubble.id,'active');
+    if (!taken) return;
+    id=taken.id;
+  } else change(record, 'active');
   bottleFlights.push({
     bubble: {
       ...bubble,
       ...source,
+      id,
       x: clamp(point.x, cap.x + cap.width * .15, cap.x + cap.width * .85),
       y: cap.y + cap.height,
       r: Math.min(source.r, cap.width * .25),

@@ -574,7 +574,7 @@ html:lang(ja) .reset-clock{font-size:12px}
       <button type="submit" form="bottle-add"></button>
     </div>
     <button id="delete-bottle" class="editor-trash" type="button" aria-label="Delete bottle" hidden></button>
-    <button class="primary" type="submit">Save</button>
+    <button class="primary" type="submit">Create</button>
   </div>
 </div>
 <div class="bottle-delete-options" id="bottle-delete-actions" hidden>
@@ -643,7 +643,10 @@ html:lang(ja) .reset-clock{font-size:12px}
   <header><h2 id="mail-date-title"></h2><button type="button" class="close-editor" id="mail-date-close">&#215;</button></header>
   <form id="mail-date-form">
     <label for="mail-date" id="mail-date-caption"></label>
-    <input id="mail-date" type="date" required>
+    <div class="mail-date-field">
+      <span id="mail-date-display" aria-hidden="true"></span>
+      <input id="mail-date" type="date" required>
+    </div>
     <p id="mail-error" role="alert" hidden></p>
     <div class="bottle-actions"><button class="primary" id="mail-save" type="submit"></button></div>
   </form>
@@ -652,7 +655,7 @@ html:lang(ja) .reset-clock{font-size:12px}
   <header><h2 id="mail-title">Bottle Mail</h2>
     <button type="button" id="mail-close" autofocus></button>
   </header>
-  <button type="button" class="mail-arrival" id="mail-date-label"></button>
+  <button type="button" class="mail-arrival" id="mail-date-label"><span></span></button>
   <time id="mail-time"></time>
   <div id="mail-scroll">
     <h3 id="mail-items-title"></h3>

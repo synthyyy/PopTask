@@ -54,10 +54,16 @@ body:has(#mail-editor[open]) {overflow:hidden}
 .mail-row>span {flex:1}
 #mail-editor input {font:400 16px system-ui;color:inherit;min-width:0;user-select:text;-webkit-user-select:text}
 #mail-date {width:154px;text-align:right;border:none;background:transparent}
-#mail-repeat {appearance:none;width:44px;height:26px;border-radius:22px;background:var(--switchOff,#c0ccda);padding:3px;margin:0}
-#mail-repeat::before {content:"";display:block;width:20px;height:20px;border-radius:50%;background:white}
-#mail-repeat:checked {background:#428c89}
-#mail-repeat:checked::before {transform:translateX(18px)}
+#mail-close {display:grid;place-items:center;padding:0}
+#mail-close svg {width:22px;height:22px}
+#mail-scroll>.mail-group:first-child {padding:0 13px;border-radius:15px;background:var(--page,#f7f8fb)}
+#mail-time {font:500 16px system-ui;font-variant-numeric:tabular-nums}
+#mail-tabs {display:flex;gap:8px;padding:5px 0}
+#mail-tabs button {padding:8px 16px;border-radius:22px;background:var(--page,#f0f3f8);color:var(--subtle,#617994)}
+#mail-tabs button[aria-pressed=true] {background:var(--action,#34465f);color:white}
+.mail-repeat-icon {display:flex;flex:none;color:var(--subtle,#617994)}
+.mail-repeat-icon svg {width:16px;height:16px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#mail-editor .mail-group .check {color:var(--ink,#34465f)}
 #mail-editor small {display:block;color:var(--subtle,#617994);font:400 12px/1.5 system-ui}
 #mail-editor .bottle-task {position:relative}
 #mail-editor .bottle-task .check {display:grid;place-items:center;cursor:pointer}
@@ -66,9 +72,8 @@ body:has(#mail-editor[open]) {overflow:hidden}
 html:not(.keyboard-nav) #mail-editor input:focus {outline:none}
 #mail-editor .mail-plus {width:40px;height:44px;padding:0;background:transparent;font-size:23px;color:var(--subtle,#617994)}
 #mail-editor .bottle-actions {flex:none;gap:7px;margin:8px 0 0;padding:12px 0 16px;border-top:1px solid var(--line,#e7ebf0)}
-#mail-editor .bottle-actions button {min-height:42px;width:42px;height:42px;padding:0}
-#mail-add button[type=submit] {display:grid;place-items:center}
-#mail-add .entry-toggle {right:48px}
+#mail-editor .bottle-actions button {min-height:44px;width:44px;height:44px;padding:0;border-radius:10px}
+#mail-editor .bottle-actions button:active:not(:disabled),#mail-tabs button:active {opacity:.7}
 #mail-editor .bottle-task .check {position:relative}
 #mail-editor .bottle-task .check::after {content:"";position:absolute;inset:-11px -5px}
 #mail-editor .bottle-task.sorting {z-index:1}
@@ -76,11 +81,9 @@ html:not(.keyboard-nav) #mail-editor input:focus {outline:none}
 #mail-scroll {padding-inline:5px;margin-inline:-5px}
 #mail-editor .mail-group .handle {margin-left:auto}
 #mail-editor #mail-date {padding:0}
-#mail-editor .task-entry {gap:6px;flex:1}
-#mail-input {height:42px;padding:8px 37px 8px 10px;color:inherit;background:var(--page,#f7f8fb)}
 #mail-editor #mail-error {color:var(--danger,#b34950)}
 #mail-items:empty {min-height:35px}
-#mail-items:empty::after {content:attr(data-empty);display:block;color:var(--subtle,#8296b0);padding:8px 0}
+#mail-editor [data-empty]:empty::after {content:attr(data-empty);display:block;color:var(--subtle,#8296b0);padding:8px 0}
 #mail-confirm {width:min(340px,calc(100vw - 44px));padding:22px}
 #mail-confirm div {display:flex;gap:10px}
 #mail-confirm button {flex:1;min-height:44px}
@@ -89,6 +92,5 @@ html:not(.keyboard-nav) #mail-editor input:focus {outline:none}
 @media(max-width:360px) {
   #mail-editor {padding:0 10px}
   #mail-editor .bottle-actions {gap:4px}
-  #mail-editor .bottle-actions button {width:36px}
-  #mail-add .entry-toggle {right:42px}
+
 }

@@ -253,52 +253,75 @@ function releaseReservation(mail,id,extract=false) {
   }
 }
 
+const mailDateSheet=document.getElementById('mail-date-sheet');
+
+function withRepeats(source) {
+  const ids=new Set(mailOrder(source));
+  const extra=records.filter(task=>task.auto&&!ids.has(task.id)).map(task=>task.id);
+  return {...source,repeat:false,ids:source.ids.concat(extra),order:[...ids,...extra]};
+}
+
+// The same date form creates a bottle or stages a change to an existing one.
+function chooseMailDate(day,changeDay) {
+  const date=$('mail-date'), save=$('mail-save'), error=$('mail-error');
+  const caption=mailText('Arrival date','到着日');
+  $('mail-date-title').textContent=changeDay?mailText('Edit Bottle Mail','ボトルメールを編集'):mailText('New Bottle Mail','ボトルメールを作成');
+  $('mail-date-caption').textContent=caption;
+  $('mail-date-close').setAttribute('aria-label',tr('Close'));
+  $('mail-date-close').onclick=()=>mailDateSheet.close();
+  date.min=firstMailDay();
+  date.value=day || '';
+  function refresh() {
+    const existing=mailFor(date.value);
+    const conflict=changeDay && existing && date.value!==day;
+    save.textContent=!changeDay && existing?mailText('Edit','編集'):tr('Save');
+    save.disabled=!date.validity.valid || !!conflict || !!changeDay && date.value===day;
+    error.hidden=!conflict;
+    error.textContent=conflict?mailText('That date already has a bottle.','その日付にはすでに予約瓶があります。'):'';
+    return !save.disabled;
+  }
+  date.oninput=date.onchange=refresh;
+  $('mail-date-form').onsubmit=event=>{
+    event.preventDefault();
+    const next=date.value;
+    date.min=firstMailDay();
+    if (!refresh()) return;
+    if (changeDay) {
+      if (changeDay(next)) mailDateSheet.close();
+      return;
+    }
+    if (!mailFor(next)) {
+      const before=taskSnapshot();
+      mails.push(withRepeats({day:next,items:[],ids:[]}));
+      if (!commitMail(before)) return;
+    }
+    mailDateSheet.close();
+    openMail(next);
+  };
+  refresh();
+  mailDateSheet.showModal();
+}
+
 function openMail(day) {
-  if (mailEditor.open || resetInFlight || held) return;
-  const t=mailText, date=$('mail-date'), input=$('mail-input'), done=$('mail-close');
-  const error=$('mail-error'), remove=$('mail-delete'), undo=$('mail-undo');
+  if (mailEditor.open || mailDateSheet.open || resetInFlight || held) return;
+  let mail=mailFor(day);
+  if (!mail) return chooseMailDate(day);
+  const t=mailText, input=$('mail-input'), done=$('mail-close');
+  const remove=$('mail-delete'), undo=$('mail-undo');
   const items=$('mail-items'), scroll=$('mail-scroll'), confirmSheet=$('mail-confirm');
   const details=$('mail-add').querySelector('.entry-toggle');
-  const steps=[];
-  const saveButton=$('mail-save'), tabs=[...$('mail-tabs').children];
-  let candidates=[], moving, tabIndex=0, nextId=uid;
-  day=day||'';
-  // Explicit IDs are the day's complete repeat selection. Legacy ON bottles
-  // keep their automatic behavior until their first edit.
-  function withRepeats(source) {
-    const ids=new Set(mailOrder(source));
-    const extra=records.filter(task=>task.auto&&!ids.has(task.id)).map(task=>task.id);
-    return {...source,repeat:false,ids:source.ids.concat(extra),order:[...ids,...extra]};
-  }
-  const original=mailFor(day);
-  let mail=original?structuredClone(original):withRepeats({day:'',items:[],ids:[]});
-  const initial=JSON.stringify(mail);
-  if (!original && day) {
-    steps.push(structuredClone(mail));
-    mail.day=day;
-  }
+  const steps=[], tabs=[...$('mail-tabs').children];
+  let candidates=[], moving, tabIndex=0;
   function fields() {
-    date.min=original && original.day<firstMailDay()?original.day:firstMailDay();
-    date.value=day;
-    $('mail-date-label').textContent=day?uiDate(calendarHistory.date(day),'full'):t('Select date','日付を選択');
-    error.hidden=true;
-  }
-  const dirty=()=>!!input.value.trim() || JSON.stringify(mail)!==initial;
-  function showAction(renaming=false) {
-    saveButton.hidden=!(renaming || dirty());
-    saveButton.disabled=!day || !date.validity.valid;
+    $('mail-date-label').textContent=uiDate(calendarHistory.date(day),'full');
   }
   done.innerHTML=bulkIcon('M6 6l12 12M18 6 6 18');
   done.setAttribute('aria-label',tr('Close'));
-  saveButton.innerHTML=bulkIcon('m4 12 5 5L20 6');
-  saveButton.setAttribute('aria-label',tr('Save'));
-  input.oninput=()=>showAction();
   fields();
   input.value='';
   details.innerHTML=$('task-entry').querySelector('.entry-toggle').innerHTML;
   details.classList.remove('has-options');
   details.setAttribute('aria-label',tr('Task details'));
-  date.setAttribute('aria-label',t('Arrival date','到着日'));
   $('mail-time').textContent=generationTime.value;
   $('mail-items-title').textContent=t('Scheduled','予約済み');
   $('mail-suggestions').textContent=t('Suggestions','候補');
@@ -314,13 +337,16 @@ function openMail(day) {
   undo.innerHTML=undoIcon;
   undo.setAttribute('aria-label',tr('Undo'));
   function update(change) {
-    steps.push(structuredClone(mail));
+    const before=taskSnapshot(), priorDay=day;
     if (mail.repeat) Object.assign(mail,withRepeats(mail));
     mail.order=mailOrder(mail);
     change(mail);
     mail.order=mailOrder(mail);
+    day=mail.day;
+    if (inside && mailMode && selectedBottle===priorDay) selectedBottle=day;
+    if (!commitMail(before)) return false;
+    steps.push({before,priorDay});
     undo.disabled=false;
-    showAction();
     return true;
   }
   function collect() {
@@ -354,12 +380,10 @@ function openMail(day) {
     if (owned) {
       label.value=task.name;
       label.setAttribute('aria-label',t('Task name','タスク名'));
-      label.oninput=()=>showAction(!!label.value.trim() && label.value.trim()!==task.name);
       label.onchange=()=>{
         const name=label.value.trim();
         if (name && task.name!==name) update(()=>task.name=name);
         label.value=task.name;
-        showAction();
       };
       label.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing) label.blur();};
     } else {
@@ -378,8 +402,8 @@ function openMail(day) {
       action.setAttribute('aria-label',(task.deposited?t('Return to Bubble','バブルに戻す'):t('Unschedule','予約を解除'))+' '+task.name);
       action.onclick=()=>{
         update(m=>{
-          m.ids=m.ids.filter(id=>id!==task.id);
-          m.items=m.items.filter(item=>item.id!==task.id);
+          if (inside && mailMode && owned && !task.deposited) queueBubbleRemoval(task.id);
+          releaseReservation(m,task.id);
         });
         collect();
         renderMail();
@@ -455,7 +479,6 @@ function openMail(day) {
     const scrollTop=toTop?0:scroll.scrollTop;
     remove.disabled=false;
     undo.disabled=!steps.length;
-    showAction();
     const index=mailTaskIndex();
     for (const item of mail.items) index.set(item.id,item);
     const scheduled=scheduledTasks(mail.repeat?withRepeats(mail):mail,index);
@@ -478,95 +501,53 @@ function openMail(day) {
   }
   const submit=setupTaskEntry(details,()=>null,input,()=>renderMail(true),task=>
     update(m=>{
-      const id=nextId++;
+      const id=uid++;
       m.items.unshift({id,...task,auto:!!task.auto});
       m.order.unshift(id);
     }));
-  function prompt(kind,accept) {
-    const deleting=kind==='delete', redirect=kind==='redirect';
-    const keep=$('mail-keep'), discard=$('mail-discard'), cancel=$('mail-cancel');
-    confirmSheet.querySelector('section').hidden=deleting;
-    keep.hidden=deleting || redirect;
-    $('mail-question').textContent=redirect?t('Edit existing Bottle Mail?','予約済みのボトルメールを編集しますか？'):t('Discard changes?','変更を破棄しますか？');
-    $('mail-warning').textContent=redirect?t('This date is already reserved. Unsaved changes will be discarded.','この日は予約済みです。未保存の変更は破棄されます。'):t('Your changes have not been saved.','変更は保存されていません。');
-    keep.textContent=t('Keep editing','編集を続ける');
-    discard.textContent=deleting?tr('Delete'):redirect?t('Edit existing','既存の予約を編集'):t('Discard','破棄');
-    cancel.textContent=tr('Cancel');
-    keep.onclick=cancel.onclick=()=>confirmSheet.close();
-    discard.onclick=()=>{confirmSheet.close();accept();};
-    confirmSheet.showModal();
-  }
-  date.onchange=()=>{
-    const next=date.value;
-    if (next===day) return;
-    const existing=mailFor(next);
-    if (existing && existing!==original) {
-      date.value=day;
-      const editExisting=()=>{
-        mailEditor.close();
-        openMail(next);
-      };
-      if (!dirty() && !original) editExisting();
-      else prompt('redirect',editExisting);
-      return;
-    }
-    if (next && next<firstMailDay() && next!==original?.day) {
-      date.value=day;
-      error.textContent=t('Choose tomorrow or later.','明日以降の日付を選択してください。');
-      error.hidden=false;
-      return;
-    }
-    day=next;
-    update(m=>m.day=next);
+  $('mail-date-label').onclick=()=>chooseMailDate(day,next=>{
+    if (mailFor(next) || !update(m=>m.day=next)) return false;
     fields();
     collect();
     renderMail();
-  };
+    return true;
+  });
   undo.onclick=()=>{
-    if (!steps.length) return;
-    mail=steps.pop();
-    day=mail.day;
+    const step=steps.at(-1);
+    if (!step || history.at(-1)!==step.before) return;
+    const {before,priorDay}=step;
+    const nextHistory=history.slice(0,-1);
+    if (!persist({...before,history:nextHistory})) return;
+    history=nextHistory;
+    steps.pop();
+    if (inside && mailMode && selectedBottle===day) selectedBottle=priorDay;
+    day=priorDay;
+    ({records,bottles,mails}=before);
+    mail=mailFor(day);
     fields();
+    sync(false);
     collect();
     renderMail();
   };
-  // Deposited bubbles remain in the stored envelope until the user commits.
-  function commit(deleting) {
-    if (!original && deleting) return mailEditor.close();
-    if ((original && !mails.includes(original)) ||
-        (!deleting && mails.some(m=>m!==original && m.day===day))) {
-      error.textContent=t('That date already has a bottle.','その日付にはすでに予約瓶があります。');
-      error.hidden=false;
-      return;
-    }
+  remove.onclick=()=>{
+    $('mail-question').textContent=t('Delete Bottle Mail','ボトルメールを削除');
+    $('mail-discard').innerHTML=trashIcon;
+    $('mail-discard').append(tr('Delete'));
+    $('mail-cancel').textContent=tr('Cancel');
+    confirmSheet.showModal();
+  };
+  $('mail-cancel').onclick=()=>confirmSheet.close();
+  $('mail-discard').onclick=()=>{
+    confirmSheet.close();
     const before=taskSnapshot();
-    if (original) {
-      const retained=new Set(deleting?[]:mail.items.map(item=>item.id));
-      for (const item of original.items) {
-        if (retained.has(item.id)) continue;
-        if (item.deposited) releaseReservation(original,item.id);
-        else if (!deleting && inside && mailMode && selectedBottle===original.day) queueBubbleRemoval(item.id);
-      }
-      if (deleting) mails=mails.filter(m=>m!==original);
-      else {
-        if (inside && mailMode && selectedBottle===original.day) selectedBottle=day;
-        mails[mails.indexOf(original)]=mail;
-      }
-    } else mails.push(mail);
-    if (!deleting) uid=Math.max(uid,nextId);
+    for (const item of mail.items) if (item.deposited) releaseReservation(mail,item.id);
+    mails=mails.filter(m=>m!==mail);
     if (commitMail(before)) mailEditor.close();
-  }
-  remove.onclick=()=>prompt('delete',()=>commit(true));
-  saveButton.onclick=()=>{
-    if (document.activeElement?.matches('#mail-items input')) document.activeElement.blur();
-    if (date.value!==day) {date.onchange();return;}
-    if (!day || !date.validity.valid || (day<firstMailDay() && day!==original?.day)) return;
-    if (input.value.trim() && !submit()) return;
-    commit(false);
   };
   function close() {
-    if (dirty()) prompt('discard',()=>mailEditor.close());
-    else mailEditor.close();
+    if (document.activeElement?.matches('#mail-items input')) document.activeElement.blur();
+    if (input.value.trim() && !submit()) return;
+    mailEditor.close();
   }
   done.onclick=close;
   mailEditor.oncancel=e=>{e.preventDefault();close();};

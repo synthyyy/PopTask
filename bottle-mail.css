@@ -41,21 +41,20 @@
   display:flex;flex-direction:column;inset:var(--keyboard-top,0px) 0 var(--keyboard-bottom,0px);
   max-height:min(88dvh,calc(var(--view-height,100dvh) - 16px));
 }
-#mail-editor::backdrop,#mail-confirm::backdrop {background:var(--backdrop,#14243d60)}
+#mail-date-sheet::backdrop,#mail-editor::backdrop,#mail-confirm::backdrop {background:var(--backdrop,#14243d60)}
 body:has(#mail-editor[open]) {overflow:hidden}
 #mail-editor header {position:relative;flex:none;display:flex;justify-content:center;align-items:center;height:54px}
 #mail-editor h2,#mail-confirm h2 {font-size:18px;margin:0}
-#mail-close,#mail-save {position:absolute;right:-7px;color:var(--ink,#34465f);background:none;width:44px;height:44px;display:grid;place-items:center;padding:0}
-#mail-save {right:34px}
-#mail-close svg,#mail-save svg {width:22px;height:22px}
+#mail-close {position:absolute;right:-7px;color:var(--ink,#34465f);background:none;width:44px;height:44px;display:grid;place-items:center;padding:0}
+#mail-close svg {width:22px;height:22px}
+#mail-date-sheet {border:0;margin:auto}
+#mail-date-sheet .bottle-actions {margin-top:20px}
+#mail-date-sheet #mail-date {box-sizing:border-box;display:block;min-width:0;min-height:44px}
 #mail-scroll {overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none;min-height:0}
 #mail-editor h3 {font-size:13px;margin:14px 0 4px;color:var(--subtle,#617994)}
 .mail-group .bottle-task+.bottle-task,#calendar-reservations button+button {border-top:1px solid var(--line,#e7ebf0)}
 #mail-editor input {font:400 16px system-ui;color:inherit;min-width:0;user-select:text;-webkit-user-select:text}
 .mail-arrival {position:relative;align-self:center;flex:none;text-align:center;min-width:148px;padding:8px 14px;border-radius:12px;font-size:16px;background:var(--page,#f7f8fb)}
-#mail-date {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
-#mail-date::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;margin:0}
-.mail-arrival:focus-within {outline:2px solid var(--line,#dce2ec)}
 #mail-time {text-align:center;font:500 12px system-ui;color:var(--subtle,#617994);font-variant-numeric:tabular-nums;padding-top:4px}
 #mail-tabs {display:flex;gap:8px;padding:5px 0}
 #mail-tabs button {padding:8px 16px;border-radius:22px;background:var(--page,#f0f3f8);color:var(--subtle,#617994)}
@@ -84,21 +83,16 @@ html:not(.keyboard-nav) #mail-editor input:focus {outline:none}
 #mail-editor .bottle-task .name {font-weight:400}
 #mail-scroll {padding-inline:5px;margin-inline:-5px}
 #mail-editor .mail-group .name {flex:1;min-width:0;overflow-wrap:anywhere}
-#mail-editor #mail-date {padding:0}
-#mail-editor #mail-error {color:var(--danger,#b34950)}
+#mail-date-sheet #mail-error {color:var(--danger,#b34950)}
 #mail-items:empty {min-height:35px}
 #mail-editor [data-empty]:empty::after {content:attr(data-empty);display:block;color:var(--subtle,#8296b0);padding:8px 0}
 #mail-confirm {width:min(340px,calc(100vw - 44px));padding:22px}
-#mail-confirm div {display:flex;flex-direction:column;gap:10px}
-#mail-confirm section {text-align:center;margin-bottom:16px}
-#mail-confirm strong {display:block;color:var(--subtle,#617994);margin-bottom:8px}
-#mail-confirm button {flex:1;min-height:44px}
-#mail-confirm p {color:var(--subtle,#617994);line-height:1.6}
+#mail-confirm h2 {text-align:center}
+#mail-discard svg {width:22px;height:22px}
 #mail-discard {color:var(--danger,#a15a60);background:var(--dangerBg,#f4e9eb)}
 @media(max-width:360px) {
   #mail-editor {padding:0 10px}
   #mail-editor h2 {font-size:16px}
-  #mail-save {right:29px}
   #bottle-form:not(.bubble-editor) {padding-inline:10px}
   #bottle-form .bottle-actions.controls,#mail-editor .bottle-actions {gap:4px}
   #bottle-form .controls .task-entry {gap:4px}

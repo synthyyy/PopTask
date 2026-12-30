@@ -645,7 +645,7 @@ const easeOut = 'cubic-bezier(.22,.68,.26,1)';
 const editorMotions = new WeakMap();
 // Closing is visual only: schedules can use the already committed data.
 function editingData() {
-  return mailEditor.open || [taskEdit, $('bottle-modal')].some(overlay => !overlay.hidden && !editorMotions.get(overlay)?.after);
+  return mailDateSheet.open || mailEditor.open || [taskEdit, $('bottle-modal')].some(overlay => !overlay.hidden && !editorMotions.get(overlay)?.after);
 }
 function finishPendingClose(overlay) {
   const running = editorMotions.get(overlay);
@@ -1197,7 +1197,7 @@ bottleForm.onsubmit = event => {
   collapsed.add('jar-' + id);
   sync();
   bottleScroll.scrollLeft = bottleScroll.scrollWidth;
-  closeBottleEditor();
+  showBottleEditor(bottles.find(bottle=>bottle.id===id),bottleEditorTrigger);
 };
 
 function deleteEditedBottle(deleteContents) {
@@ -3105,10 +3105,7 @@ function setupTaskEntry(toggle, destination, input, onAdded, saveEntry) {
   let sheet, panel, options, sheetName, localize;
   function dismiss() {
     if (!sheet?.open || panel.inert) return;
-    if (input) {
-      input.value = sheetName.value;
-      if (saveEntry) input.dispatchEvent(new Event('input'));
-    }
+    if (input) input.value = sheetName.value;
     toggle.setAttribute('aria-expanded','false');
     toggle.classList.toggle('has-options',(!input && !!sheetName.value) || Object.values(options.values()).some(Boolean));
     closeSheet(sheet, panel, toggle);
@@ -4721,7 +4718,7 @@ function updateBottleScenes(ms,dt) {
 }
 
 function frame(t){requestAnimationFrame(frame);let ms=Math.min(34,Math.max(1,t-last||16.7)),dt=ms/16.7;last=t;if(document.hidden)return;scrollListDuringDrag(dt);
-  const paused=tab!=='bubble'||mailEditor.open||memoSheet.open||!$('bottle-modal').hidden;
+  const paused=tab!=='bubble'||mailDateSheet.open||mailEditor.open||memoSheet.open||!$('bottle-modal').hidden;
   if (paused || editingTask?.bubbleOrigin) {
     waves.length=0;
     drawWater();
